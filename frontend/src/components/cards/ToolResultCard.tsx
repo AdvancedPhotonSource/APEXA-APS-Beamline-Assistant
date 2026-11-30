@@ -50,6 +50,8 @@ function DomainToolResultBody({ result }: { result: ToolResult }) {
     case 'powder_session_control':
     case 'powder_adopt':
     case 'powder_improve':
+    case 'powder_review_prepare':
+    case 'powder_review_control':
     case 'powder_strategy_sweep_submit':
     case 'powder_compare':
     case 'gsas2_tutorials':

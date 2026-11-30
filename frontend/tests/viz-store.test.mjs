@@ -10,6 +10,31 @@ import { restoredWorkspace } from '../src/lib/sessionWorkspace.ts'
 beforeEach(() => useVizStore.getState().clear())
 const artifact = (id, type = 'plotly') => ({ id, type, title: id, data: {}, sourceMessageId: 'turn' })
 
+test('directory navigation stays in chat/history and reuses one browser identity', () => {
+  const store = useVizStore.getState()
+  store.addArtifact(artifact('fit', 'refinement'))
+  const listing = path => extractArtifacts([{ tool: 'core:list_directory', status: 'success', data: { path, entries: [] } }], path)
+  const first = listing('/data/a'), second = listing('/data/b')
+  assert.equal(first[0].id, second[0].id)
+  store.addArtifacts(first); store.addArtifacts(second)
+  assert.deepEqual(useVizStore.getState().openIds, ['fit'])
+  assert.equal(useVizStore.getState().activeId, 'fit')
+  store.addArtifact(second[0])
+  assert.equal(useVizStore.getState().activeId, second[0].id)
+})
+
+test('review stages update one workspace and preserve the other instrument', () => {
+  const result = data => extractArtifacts([{ tool: 'powder_review_control', status: 'success', data }], 'review')[0]
+  const xray = { review_dir: '/run/xray', revision: 0 }, neutron = { review_dir: '/run/neutron', revision: 0 }
+  const first = result({ workspace_dir: '/run', reviews: [xray, neutron] })
+  const next = result({ workspace_dir: '/run', ...xray, revision: 1, stage: 'review_rietveld_handoff' })
+  assert.equal(first.id, next.id)
+  useVizStore.getState().addArtifacts([first]); useVizStore.getState().addArtifacts([next])
+  const state = useVizStore.getState()
+  assert.equal(state.openIds.length, 1)
+  assert.deepEqual(state.artifacts[0].data.reviews.map(r => r.revision), [1, 0])
+})
+
 test('artifact updates preserve tabs, pins, and comparison', () => {
   const store = useVizStore.getState()
   store.addArtifacts([artifact('a'), artifact('b')])

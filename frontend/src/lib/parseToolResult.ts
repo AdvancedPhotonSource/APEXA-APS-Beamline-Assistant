@@ -145,15 +145,17 @@ export function extractArtifacts(results: ToolResult[], messageId: string): VizA
       'powder_refine_submit', 'refinement_status', 'powder_evidence', 'powder_advise',
       'powder_trial', 'powder_live_ingest', 'powder_session_create', 'powder_session_status',
       'powder_session_evidence', 'powder_session_control', 'powder_adopt', 'powder_improve',
+      'powder_review_prepare', 'powder_review_control',
       'powder_strategy_sweep_submit', 'powder_compare', 'gsas2_tutorials', 'gsas2_capabilities',
       'gsas2_workflow_submit', 'gsas2_workflow_status', 'gsas2_workflow_cancel'])
     if (powderTools.has(toolName ?? '')) {
       const data = result.data
       const hasRefinementEvidence = ['job_id', 'job_ids', 'jobs', 'gpx_path', 'Rwp', 'panels',
-        'proposals', 'trials', 'accepted', 'diagnostic_jobs', 'session_dir', 'workflow_dir',
+        'proposals', 'trials', 'accepted', 'diagnostic_jobs', 'session_dir', 'workflow_dir', 'review_dir', 'reviews',
         'tutorials', 'methods', 'research_capabilities', 'coverage', 'comparison', 'stages'].some(field => field in data)
       if (hasRefinementEvidence) {
-        const identity = typeof data.session_dir === 'string' ? data.session_dir
+        const identity = typeof data.workspace_dir === 'string' ? data.workspace_dir
+          : typeof data.session_dir === 'string' ? data.session_dir
           : typeof data.workflow_dir === 'string' ? data.workflow_dir
           : typeof data.job_id === 'string' ? data.job_id
           : typeof data.gpx_path === 'string' ? data.gpx_path
@@ -247,12 +249,12 @@ export function extractArtifacts(results: ToolResult[], messageId: string): VizA
       })
     }
 
-    if (result.tool === 'list_directory') {
+    if (toolName === 'list_directory') {
       artifacts.push({
-        id: `files-${key}`,
+        id: `directory-browser-${result.data.location === 'remote' ? 'remote' : 'local'}`,
         type: 'table',
         title: 'Directory Listing',
-        data: result.data,
+        data: { ...result.data, canvas_role: 'directory-browser' },
         sourceMessageId: messageId,
       })
     }

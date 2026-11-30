@@ -1,15 +1,26 @@
-import type { VizArtifact } from '@/api/types'
 import { cn } from '@/lib/cn'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+
+/** A tab in the strip. One tab per TASK group, not per artifact — `id` is the group
+ *  key, `type` drives the icon, `badge` shows how many outputs the task holds. */
+export interface TabItem {
+  id: string
+  type: string
+  title: string
+  badge?: number
+}
 
 interface VizTabsProps {
-  artifacts: VizArtifact[]
+  artifacts: TabItem[]
   activeId: string | null
   onSelect: (id: string) => void
   onClose: (id: string) => void
+  /** `bare` drops the strip's own border/top-padding so it can sit INSIDE the
+   *  Canvas header row (the tab strip and header are merged into one row). */
+  bare?: boolean
 }
 
-export function VizTabs({ artifacts, activeId, onSelect, onClose }: VizTabsProps) {
+export function VizTabs({ artifacts, activeId, onSelect, onClose, bare }: VizTabsProps) {
   const tabs = useRef(new Map<string, HTMLButtonElement>())
   useEffect(() => {
     // Reveal the chosen tab without stealing focus from chat or viewer controls.
@@ -25,8 +36,12 @@ export function VizTabs({ artifacts, activeId, onSelect, onClose }: VizTabsProps
   }
 
   return (
-    <div role="tablist" aria-label="Open results" className="flex shrink-0 items-center gap-0.5 px-2 pt-2 overflow-x-auto border-b"
-      style={{ borderColor: 'var(--apexa-border)', background: 'var(--apexa-surface-2)' }}>
+    <div role="tablist" aria-label="Open results"
+      className={cn('flex shrink-0 items-center gap-0.5 overflow-x-auto', bare ? 'px-1' : 'px-2 pt-1 border-b')}
+      style={bare ? undefined : { borderColor: 'var(--apexa-border)', background: 'var(--apexa-surface-2)' }}>
+      {/* Jump-to-task menu — lists every task tab (newest first) so you pick one
+          directly instead of scrolling a long strip. */}
+      <TabPicker artifacts={artifacts} activeId={activeId} onSelect={onSelect} onClose={id => close(id, false)} />
       {artifacts.map((a, index) => (
         <div
           key={a.id}
@@ -42,7 +57,7 @@ export function VizTabs({ artifacts, activeId, onSelect, onClose }: VizTabsProps
           role="presentation"
         >
           <button type="button" ref={node => { if (node) tabs.current.set(a.id, node); else tabs.current.delete(a.id) }}
-            className="flex min-w-0 items-center gap-1.5 rounded px-2 py-1.5" title={a.title}
+            className="flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px]" title={a.title}
             role="tab" id={`canvas-tab-${encodeURIComponent(a.id)}`} aria-controls="canvas-active-view"
             aria-selected={a.id === activeId} tabIndex={a.id === activeId || (!activeId && index === 0) ? 0 : -1}
             onClick={() => onSelect(a.id)} onKeyDown={event => {
@@ -59,19 +74,73 @@ export function VizTabs({ artifacts, activeId, onSelect, onClose }: VizTabsProps
               }
             }}>
             <TypeIcon type={a.type} />
-            <span className="max-w-[120px] truncate">{a.title}</span>
+            <span className="max-w-[90px] truncate">{a.title}</span>
+            {a.badge && a.badge > 1 ? (
+              <span className="rounded-full px-1.5 text-[10px] leading-4"
+                style={{ background: 'var(--apexa-surface-2)', color: 'var(--apexa-text-muted)' }}
+                title={`${a.badge} outputs in this task`}>{a.badge}</span>
+            ) : null}
           </button>
           <button
             type="button"
             aria-label={`Close ${a.title}`}
             title={`Close ${a.title}; keep it in History`}
             onClick={event => close(a.id, event.detail === 0)}
-            className="rounded px-1.5 py-1 opacity-60 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            className="rounded px-1 py-0.5 text-[11px] opacity-60 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
           >
             x
           </button>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** A compact "▾ N" button that opens a menu of every task tab (newest first), so a
+ *  long strip stays navigable — click an entry to jump to that task; × closes it. */
+function TabPicker({ artifacts, activeId, onSelect, onClose }: {
+  artifacts: TabItem[]; activeId: string | null
+  onSelect: (id: string) => void; onClose: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  if (artifacts.length < 2) return null  // nothing to jump between
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
+        title="Jump to a task"
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
+        style={{ border: '1px solid var(--apexa-border)', background: 'var(--apexa-surface-2)', color: 'var(--apexa-text-2)' }}>
+        <span style={{ fontSize: 9 }}>▾</span>{artifacts.length}
+      </button>
+      {open && (
+        <div role="menu" className="absolute left-0 z-20 mt-1 max-h-[60vh] w-64 overflow-auto rounded-lg py-1 shadow-lg"
+          style={{ background: 'var(--apexa-surface)', border: '1px solid var(--apexa-border)', boxShadow: 'var(--apexa-elev-2, 0 8px 24px rgba(0,0,0,0.2))' }}>
+          {/* Newest first — the opposite of the left-to-right strip order. */}
+          {[...artifacts].reverse().map(a => (
+            <div key={a.id} role="menuitem"
+              className={cn('group flex items-center gap-2 px-2 py-1 text-xs cursor-pointer')}
+              style={{ background: a.id === activeId ? 'var(--apexa-surface-2)' : 'transparent',
+                color: a.id === activeId ? 'var(--apexa-accent)' : 'var(--apexa-text)' }}
+              onClick={() => { onSelect(a.id); setOpen(false) }}>
+              <TypeIcon type={a.type} />
+              <span className="min-w-0 flex-1 truncate" title={a.title}>{a.title}</span>
+              {a.badge && a.badge > 1 ? <span className="shrink-0 text-[10px]" style={{ color: 'var(--apexa-text-muted)' }}>{a.badge}</span> : null}
+              <button type="button" aria-label={`Close ${a.title}`} title={`Close ${a.title}; keep it in History`}
+                className="shrink-0 rounded px-1 opacity-0 group-hover:opacity-70 hover:opacity-100"
+                onClick={e => { e.stopPropagation(); onClose(a.id) }}>x</button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -19,22 +19,28 @@ function SessionMessages() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const followBottom = useRef(true)
-  // null follows the newest page; an explicit index stays anchored while a new
-  // answer arrives. Paging bounds Markdown/card DOM without variable-height guesses.
-  const [anchor, setAnchor] = useState<number | null>(null)
-  const latestStart = Math.max(0, messages.length - CHAT_PAGE_SIZE)
-  const start = Math.min(anchor ?? latestStart, latestStart)
-  const end = Math.min(messages.length, start + CHAT_PAGE_SIZE)
-  const latest = anchor == null
-  const move = (next: number | null) => {
-    setAnchor(next)
-    followBottom.current = next == null
-    scrollRef.current?.scrollTo({ top: 0 })
+  // The chat reads as ONE continuous conversation — no page bar, no "66–125 of 125".
+  // We still bound the rendered DOM for performance (heavy Markdown/tool cards): only
+  // the newest `visibleCount` messages are mounted, and scrolling to the top loads an
+  // older batch (classic chat "load earlier"). visibleCount only ever grows within a
+  // session; it resets per session because the component is keyed by sessionId.
+  const [visibleCount, setVisibleCount] = useState(CHAT_PAGE_SIZE)
+  const start = Math.max(0, messages.length - visibleCount)
+  const hasOlder = start > 0
+
+  const loadOlder = () => {
+    const el = scrollRef.current
+    const prevHeight = el?.scrollHeight ?? 0
+    setVisibleCount((c) => Math.min(messages.length, c + CHAT_PAGE_SIZE))
+    // Keep the viewport anchored on the same message after older ones mount above.
+    requestAnimationFrame(() => {
+      if (el) el.scrollTop += el.scrollHeight - prevHeight
+    })
   }
 
   useEffect(() => {
-    if (latest && followBottom.current) bottomRef.current?.scrollIntoView({ behavior: 'instant' })
-  }, [messages.length, isLoading, latest])
+    if (followBottom.current) bottomRef.current?.scrollIntoView({ behavior: 'instant' })
+  }, [messages.length, isLoading])
 
   if (messages.length === 0 && !isLoading) {
     return <WelcomeScreen />
@@ -44,18 +50,19 @@ function SessionMessages() {
     <div ref={scrollRef} data-testid="chat-scroll" onScroll={e => {
       const el = e.currentTarget
       followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100
+      // Near the top with older messages still unmounted → load the previous batch.
+      if (el.scrollTop < 120 && hasOlder) loadOlder()
     }} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-      {messages.length > CHAT_PAGE_SIZE && <nav aria-label="Conversation pages" className="sticky top-0 z-10 flex items-center gap-2 p-2" style={{ background: 'var(--apexa-bg)' }}>
-        <button className="apexa-gallery-button" disabled={start === 0} onClick={() => move(Math.max(0, start - CHAT_PAGE_SIZE))}>Older</button>
-        <span className="flex-1 text-center text-xs">Messages {start + 1}–{end} of {messages.length}</span>
-        <button className="apexa-gallery-button" disabled={end >= messages.length} onClick={() => move(start + CHAT_PAGE_SIZE >= latestStart ? null : start + CHAT_PAGE_SIZE)}>Newer</button>
-        <button className="apexa-gallery-button" disabled={latest} onClick={() => move(null)}>Latest</button>
-      </nav>}
+      {hasOlder && <div className="flex justify-center p-2">
+        <button className="apexa-gallery-button" onClick={loadOlder} aria-label="Load earlier messages">
+          Load earlier messages
+        </button>
+      </div>}
       <div className="w-full min-w-0">
-        {messages.slice(start, end).map((msg) => (
+        {messages.slice(start).map((msg) => (
           <MessageBubble key={msg.id} message={msg} />
         ))}
-        {latest && <TypingIndicator />}
+        <TypingIndicator />
         <div ref={bottomRef} />
       </div>
     </div>

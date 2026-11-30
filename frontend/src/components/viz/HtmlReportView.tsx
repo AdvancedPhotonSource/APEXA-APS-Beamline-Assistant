@@ -36,7 +36,7 @@ export function HtmlReportView({ path, location = 'local', updatedAt = 0 }: { pa
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '5px 8px', borderBottom: '1px solid var(--apexa-border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '2px 8px', borderBottom: '1px solid var(--apexa-border)' }}>
         <span title={path} style={{ flex: 1, minWidth: 80, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}>
           {location === 'remote' ? 'Data host' : 'Local'} · {path.split('/').pop()}
         </span>

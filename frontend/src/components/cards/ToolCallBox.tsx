@@ -38,35 +38,34 @@ export function ToolCallBox({ result }: { result: ToolResult }) {
   return (
     <div
       style={{
-        marginTop: 6,
-        border: '1px solid var(--apexa-border)',
-        borderRadius: 8,
-        overflow: 'hidden',
-        background: 'var(--apexa-surface-2)',
-        boxShadow: 'var(--apexa-elev-1)',
+        // Collapsed rows are thin list items (a single hairline divider), not boxed
+        // cards — a long tool sequence stays compact. Expanding adds a subtle frame.
+        borderBottom: '1px solid color-mix(in srgb, var(--apexa-border) 60%, transparent)',
+        background: open ? 'var(--apexa-surface-2)' : 'transparent',
+        borderRadius: open ? 6 : 0,
       }}
     >
       {/* Header — click to expand/collapse */}
       <button
         onClick={() => setOpen((o) => !o)}
         style={{
-          display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-          padding: '6px 10px', border: 'none', background: 'transparent',
+          display: 'flex', alignItems: 'center', gap: 6, width: '100%',
+          padding: '2px 6px', border: 'none', background: 'transparent',
           cursor: 'pointer', textAlign: 'left', color: 'var(--apexa-text)',
         }}
       >
-        <span style={{ color: 'var(--apexa-text-muted)', fontSize: 10, width: 8 }}>{open ? '▾' : '▸'}</span>
-        <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
-        <span style={{ fontFamily: 'var(--apexa-mono, ui-monospace, monospace)', fontSize: 12, fontWeight: 600 }}>
+        <span style={{ color: 'var(--apexa-text-muted)', fontSize: 9, width: 8, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ width: 6, height: 6, borderRadius: '50%', background: color, flexShrink: 0 }} />
+        <span style={{ fontFamily: 'var(--apexa-mono, ui-monospace, monospace)', fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
           {result.tool}
         </span>
         {summary && !open && (
-          <span style={{ color: 'var(--apexa-text-muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--apexa-text-muted)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
             {summary}
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <span style={{ color, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.4 }}>{result.status}</span>
+        <span style={{ color, fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.4, flexShrink: 0 }}>{result.status}</span>
       </button>
 
       {open && (

@@ -46,6 +46,9 @@ function fmtTime(ts?: number): string {
 
 export function ProvenanceBar({ prov }: { prov?: Provenance }) {
   const [copied, setCopied] = useState(false)
+  // Collapsed by default: provenance is a THIN one-line footer that expands on demand,
+  // so it never eats canvas space while the full inputs/params/command stay one click away.
+  const [open, setOpen] = useState(false)
   if (!prov) return null
 
   const params = prov.params ?? {}
@@ -62,23 +65,46 @@ export function ProvenanceBar({ prov }: { prov?: Provenance }) {
     }
   }
 
+  // One-line summary shown when collapsed (tool · N inputs · time).
+  const summaryBits = [
+    prov.tool ? `${prov.tool}${prov.version ? ` v${prov.version}` : ''}` : '',
+    prov.inputs?.length ? `${prov.inputs.length} input${prov.inputs.length > 1 ? 's' : ''}` : '',
+    prov.timestamp ? fmtTime(prov.timestamp) : '',
+  ].filter(Boolean)
+
   return (
     <div
       style={{
         borderTop: '1px solid var(--apexa-border)',
-        flexShrink: 0, maxHeight: 160, overflow: 'auto',
+        flexShrink: 0, maxHeight: open ? 160 : undefined, overflow: 'auto',
         background: 'var(--apexa-surface-2)',
-        padding: '8px 12px',
+        padding: open ? '6px 12px' : '1px 10px',
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
         fontSize: 11,
       }}
     >
+      <button
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        title={open ? 'Hide provenance' : 'Show how this was produced (inputs, parameters, command)'}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 6, width: '100%',
+          border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
+          color: 'var(--apexa-text-muted)', fontSize: 10.5, textAlign: 'left',
+        }}
+      >
+        <span style={{ fontWeight: 600, letterSpacing: 0.3 }}>{open ? '▾' : '▸'} PROVENANCE</span>
+        {!open && summaryBits.length > 0 && (
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
+            {summaryBits.join('  ·  ')}
+          </span>
+        )}
+      </button>
+
+      {open && (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-        <span style={{ color: 'var(--apexa-text-muted)', fontWeight: 600, letterSpacing: 0.3 }}>
-          PROVENANCE
-        </span>
         {prov.tool && (
           <Chip>
             🔧 {prov.tool}
@@ -90,8 +116,9 @@ export function ProvenanceBar({ prov }: { prov?: Provenance }) {
         ))}
         {prov.timestamp && <Chip>🕑 {fmtTime(prov.timestamp)}</Chip>}
       </div>
+      )}
 
-      {paramKeys.length > 0 && (
+      {open && paramKeys.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'baseline' }}>
           {paramKeys.map((k) => {
             const v = params[k]
@@ -106,7 +133,7 @@ export function ProvenanceBar({ prov }: { prov?: Provenance }) {
         </div>
       )}
 
-      {prov.command && (
+      {open && prov.command && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <code
             style={{

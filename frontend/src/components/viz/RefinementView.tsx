@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { PlotlyChart } from './PlotlyChart'
 import { GSAS2Workbench } from './GSAS2Workbench'
 import { RefinementDecisions } from './RefinementDecisions'
+import { RefinementLedger, RefinementReviewWorkspace } from './RefinementLedger'
 import { useRefinementLive } from '@/lib/useRefinementLive'
 import { useChatStore } from '@/stores/chatStore'
 
@@ -185,7 +186,7 @@ export function RefinementView({ data: input }: { data: unknown }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
         <button className="apexa-gallery-button" onClick={() => sendMessage(`Refresh refinement session ${sessionDir} with powder_session_status and show its active result in the canvas.`)}>Refresh session</button>
         <button className="apexa-gallery-button" onClick={() => sendMessage(`Generate fresh evidence for refinement session ${sessionDir} using powder_session_evidence and show the plots in the canvas.`)}>Inspect residuals</button>
-        <button className="apexa-gallery-button" onClick={() => sendMessage(`Continue refinement session ${sessionDir} with powder_improve, max_rounds=3, max_wall_seconds=900, auto_adopt=true. Poll its status and show adopted revisions and scientific status in the canvas.`)}>Continue refinement</button>
+        <button className="apexa-gallery-button" onClick={() => sendMessage(`Evaluate one improvement round for refinement session ${sessionDir} with powder_improve, max_rounds=1, max_wall_seconds=900, auto_adopt=false. Show the candidate changes for my review before adoption.`)}>Propose and test changes</button>
         {['running', 'queued'].includes(str(improvement.state)) && <button className="apexa-gallery-button" onClick={() => sendMessage(`Stop the improvement loop for refinement session ${sessionDir} using powder_session_control(action="stop").`)}>Stop improvement</button>}
       </div>
       {str(improvement.state) && <p style={{ fontSize: 12 }}>Improvement: {str(improvement.state)} · {str(improvement.stop_reason)} {str(improvement.error)}</p>}
@@ -275,6 +276,8 @@ export function RefinementView({ data: input }: { data: unknown }) {
       {jobIds.length > 0 && <div style={{ marginTop: 5 }}>Engine jobs: {jobIds.join(', ')}</div>}
     </div>}
 
+    {!!(data.reviews || data.review_dir) && <RefinementReviewWorkspace data={data} />}
+    {!!summary?.parameter_audit && <RefinementLedger audit={summary.parameter_audit} history={summary.history} />}
     {selected && <RefinementDecisions key={selected.id} row={selected} location={location} />}
 
     {optimization && <section style={sectionStyle()}>

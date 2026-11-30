@@ -73,16 +73,21 @@ test('workflow cancellation pending is not presented as a confirmed external job
   assert.doesNotMatch(markup, /Request cancellation/)
 })
 
-test('long conversation renders the newest bounded page and exposes navigation', () => {
+test('long conversation renders the newest bounded window and loads earlier on demand (no page bar)', () => {
   const initial = useChatStore.getInitialState()
   const previous = { ...initial }
   Object.assign(initial, { messages: Array.from({ length: 500 }, (_, i) => ({ id: `bounded-${i}`, role: 'user', content: `Message ${i}`, timestamp: i })), isLoading: false })
   try {
     const markup = renderToStaticMarkup(createElement(MessageList))
+    // DOM stays bounded to the newest window for performance…
     assert.equal((markup.match(/data-message-id=/g) || []).length, 60)
     assert.match(markup, /data-message-id="bounded-499"/)
     assert.doesNotMatch(markup, /data-message-id="bounded-0"/)
-    assert.match(markup, /aria-label="Conversation pages"/)
+    // …but it reads as one conversation: no "Messages X–Y of N" page bar, just a
+    // "load earlier" affordance.
+    assert.doesNotMatch(markup, /aria-label="Conversation pages"/)
+    assert.doesNotMatch(markup, /Messages \d+–\d+ of/)
+    assert.match(markup, /aria-label="Load earlier messages"/)
   } finally { Object.assign(initial, previous) }
 })
 
@@ -91,8 +96,12 @@ test('one huge answer bounds initial text and tool rows while keeping access to 
     toolResults: Array.from({ length: 1000 }, (_, i) => ({ tool: `fixture_${i}`, status: 'completed', data: {} })) }
   const markup = renderToStaticMarkup(createElement(MessageBubble, { message }))
   assert.match(markup, /Read full response/)
-  assert.match(markup, /Next results/)
-  assert.doesNotMatch(markup, /fixture_999/)
+  // Tool rows read as one list: the NEWEST window renders (last step visible), the
+  // rest are reachable via "show earlier" — no "1–12 of N" page bar.
+  assert.match(markup, /Show \d+ earlier steps/)
+  assert.doesNotMatch(markup, /Next results/)
+  assert.match(markup, /fixture_999/)       // newest step is shown
+  assert.doesNotMatch(markup, /fixture_0\b/) // oldest is behind "show earlier"
   assert.ok(markup.length < 60000)
 })
 

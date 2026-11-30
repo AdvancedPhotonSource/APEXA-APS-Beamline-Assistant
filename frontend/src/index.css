@@ -221,8 +221,8 @@
 /* Visuals respond to the canvas width, including manual pane resizing. */
 .apexa-canvas { container-type: inline-size; }
 .apexa-gallery-button {
-  padding: 4px 9px; border: 1px solid var(--apexa-border); border-radius: 6px;
-  background: var(--apexa-surface-2); color: var(--apexa-text); font-size: 11px; cursor: pointer;
+  padding: 2px 8px; border: 1px solid var(--apexa-border); border-radius: 6px;
+  background: var(--apexa-surface-2); color: var(--apexa-text); font-size: 10.5px; cursor: pointer;
 }
 .apexa-gallery-button[aria-pressed="true"] { border-color: var(--apexa-accent); color: var(--apexa-accent); }
 .apexa-viewer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; margin: 8px 0; }

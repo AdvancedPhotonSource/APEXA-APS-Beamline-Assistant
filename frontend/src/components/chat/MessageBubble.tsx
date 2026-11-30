@@ -72,10 +72,13 @@ export const MessageBubble = memo(function MessageBubble({ message }: { message:
   const [rated, setRated] = useState<'up' | 'down' | null>(null)
   const [reporting, setReporting] = useState(false)
   const [fullText, setFullText] = useState(false)
-  const [toolPage, setToolPage] = useState(0)
+  // Tool results read as ONE list (no "1–12 of 14" page bar). We cap how many render
+  // at once to bound DOM, and "show earlier" reveals the rest in-place.
+  const TOOL_WINDOW = 12
+  const [toolShown, setToolShown] = useState(TOOL_WINDOW)
   const text = fullText ? message.content : message.content.slice(0, 24000)
   const tools = message.toolResults ?? []
-  const toolStart = Math.min(toolPage * 12, Math.max(0, tools.length - 1))
+  const toolStart = Math.max(0, tools.length - toolShown)
 
   async function rate(kind: 'up' | 'down') {
     setRated(kind)                       // optimistic; a lost rating is not worth a spinner
@@ -133,15 +136,15 @@ export const MessageBubble = memo(function MessageBubble({ message }: { message:
         )}
 
         {message.toolResults && message.toolResults.length > 0 && (
-          <div className="px-4 pb-3">
-            {tools.slice(toolStart, toolStart + 12).map((result, i) => (
+          <div className="px-4 pb-2">
+            {toolStart > 0 && <div className="flex justify-center pb-1">
+              <button className="apexa-gallery-button" onClick={() => setToolShown(n => n + TOOL_WINDOW)}>
+                Show {toolStart} earlier {toolStart === 1 ? 'step' : 'steps'}
+              </button>
+            </div>}
+            {tools.slice(toolStart).map((result, i) => (
               <ToolCallBox key={toolStart + i} result={result} />
             ))}
-            {tools.length > 12 && <div className="flex items-center gap-2 pt-2" aria-label="Tool result pages">
-              <button className="apexa-gallery-button" disabled={toolPage === 0} onClick={() => setToolPage(toolPage - 1)}>Previous results</button>
-              <span>{toolStart + 1}–{Math.min(toolStart + 12, tools.length)} of {tools.length}</span>
-              <button className="apexa-gallery-button" disabled={toolStart + 12 >= tools.length} onClick={() => setToolPage(toolPage + 1)}>Next results</button>
-            </div>}
           </div>
         )}
 

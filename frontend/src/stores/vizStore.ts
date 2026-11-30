@@ -58,6 +58,18 @@ export const useVizStore = create<VizState>((set) => ({
         const previous = merged.get(artifact.id)
         const a = stamp({ ...artifact, createdAt: previous?.createdAt ?? artifact.createdAt,
           sourceMessageId: artifact.sourceMessageId || previous?.sourceMessageId || '' })
+        if (previous?.type === 'refinement' && a.type === 'refinement') {
+          const old = previous.data as Record<string, unknown>
+          const next = a.data as Record<string, unknown>
+          if (old?.workspace_dir && old.workspace_dir === next?.workspace_dir) {
+            const reviews = new Map<string, Record<string, unknown>>()
+            for (const data of [old, next]) {
+              const items = Array.isArray(data.reviews) ? data.reviews : data.review_dir ? [data] : []
+              for (const item of items) if (item && typeof item.review_dir === 'string') reviews.set(item.review_dir, item)
+            }
+            a.data = { ...next, reviews: [...reviews.values()] }
+          }
+        }
         // Delivery of the original file request must not erase an edited viewer.
         if (previous && ['structure', 'sequence'].includes(a.type) && a.data && typeof a.data === 'object') {
           const old = previous.data && typeof previous.data === 'object' ? previous.data as Record<string, unknown> : {}
@@ -68,14 +80,21 @@ export const useVizStore = create<VizState>((set) => ({
         incoming.set(a.id, a)
       }
       const known = new Set(s.artifacts.map(a => a.id))
-      const opened = [...incoming.values()].filter(a => options.activate || !known.has(a.id))
+      const isDirectory = (a: VizArtifact) => a.type === 'table' &&
+        (a.title === 'Directory Listing' || (a.data as Record<string, unknown>)?.canvas_role === 'directory-browser')
+      const opened = [...incoming.values()].filter(a => options.activate || (!known.has(a.id) && !isDirectory(a)))
+      // Directory navigation reuses one browser. Keep previous listings in
+      // history, but do not grow the tab strip or replace an active fit view.
+      const oldDirectoryIds = new Set([...incoming.values()].some(isDirectory)
+        ? s.artifacts.filter(a => isDirectory(a) && !incoming.has(a.id) && !s.pinned.includes(a.id)).map(a => a.id) : [])
+      const keptOpen = s.openIds.filter(id => !oldDirectoryIds.has(id))
       const selected = [...opened].reverse().find(a => ['plotly', 'diffraction', 'image', 'html-report', 'report', 'structure', 'sequence', 'refinement'].includes(a.type))
         ?? [...opened].reverse().find(a => a.type !== 'text')
         ?? (options.activate || !s.activeId ? opened.at(-1) : undefined)
       return {
         artifacts: [...merged.values()],
-        openIds: [...new Set([...s.openIds, ...opened.map(a => a.id)])],
-        activeId: selected?.id ?? s.activeId,
+        openIds: [...new Set([...keptOpen, ...opened.map(a => a.id)])],
+        activeId: selected?.id ?? (s.activeId && oldDirectoryIds.has(s.activeId) ? keptOpen.at(-1) ?? null : s.activeId),
         // A new result consistently reveals Active, regardless of renderer type.
         revealRevision: s.revealRevision + (selected ? 1 : 0),
         canvasRevision: s.canvasRevision + (selected ? 1 : 0),
