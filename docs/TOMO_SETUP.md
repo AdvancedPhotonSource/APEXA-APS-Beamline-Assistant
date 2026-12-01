@@ -4,6 +4,23 @@ APEXA's tomography tools (`survey_tomo_stack`, `run_tomo_reconstruction`, served
 `tomo` MCP server) use the **TomoPy** stack — the APS-standard parallel-beam
 reconstruction framework — for 1-ID / 20-ID.
 
+For Data Exchange HDF5 scans, `inspect_tomo_hdf5` checks the dataset layout and
+bounded flat/dark samples. `run_tomo_hdf5_recipe` routes an explicit YAML recipe
+to the beamline's maintained `tomo_rec_h5.py`; set `APEXA_TOMO_HDF5_SCRIPT` to
+that script and `APEXA_TOMO_PYTHON` to its native TomoPy environment. The adapter
+supports one centered gridrec scan with an explicit ROI and rotation-center
+offset, actual `/exchange/theta` values in degrees, and measured white/dark
+datasets. It replaces all inherited output paths, requires a fresh destination,
+bounds CPU use and memory, and checks every output slice and hash. Missing pixel
+scale remains unknown. The saved recipe records normalization averaging
+explicitly (median unless the recipe specifies mean). A prior reconstruction
+recipe is processing evidence, not independent physical ground truth.
+
+Older TomoPy installations without `normalize(averaging=...)` use an APEXA
+compatibility entry point: it explicitly reduces measured flat/dark stacks by
+the requested mean or median before calling the legacy normalizer. Its code
+hash is recorded. The installed environment and upstream script are unchanged.
+
 ## Route to a native tomo env (same model as MIDAS and GSAS-II)
 
 `tomopy` and `astra-toolbox` are a **conda-forge** stack with no reliable pip wheels, so

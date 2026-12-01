@@ -95,7 +95,8 @@ def _env_ok() -> Optional[str]:
     return _ENV_PROBE_CACHE or None
 
 
-def _run_runner(subcmd: str, args: List[str], timeout: int = 1800) -> Dict[str, Any]:
+def _run_runner(subcmd: str, args: List[str], timeout: int = 1800,
+                runner_path: Optional[str] = None) -> Dict[str, Any]:
     """Run `_tomo_runner.py <subcmd> <args>` on the TomoPy interpreter, parse JSON.
 
     Same contract as gsas2_server._run_python: the runner prints one JSON object on
@@ -110,7 +111,7 @@ def _run_runner(subcmd: str, args: List[str], timeout: int = 1800) -> Dict[str, 
               "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
         env.setdefault(v, "4")
     try:
-        p = subprocess.run([DEFAULT_TOMO_PYTHON, _TOMO_RUNNER, subcmd, *args],
+        p = subprocess.run([DEFAULT_TOMO_PYTHON, runner_path or _TOMO_RUNNER, subcmd, *args],
                            capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"status": "error",
@@ -133,6 +134,47 @@ def _run_runner(subcmd: str, args: List[str], timeout: int = 1800) -> Dict[str, 
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
+@mcp.tool()
+async def inspect_tomo_hdf5(h5_file: str) -> str:
+    """Read a Data Exchange tomography HDF5 header and bounded reference samples.
+
+    Reports /exchange shapes, dtypes, angle coverage and sampled flat/dark values.
+    This is read-only. An all-zero data_white_post may be a placeholder, not a
+    measured post-flat. Pixel size and angle units need acquisition evidence.
+    Uses APEXA_TOMO_PYTHON, without any detector or EPICS writes.
+    """
+    runner = str(Path(__file__).with_name("_tomo_hdf5_runner.py"))
+    result = await asyncio.to_thread(_run_runner, "inspect", ["--h5-file", h5_file], 120, runner)
+    return format_result(result)
+
+
+@mcp.tool()
+async def run_tomo_hdf5_recipe(h5_file: str, recipe_file: str, recipe_key: str,
+                              output_dir: str, n_cpus: int = 8) -> str:
+    """Reconstruct one Data Exchange HDF5 scan through the native TomoPy recipe.
+
+    Requires APEXA_TOMO_PYTHON and APEXA_TOMO_HDF5_SCRIPT (maintained tomo_rec_h5.py).
+    Inspect the HDF5 and read the YAML recipe first. The recipe must explicitly
+    supply roi=[x,y,width,height] and rot_axis (offset from the CROPPED midpoint).
+    Actual /exchange/theta is read in degrees; measured /exchange/data_white and
+    /exchange/data_dark are used. Only centered, single-scan gridrec is qualified.
+    The recipe's original output paths are replaced by a NEW output_dir outside
+    raw data. CPU affinity and working-memory estimates bound the computation.
+    Returns verified slice count, shapes, hashes, native log and optional QC PDF.
+    Success verifies execution, not physical scale, handedness, segmentation or
+    registration. A missing pixel scale stays unknown; it is never invented.
+    """
+    refused = _data_guard.check_write_target(Path(output_dir).expanduser(),
+                                             what="write HDF5 tomography outputs to")
+    if refused:
+        return format_result({"status": "refused", "error": refused})
+    runner = str(Path(__file__).with_name("_tomo_hdf5_runner.py"))
+    args = ["--h5-file", h5_file, "--recipe-file", recipe_file, "--recipe-key", recipe_key,
+            "--output-dir", output_dir, "--n-cpus", str(n_cpus)]
+    result = await asyncio.to_thread(_run_runner, "reconstruct", args, 3000, runner)
+    return format_result(result)
+
+
 @mcp.tool()
 async def survey_tomo_stack(
     data_folder: str,
