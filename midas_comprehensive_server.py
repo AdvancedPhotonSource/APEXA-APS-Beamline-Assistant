@@ -11649,6 +11649,8 @@ def _classify_input(p: Path) -> dict:
             "has_dark_before": any("dark_before" in q.name.lower() for q in darks),
             "has_dark_after": any("dark_after" in q.name.lower() for q in darks),
             "calibrant_files": [q.name for q in cal[:3]],
+            "n_test_samples": sum(1 for q in samples
+                                  if q.name.lower().startswith("test") or "_test" in q.name.lower()),
             "sample_example": samples[0].name if samples else (imgs[0].name if imgs else None),
             "sample_first": str(samples[0]) if samples else None,
             "grains_csv": [q.name for q in sorted(p.glob("*[Gg]rains*.csv"))[:3]],
@@ -12284,7 +12286,34 @@ async def recommend_workflow(path: str = "", goal: str = "") -> str:
                                "output_dir": "<where to write refined_MIDAS_params*.txt>"},
                     "note": "energy/pixel auto-detected from filename; dark auto-resolved.",
                 })
-            if ns >= 2:
+            # HEDM frames are not powder patterns: integrating near-field (or far-field)
+            # rotation frames to 1D lineouts is not a meaningful analysis. A rollett_dec26
+            # nf/ folder of ten test_NF TIFFs was recommended midas_integrate_series
+            # because the HEDM branch below requires a parameter file.
+            hedm_mod = (_infer_hedm_modality(p, info, goal)
+                        if ns >= 2 and not info.get("param_files") else {})
+            powder_goal = any(k in g for k in ("integrat", "powder", "lineout", "cake"))
+            hedm_frames = (hedm_mod.get("modality") in ("nf", "ff", "pf")
+                           and hedm_mod.get("source") in ("goal", "data", "path", "children")
+                           and not powder_goal)
+            if hedm_frames:
+                technique = f"{hedm_mod['modality']}-hedm"
+                rec = {
+                    "tool": f"learn_technique('{technique}')",
+                    "why": (f"{ns} image(s) look like {hedm_mod['modality'].upper()}-HEDM frames "
+                            f"({hedm_mod.get('why', 'path evidence')}) and no MIDAS parameter "
+                            "file is present"),
+                    "note": ("Reconstruction needs the full rotation scan, a parameter file and a "
+                             "calibrated geometry for this detector. Integrating HEDM frames to 1D "
+                             "patterns is not a meaningful analysis."),
+                    "capsule_technique": technique,
+                }
+                n_test = info.get("n_test_samples", 0)
+                if n_test and n_test == ns:
+                    rec["frames_note"] = (f"All {ns} file(s) are named 'test…': these look like "
+                                          "test or alignment shots, not a rotation scan.")
+                recs.append(rec)
+            elif ns >= 2:
                 dark_kind = ("after" if info["has_dark_after"]
                              else "before" if info["has_dark_before"] else "any")
                 dark_source = "file" if info["n_darks"] else "none"
@@ -12294,7 +12323,7 @@ async def recommend_workflow(path: str = "", goal: str = "") -> str:
                     "why": f"{ns} sample files → integrate the whole series in one call",
                     "params": {"image_dir": str(p),
                                "dark_source": dark_source, "dark_kind": dark_kind,
-                               "result_folder": "<APEXA_benchmark/.../<sample>_integrated_data>",
+                               "result_folder": "<an analysis folder you choose, outside the raw-data directory>",
                                "compute_target": plan["target"]},
                     "output": "writes xye/ + fxye/ per sample (darks excluded automatically)",
                     "compute": plan,
