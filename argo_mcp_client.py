@@ -2641,16 +2641,23 @@ class APEXAClient:
 
         history = []
 
-        # Install a SIGINT handler that aborts the *running* query (Ctrl-C) rather
-        # than exiting. prompt_toolkit owns SIGINT while prompt_async is active, so
-        # this fires only during a running command; an idle-prompt Ctrl-C stays
-        # prompt_toolkit's → KeyboardInterrupt → top-level handler → quit.
-        # add_signal_handler is unsupported on Windows ProactorEventLoop → the
-        # (KeyboardInterrupt) branch of the query try/except is the fallback there.
-        try:
-            asyncio.get_running_loop().add_signal_handler(signal.SIGINT, self._on_sigint)
-        except (NotImplementedError, RuntimeError, ValueError):
-            pass
+        # SIGINT handler that aborts the *running* query (Ctrl-C) rather than
+        # exiting. It must be (re)installed before EVERY query: prompt_toolkit adds
+        # its own loop handler while prompt_async is active and on exit calls
+        # loop.remove_signal_handler(SIGINT) without restoring ours
+        # (prompt_toolkit/application/application.py:811-820, 3.0.53). Installed
+        # once, it survived only until the first prompt, so Ctrl-C mid-run did
+        # nothing and operators reached for Ctrl-Z, which suspends APEXA with the
+        # session lock held. An idle-prompt Ctrl-C stays prompt_toolkit's →
+        # KeyboardInterrupt → top-level handler → quit. add_signal_handler is
+        # unsupported on Windows ProactorEventLoop → the KeyboardInterrupt branch
+        # of the query try/except is the fallback there.
+        def _install_sigint():
+            try:
+                asyncio.get_running_loop().add_signal_handler(signal.SIGINT, self._on_sigint)
+            except (NotImplementedError, RuntimeError, ValueError):
+                pass
+        _install_sigint()
 
         while True:
             try:
@@ -3316,6 +3323,7 @@ class APEXAClient:
                     # Windows (no signal handler) Ctrl-C raises KeyboardInterrupt at
                     # this await. Either way we abort + kill the busy compute and
                     # return to the prompt instead of exiting the CLI.
+                    _install_sigint()   # prompt_toolkit removed it when the prompt closed
                     self._active_task = asyncio.create_task(
                         self.run_query(user_input, permission_callback=_cli_permission))
                     try:
