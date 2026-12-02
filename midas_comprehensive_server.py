@@ -10340,6 +10340,68 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
                                        f"{type(e).__name__}: {e}"})
 
 
+def _ff_report_runtime(report_script: Path) -> tuple:
+    """Interpreter and provenance for utils/midas_ff_report.py.
+
+    The script lives only in a MIDAS clone, but imports pip MIDAS packages:
+    midas_plotting (IPF colours; the old formula was not an IPF, fixed upstream
+    2026-10-15) and midas_stress. Run under the conda interpreter
+    find_midas_python() returns (midas_202411 on copland), those were missing or
+    older than the midas-pipeline that wrote the run. Prefer the native pip env
+    (APEXA_MIDAS_BIN) when it can run the script, and record which script copy
+    and interpreter produced the report."""
+    info: Dict[str, Any] = {}
+
+    def probe(py: str) -> Optional[Dict[str, bool]]:
+        code = ("import importlib.util as u, numpy, matplotlib; "
+                "print(int(bool(u.find_spec('midas_plotting'))), "
+                "int(bool(u.find_spec('midas_stress'))))")
+        try:
+            r = subprocess.run([py, "-c", code], capture_output=True, text=True,
+                               timeout=60, env=get_midas_env())
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if r.returncode != 0:
+            return None
+        try:
+            a, b = r.stdout.split()[:2]
+            return {"midas_plotting": a == "1", "midas_stress": b == "1"}
+        except ValueError:
+            return None
+
+    py, caps = None, None
+    pinned = os.environ.get("APEXA_MIDAS_BIN", "").strip()
+    if pinned:
+        for name in ("python", "python3"):
+            cand = Path(pinned).expanduser() / name
+            if cand.is_file():
+                caps = probe(str(cand))
+                if caps is not None:
+                    py, info["interpreter_source"] = str(cand), "APEXA_MIDAS_BIN"
+                    break
+    if py is None:
+        py = find_midas_python()
+        info["interpreter_source"] = "find_midas_python"
+        caps = probe(py) or {}
+    info["interpreter"] = py
+    info.update({k: bool(v) for k, v in (caps or {}).items()})
+    try:
+        r = subprocess.run(["git", "-C", str(report_script.parent.parent), "log", "-1",
+                            "--format=%h %ad", "--date=short", "--",
+                            "utils/midas_ff_report.py"],
+                           capture_output=True, text=True, timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            info["script_version"] = r.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    missing = [k for k in ("midas_plotting", "midas_stress") if not info.get(k)]
+    if missing:
+        info["warning"] = (f"The report ran without {', '.join(missing)} in {py}; panels that "
+                           "need them (IPF colours, stress) may be missing or use older "
+                           "formulas. Set APEXA_MIDAS_BIN to the native MIDAS env.")
+    return py, info
+
+
 @mcp.tool()
 async def generate_ff_reconstruction_report(
     run_dir: str,
@@ -10422,7 +10484,9 @@ async def generate_ff_reconstruction_report(
                 "error": f"Report generator not found: {report_script}",
             })
 
-        py = find_midas_python()
+        py, runtime = _ff_report_runtime(report_script)
+        print(f"[FF-REPORT] interpreter {py} ({runtime['interpreter_source']}); "
+              f"script {runtime.get('script_version') or 'version unknown'}", file=sys.stderr)
         cmd = [py, str(report_script), str(rp), "--out", str(out_path)]
         if material:
             cmd += ["--material", material]
@@ -10467,8 +10531,10 @@ async def generate_ff_reconstruction_report(
             "has_diagnostics": has_diag,
             "run_dir": str(rp),
             "command": " ".join(cmd),
+            "report_runtime": runtime,
             "note": (
                 "Standalone report.html with embedded figures."
+                + (" " + runtime["warning"] if runtime.get("warning") else "")
                 + ("" if has_diag else
                    " No processgrains_diagnostics.h5 — spot-residual plates and "
                    "some auto-findings are omitted (grain/orientation/strain "
