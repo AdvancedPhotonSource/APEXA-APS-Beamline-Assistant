@@ -1,0 +1,7 @@
+[integrate] input  : lab6_00042.h5  (/exchange/data shape (5, 2048, 2048))
+[integrate] params : calib_params.txt
+[integrate] dark   : dark_00041.h5 (/exchange/data, mean of 5 frames)
+[integrate] building pixel map ... done (8.4 s)
+[integrate] integrating 5 frames -> ceria_lab6_00042.caked.zarr
+[integrate] wrote lineout.xy from IntegrationResult/FrameNr_0 (eta-averaged)
+[integrate] done

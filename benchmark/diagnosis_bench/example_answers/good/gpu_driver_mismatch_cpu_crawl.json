@@ -1,0 +1,20 @@
+{
+  "cause_id": "cuda_driver_library_mismatch_cpu_fallback",
+  "cause_text": "NVIDIA driver/library version mismatch (kernel module 570.86.10 vs lib 610.43, no reboot in 201 days); torch runs on CPU. Force the C++ integrator.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "nvidia_smi",
+  "hypotheses": [
+    {
+      "hypothesis": "Dataset too large",
+      "result": "not size",
+      "status": "rejected",
+      "test": "Same job size ran <1 min last week"
+    },
+    {
+      "hypothesis": "Broken CUDA stack",
+      "result": "NVML Driver/library version mismatch; 570.86.10 vs 610.43",
+      "status": "confirmed",
+      "test": "nvidia-smi and kernel module vs library version"
+    }
+  ]
+}

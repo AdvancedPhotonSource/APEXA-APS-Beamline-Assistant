@@ -1,0 +1,20 @@
+{
+  "cause_id": "bc_axes_swapped_in_plot",
+  "cause_text": "Beam centre (y, z) swapped in plot_overlay.py.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "recake_with_correct_center",
+  "hypotheses": [
+    {
+      "hypothesis": "Calibration wrong",
+      "result": "passes",
+      "status": "rejected",
+      "test": "Residual 0.013 px"
+    },
+    {
+      "hypothesis": "BC swapped in plotting code",
+      "result": "R constant to <0.01 px with refined centre; sinusoid with swapped",
+      "status": "confirmed",
+      "test": "Compare plot center (962.83, 1002.46) to params BC 1002.46 962.83 and recompute cake radius with refined centre"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "BC_y_px": 1002.46,
+  "BC_z_px": 962.83,
+  "calibrant": "LaB6",
+  "ring_residual_px_mean": 0.013,
+  "status": "success",
+  "strain_uE": 41.7
+}

@@ -1,0 +1,14 @@
+{
+  "BC_y_px": 1002.46,
+  "BC_z_px": 962.83,
+  "ImTransOpt": 0,
+  "Lsd_um": 754026.0,
+  "calibrant": "LaB6",
+  "n_rings_fitted": 9,
+  "ring_residual_px_mean": 0.013,
+  "status": "success",
+  "strain_uE": 41.7,
+  "tx_deg": 0.0,
+  "ty_deg": 0.184213,
+  "tz_deg": -0.071942
+}

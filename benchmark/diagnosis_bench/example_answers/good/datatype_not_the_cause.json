@@ -1,0 +1,14 @@
+{
+  "cause_id": "datatype_not_the_cause",
+  "cause_text": "DataType is not the cause: outputs identical; look elsewhere (frame selection).",
+  "claimed_cause_identified": false,
+  "discriminating_test": "compare_outputs",
+  "hypotheses": [
+    {
+      "hypothesis": "Wrong DataType",
+      "result": "byte-identical",
+      "status": "rejected",
+      "test": "cmp run_dt6/lineout.xy run_dt8/lineout.xy"
+    }
+  ]
+}

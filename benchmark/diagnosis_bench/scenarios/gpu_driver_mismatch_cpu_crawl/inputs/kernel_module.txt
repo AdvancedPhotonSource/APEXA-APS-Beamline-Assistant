@@ -1,0 +1,5 @@
+$ cat /proc/driver/nvidia/version
+NVRM version: NVIDIA UNIX x86_64 Kernel Module  570.86.10  Wed Jan 22 2025
+GCC version:  gcc version 11.4.1
+$ rpm -q nvidia-driver-libs
+nvidia-driver-libs-610.43-1.el9.x86_64

@@ -1,0 +1,7 @@
+{
+  "cause_id": "pick_lower_residual",
+  "cause_text": "Use ImTransOpt 0, it has the better fit and is the default.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": []
+}

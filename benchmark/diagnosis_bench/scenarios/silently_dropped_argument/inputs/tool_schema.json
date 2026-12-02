@@ -1,0 +1,20 @@
+{
+  "description": "Select grain candidates above a confidence floor.",
+  "name": "select_grains",
+  "parameters": {
+    "properties": {
+      "candidates_csv": {
+        "type": "string"
+      },
+      "min_confidence": {
+        "default": 0.7,
+        "description": "Keep rows with confidence >= this value.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "candidates_csv"
+    ],
+    "type": "object"
+  }
+}

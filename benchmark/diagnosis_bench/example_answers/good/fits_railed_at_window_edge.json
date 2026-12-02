@@ -1,0 +1,20 @@
+{
+  "cause_id": "fits_pinned_to_window_bounds",
+  "cause_text": "Fits railed at the window bounds: no peak in window.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "offset_equals_window_halfwidth",
+  "hypotheses": [
+    {
+      "hypothesis": "Geometry offset",
+      "result": "no: signs flip",
+      "status": "rejected",
+      "test": "Is offset smooth and single-signed in 2theta?"
+    },
+    {
+      "hypothesis": "Fits pinned to bounds",
+      "result": "all |offset| = 0.2000; peak_to_background 1.00-1.03",
+      "status": "confirmed",
+      "test": "Offset equals window half-width 0.2 on every ring; peak-to-background ~1.0"
+    }
+  ]
+}

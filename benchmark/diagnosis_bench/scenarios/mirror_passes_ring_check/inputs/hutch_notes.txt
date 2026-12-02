@@ -1,0 +1,4 @@
+Detector: Varex 4343CT, 2048x2048 binned, 200 um.
+Beamstop: tungsten disc on a thin diode wire; the wire enters the beam
+from ABOVE (lab +z), as seen looking downstream from the source.
+No ImTransOpt was recorded in the ESAF or the logbook for this run.
