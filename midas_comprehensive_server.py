@@ -1137,6 +1137,72 @@ def _guard_output_dir(tool: str, *paths) -> Optional[str]:
 # FF-HEDM PRODUCTION TOOLS
 # =============================================================================
 
+def _auto_ff_cpus(requested: int, is_remote: bool, host: Optional[str]) -> tuple:
+    """CPU count for an FF run. An explicit request wins; 0 means automatic:
+    a quarter of the analysis host's cores, clamped to 4..32. The old fixed
+    default of 4 ran a 1440-frame peak search on 4 of copland's 96 cores while the
+    host sat at load 220, so a ~4-minute reference run took far longer."""
+    if requested and requested > 0:
+        return int(requested), "requested"
+    cores = None
+    if is_remote and host:
+        try:
+            r = remote_run(host, "nproc", timeout=30)
+            cores = int((r.get("stdout") or "").strip().split()[0])
+        except Exception:
+            cores = None
+    elif not is_remote:
+        cores = os.cpu_count()
+    if not cores:
+        return 8, "automatic; host core count unknown"
+    n = max(4, min(32, cores // 4))
+    note = f"automatic: {cores} cores on {'host ' + host if is_remote else 'this host'}"
+    if not is_remote:
+        try:
+            load1 = os.getloadavg()[0]
+            if load1 > cores:
+                note += (f"; load {load1:.0f} exceeds the core count, so the run "
+                         "shares the machine and will be slower")
+        except (OSError, AttributeError):
+            pass
+    return n, note
+
+
+class _ProgressWatcher:
+    """Print midas-pipeline's per-layer progress.txt as it changes, so a long FF
+    run is not silent. Local runs only; a daemon thread, stopped when the run ends."""
+
+    def __init__(self, result_dir: Path, layers, interval_s: float = 20.0):
+        import threading
+        self._files = [Path(result_dir) / f"LayerNr_{n}" / "progress.txt" for n in layers]
+        self._last: Dict[str, str] = {}
+        self._stop = threading.Event()
+        self._interval = interval_s
+        self._t = threading.Thread(target=self._run, daemon=True)
+        self._t.start()
+
+    def poll(self) -> List[str]:
+        out = []
+        for f in self._files:
+            try:
+                lines = [ln.strip() for ln in f.read_text(errors="replace").splitlines()
+                         if ln.strip()]
+            except OSError:
+                continue
+            if lines and self._last.get(str(f)) != lines[-1]:
+                self._last[str(f)] = lines[-1]
+                out.append(f"[FF-HEDM progress] {f.parent.name}: {lines[-1][:200]}")
+        return out
+
+    def _run(self):
+        while not self._stop.wait(self._interval):
+            for line in self.poll():
+                print(line, file=sys.stderr, flush=True)
+
+    def stop(self):
+        self._stop.set()
+
+
 @mcp.tool()
 @idempotent(
     engine_identity=lambda kw: None,  # external engine build is not yet fingerprinted
@@ -1151,7 +1217,7 @@ async def run_ff_hedm_full_workflow(
     result_folder: str,
     param_file: str,
     data_file: str = "",
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     start_layer: int = 1,
     end_layer: int = 1,
     indexer_backend: str = "c-omp",
@@ -1188,7 +1254,8 @@ async def run_ff_hedm_full_workflow(
                    empty to let the pipeline discover raw data from the parameter
                    file's RawFolder/FileStem/StartNr/EndNr (the usual path), or if
                    detectors_json is provided for a multi-detector run.
-        n_cpus: CPU cores (default 4). Use more for production runs.
+        n_cpus: CPU cores. 0 (default) = automatic: a quarter of the analysis
+                host's cores, between 4 and 32. Pass a number to override.
         start_layer: First layer number (default 1).
         end_layer: Last layer number (default 1 = single layer).
         indexer_backend: "c-omp" (default; the bundled OpenMP binary). This is the
@@ -1422,6 +1489,9 @@ async def run_ff_hedm_full_workflow(
                     ),
                 })
 
+        n_cpus, _cpu_note = _auto_ff_cpus(n_cpus, is_remote, run_host)
+        print(f"[FF-HEDM] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
+
         cmd = [
             _pipeline_bin, "run",
             "--scan-mode", "ff",
@@ -1538,8 +1608,15 @@ async def run_ff_hedm_full_workflow(
         else:
             run_started = _time.time()
 
-        proc = await asyncio.to_thread(_run_midas_maybe_remote, cmd, data_paths=[param_file, data_file],
-                                       cwd=None, timeout=14400, host=host)
+        _watch = None if is_remote else _ProgressWatcher(
+            Path(result_str), range(start_layer, end_layer + 1))
+        try:
+            proc = await asyncio.to_thread(_run_midas_maybe_remote, cmd,
+                                           data_paths=[param_file, data_file],
+                                           cwd=None, timeout=14400, host=host)
+        finally:
+            if _watch:
+                _watch.stop()
         if proc.get("error") and proc.get("return_code") is None:
             # SSH-layer failure / unreachable host / host-resolution error — nothing
             # ran. Surface the explicit error so the model cannot claim success.
@@ -1610,6 +1687,8 @@ async def run_ff_hedm_full_workflow(
             "stderr": (proc.get("stderr") or "")[-2000:],
             "result_folder": result_str,
             "layers": f"{start_layer}-{end_layer}",
+            "n_cpus": n_cpus,
+            "n_cpus_reason": _cpu_note,
             "refine_backend": refine_backend,
             "process_grains": process_grains,
             "layer_outputs": layer_outputs,
