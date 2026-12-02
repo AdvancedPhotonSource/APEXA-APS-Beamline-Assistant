@@ -1710,12 +1710,24 @@ async def midas_integrate(
         if skip_existing == 1:
             cmd.append("-skipExisting")
 
+        # integrator.py reuses any Map.bin in the result folder whatever geometry it
+        # was built for; verify it or move it aside first (apexa_detector_map).
+        import apexa_detector_map as _dmap
+        map_decision = _dmap.prepare(Path(result_folder_path), Path(param_file_path),
+                                     map_detector=str(map_detector) not in ("0", "False", "false"))
+        if map_decision["action"] == "refuse":
+            return JSONResponse({"success": False, "error": map_decision["error"],
+                                 "detector_map": map_decision})
+
         # Run integration with MIDAS environment
         result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=1800, env=midas_env)
+        if result.returncode == 0 and map_decision["action"] != "unverified":
+            _dmap.record(Path(result_folder_path), Path(param_file_path))
 
         return JSONResponse({
             "success": result.returncode == 0,
             "result_folder": str(result_folder_path),
+            "detector_map": map_decision,
             "stdout": result.stdout,
             "stderr": result.stderr
         })

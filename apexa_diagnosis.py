@@ -33,6 +33,7 @@ import json
 import math
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -88,10 +89,81 @@ RECORD_HYPOTHESIS_SCHEMA: Dict[str, Any] = {
 }
 
 
+def _flag(name: str, default: str = "1") -> bool:
+    return os.environ.get(name, default).strip().lower() not in ("0", "false", "no", "off")
+
+
 def enabled() -> bool:
     """Diagnosis mode on/off. Default ON; ``APEXA_DIAGNOSIS=0`` disables it."""
-    return os.environ.get("APEXA_DIAGNOSIS", "1").strip().lower() not in (
-        "0", "false", "no", "off")
+    return _flag("APEXA_DIAGNOSIS")
+
+
+def persist_enabled() -> bool:
+    """Keep the investigation (triggers, facts, hypothesis table) across turns of a
+    session, and write it to disk. ``APEXA_DIAGNOSIS_PERSIST=0`` gives per-turn tables."""
+    return _flag("APEXA_DIAGNOSIS_PERSIST")
+
+
+def predictions_enabled() -> bool:
+    """Require each hypothesis to predict the test outcome if true and if false;
+    a verdict only counts when the two predictions differ.
+    ``APEXA_DIAGNOSIS_PREDICTIONS=0`` disables the requirement."""
+    return _flag("APEXA_DIAGNOSIS_PREDICTIONS")
+
+
+def filemap_enabled() -> bool:
+    """Include the MIDAS file map (knowledge_base/diagnosis/midas_files.md) with the
+    diagnosis protocol. ``APEXA_DIAGNOSIS_FILEMAP=0`` leaves it out."""
+    return _flag("APEXA_DIAGNOSIS_FILEMAP")
+
+
+def incidents_enabled() -> bool:
+    """Include APEXA's own field-incident tables (knowledge_base/diagnosis/<technique>.md).
+    The diagnosis bench is built from the same incidents, so benchmark runs set
+    ``APEXA_DIAGNOSIS_INCIDENTS=0`` to keep the answers out of the agent's context."""
+    return _flag("APEXA_DIAGNOSIS_INCIDENTS")
+
+
+# Always-on, short form of the protocol: most debugging starts from the user
+# reporting a problem, not from a failed check, so the method must be in context
+# before any trigger fires. The full protocol arrives with a trigger or the first
+# record_hypothesis call.
+BRIEF = (
+    "When a result contradicts what the operation should have produced — or the user "
+    "reports one — diagnose before changing anything: state the expected result in "
+    "numbers, check the signal exists at each stage upstream-first, list candidate causes "
+    "cheapest-to-test first, run the test that separates them, and record each with "
+    "record_hypothesis. Name a cause only when a test you ran confirmed it."
+)
+
+
+def brief_message() -> Dict[str, str]:
+    text = BRIEF
+    if predictions_enabled():
+        text += (" Before each test, state what it shows if the hypothesis is true and if "
+                 "it is false; a test whose two outcomes are the same discriminates nothing.")
+    return {"role": "system", "content": text}
+
+
+def record_hypothesis_schema() -> Dict[str, Any]:
+    """The record_hypothesis schema for the current settings (prediction fields are
+    offered only when predictions are required, so ablations differ in one thing)."""
+    if not predictions_enabled():
+        return RECORD_HYPOTHESIS_SCHEMA
+    schema = json.loads(json.dumps(RECORD_HYPOTHESIS_SCHEMA))
+    fn = schema["function"]
+    fn["description"] += (
+        " Before testing, state what the test will show if the hypothesis is true "
+        "(predicted_if_true) and if it is false (predicted_if_false). A test whose two "
+        "predictions are the same cannot confirm or reject anything.")
+    props = fn["parameters"]["properties"]
+    props["predicted_if_true"] = {
+        "type": "string",
+        "description": "What the test will show if this hypothesis is the cause."}
+    props["predicted_if_false"] = {
+        "type": "string",
+        "description": "What the test will show if it is not (the competing explanation)."}
+    return schema
 
 
 def reasoning_effort() -> Optional[str]:
@@ -177,7 +249,7 @@ def _diagnosis_doc(technique: str) -> str:
     doc = ""
     try:
         sup = _SUPPLEMENT_DIR / f"{technique}.md"
-        if sup.is_file():
+        if incidents_enabled() and sup.is_file():
             doc = sup.read_text(encoding="utf-8").strip()
     except OSError:
         doc = ""
@@ -192,7 +264,7 @@ def _diagnosis_doc(technique: str) -> str:
     return doc
 
 
-PROTOCOL = (
+_PROTOCOL_BASE = (
     "DIAGNOSIS MODE — a recorded check says the output is not what the operation "
     "promised. Before changing any parameter or re-running anything, work like a "
     "debugger:\n"
@@ -208,6 +280,43 @@ PROTOCOL = (
     "6. Do not say the cause is identified unless a row is 'confirmed' by a test you ran. "
     "If the budget runs out, report the table and the next discriminating test instead."
 )
+_PROTOCOL_PREDICTIONS = (
+    "\nBefore each test, write down what it will show if the hypothesis is true and what "
+    "it will show if it is false (predicted_if_true / predicted_if_false). If both "
+    "predictions are the same — e.g. 'warnings appear in the log' happens whether or not "
+    "they caused the symptom — the test does not discriminate: choose another. A "
+    "verdict is accepted only when the observed result matches one prediction and the "
+    "predictions differ."
+)
+PROTOCOL = _PROTOCOL_BASE   # back-compat name
+
+
+def protocol_text() -> str:
+    return _PROTOCOL_BASE + (_PROTOCOL_PREDICTIONS if predictions_enabled() else "")
+
+
+_MAX_FILEMAP_CHARS = 12000
+_CARRY_TURNS = 3
+
+
+def _file_map() -> str:
+    try:
+        text = (_SUPPLEMENT_DIR / "midas_files.md").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    if len(text) > _MAX_FILEMAP_CHARS:
+        text = text[:_MAX_FILEMAP_CHARS].rsplit("\n", 1)[0] + "\n… (truncated)"
+    return text
+
+
+def _norm_text(s: str) -> str:
+    text = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", (s or "").lower())   # keep 0.25, drop "log."
+    return " ".join(re.sub(r"[^a-z0-9.]+", " ", text).split())
+
+
+def _investigation_dir() -> Path:
+    raw = os.environ.get("APEXA_INVESTIGATION_DIR", "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / ".apexa" / "investigations"
 
 
 class DiagnosisState:
@@ -221,6 +330,58 @@ class DiagnosisState:
         self.hypotheses: List[Dict[str, str]] = []
         # param file -> list of (tool, quantity, value, verdict)
         self.facts: Dict[str, List[Dict[str, Any]]] = {}
+        self.turns = 0
+        self._last_active_turn = 0     # last turn with a trigger or a recorded row
+        self._carried = False          # this turn started from an earlier turn's state
+        self._path: Optional[Path] = None
+
+    # ── persistence across turns ────────────────────────────────────────────
+    def begin_turn(self) -> None:
+        """Start a new user turn on the same investigation. Coaching injected in an
+        earlier turn is not in the next turn's context, so it may be sent again."""
+        self.turns += 1
+        self._docs_sent = set()
+        # Carry the table forward while the investigation is recent; an old one stays
+        # on disk but stops riding along with unrelated questions.
+        self._carried = bool(self.active and (self.hypotheses or self.reasons)
+                             and self.turns - self._last_active_turn <= _CARRY_TURNS)
+
+    def carryover_message(self) -> Optional[Dict[str, str]]:
+        """System message restating the investigation at the start of a later turn."""
+        if not self._carried:
+            return None
+        parts = ["INVESTIGATION SO FAR (earlier turns of this session — recorded facts, "
+                 "not a summary):"]
+        if self.reasons:
+            parts.append("Triggers:\n" + "\n".join(f"  • {r}" for r in self.reasons[-8:]))
+        table = self.table_markdown()
+        if table:
+            parts.append("Hypothesis table:\n" + table)
+        parts.append(
+            "Continue from here. Do not repeat a recorded test unless its inputs changed; "
+            "a 'rejected' cause stays rejected. Work on the untested/inconclusive rows or "
+            "the next discriminating test, and update rows with record_hypothesis.")
+        return {"role": "system", "content": "\n\n".join(parts)}
+
+    def save(self) -> Optional[str]:
+        """Write the investigation to disk (APEXA_INVESTIGATION_DIR, default
+        ~/.apexa/investigations/). Fail-open; returns the path or None."""
+        if not (self.active and persist_enabled()):
+            return None
+        try:
+            if self._path is None:
+                d = _investigation_dir()
+                d.mkdir(parents=True, exist_ok=True)
+                self._path = d / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{id(self) % 100000}.json"
+            data = {"schema_version": 1, "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "turns": self.turns, "triggers": self.reasons,
+                    "hypotheses": self.hypotheses, "facts": self.facts}
+            tmp = self._path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, self._path)
+            return str(self._path)
+        except OSError:
+            return None
 
     # ── triggers ────────────────────────────────────────────────────────────
     def observe(self, tool_name: str, arguments: Optional[Dict[str, Any]],
@@ -251,6 +412,8 @@ class DiagnosisState:
             self.reasons.append(r)
         if new:
             self.active = True
+            self._last_active_turn = self.turns
+            self.save()
         return new
 
     def _register_facts(self, tool_name: str, arguments: Dict[str, Any],
@@ -318,7 +481,7 @@ class DiagnosisState:
         first = "protocol" not in self._docs_sent
         if first:
             self._docs_sent.add("protocol")
-            parts.append(PROTOCOL)
+            parts.append(protocol_text())
         parts.append("Triggered by:\n" + "\n".join(f"  • {r}" for r in new_reasons))
         tech = _technique_for(tool_name)
         if tech and tech not in self._docs_sent:
@@ -326,11 +489,24 @@ class DiagnosisState:
             if doc:
                 self._docs_sent.add(tech)
                 parts.append(f"=== {tech} · DIAGNOSIS (MIDAS handbook) ===\n{doc}")
+        if filemap_enabled() and "filemap" not in self._docs_sent:
+            fm = _file_map()
+            if fm:
+                self._docs_sent.add("filemap")
+                parts.append("=== MIDAS files: what each one contains ===\n" + fm)
         if not first:
             parts.append("Add or update rows with record_hypothesis.")
         return {"role": "system", "content": "\n\n".join(parts)}
 
     # ── hypothesis table ────────────────────────────────────────────────────
+    def protocol_on_first_record(self) -> Optional[Dict[str, str]]:
+        """The model started a diagnosis on its own (no trigger fired this turn):
+        give it the full protocol once."""
+        if "protocol" in self._docs_sent:
+            return None
+        return self.coaching_message("record_hypothesis",
+                                     ["diagnosis started by the agent (record_hypothesis)"])
+
     def record(self, arguments: Optional[Dict[str, Any]]) -> str:
         args = arguments or {}
         hyp = str(args.get("hypothesis", "")).strip()
@@ -344,6 +520,8 @@ class DiagnosisState:
         test = str(args.get("test", "") or "").strip()
         result = str(args.get("result", "") or "").strip()
         expected = str(args.get("expected", "") or "").strip()
+        pred_t = str(args.get("predicted_if_true", "") or "").strip()
+        pred_f = str(args.get("predicted_if_false", "") or "").strip()
         row = None
         key = hyp.lower()
         for existing in self.hypotheses:
@@ -359,10 +537,26 @@ class DiagnosisState:
             note = (f"Recorded as 'inconclusive': '{status}' needs both the test and its "
                     "observed result.")
             status = "inconclusive"
+        if predictions_enabled() and status in ("confirmed", "rejected"):
+            pt = pred_t or (row or {}).get("predicted_if_true", "")
+            pf = pred_f or (row or {}).get("predicted_if_false", "")
+            if not (pt and pf):
+                note = (f"Recorded as 'inconclusive': '{status}' needs predicted_if_true and "
+                        "predicted_if_false, stated before the test.")
+                status = "inconclusive"
+            elif _norm_text(pt) == _norm_text(pf):
+                note = (f"Recorded as 'inconclusive': the test predicts the same outcome "
+                        "whether or not the hypothesis is true, so it cannot discriminate. "
+                        "Choose a test whose outcomes differ.")
+                status = "inconclusive"
         if row is None:
             row = {"hypothesis": hyp, "test": "", "result": "", "status": "untested",
                    "expected": ""}
             self.hypotheses.append(row)
+        if pred_t:
+            row["predicted_if_true"] = pred_t
+        if pred_f:
+            row["predicted_if_false"] = pred_f
         row["status"] = status
         if test:
             row["test"] = test
@@ -371,10 +565,12 @@ class DiagnosisState:
         if expected:
             row["expected"] = expected
         self.active = True
+        self._last_active_turn = self.turns
         out = {"status": "recorded", "row": self.hypotheses.index(row) + 1,
                "table": self.hypotheses}
         if note:
             out["note"] = note
+        self.save()
         return json.dumps(out)
 
     def confirmed_rows(self) -> List[Dict[str, str]]:
@@ -386,10 +582,18 @@ class DiagnosisState:
             return ""
         def cell(s: str) -> str:
             return (s or "—").replace("|", "\\|").replace("\n", " ")
-        lines = ["| # | Hypothesis | Test | Result | Status |",
-                 "|---|---|---|---|---|"]
+        preds = any(h.get("predicted_if_true") or h.get("predicted_if_false")
+                    for h in self.hypotheses)
+        if preds:
+            lines = ["| # | Hypothesis | Test | If true | If false | Result | Status |",
+                     "|---|---|---|---|---|---|---|"]
+        else:
+            lines = ["| # | Hypothesis | Test | Result | Status |",
+                     "|---|---|---|---|---|"]
         for i, h in enumerate(self.hypotheses, 1):
-            lines.append(f"| {i} | {cell(h['hypothesis'])} | {cell(h['test'])} | "
+            mid = (f" {cell(h.get('predicted_if_true', ''))} | "
+                   f"{cell(h.get('predicted_if_false', ''))} |") if preds else ""
+            lines.append(f"| {i} | {cell(h['hypothesis'])} | {cell(h['test'])} |{mid} "
                          f"{cell(h['result'])} | {h['status']} |")
         return "\n".join(lines)
 
@@ -399,8 +603,8 @@ class DiagnosisState:
 
     def annotate_final(self, text: str) -> str:
         """Append the diagnosis record to a final answer when diagnosis was active."""
-        if not self.active:
-            return text
+        if not self.active or self._last_active_turn != self.turns:
+            return text   # no diagnosis work this turn
         parts = [text.rstrip()]
         table = self.table_markdown()
         if self.reasons:

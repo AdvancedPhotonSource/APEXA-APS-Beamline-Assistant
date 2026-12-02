@@ -4616,11 +4616,24 @@ async def midas_integrate_2d_to_1d(
             if val is not None:
                 cmd += [key, str(val)]
 
+        # integrator.py silently reuses any Map.bin in the result folder, whatever
+        # geometry it was built for (apexa_detector_map). Verify or move it aside.
+        import apexa_detector_map as _dmap
+        _map_overrides = {"RMin": r_min, "RMax": r_max, "RBinSize": r_bin_size,
+                          "EtaMin": eta_min, "EtaMax": eta_max, "EtaBinSize": eta_bin_size}
+        _map_decision = _dmap.prepare(out_dir, param_path, _map_overrides)
+        if _map_decision["action"] == "refuse":
+            return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
+                                  "nothing_was_run": True, "detector_map": _map_decision,
+                                  "error": _map_decision["error"]})
+
         print(f"\n  $ {' '.join(cmd)}", file=sys.stderr)
 
         result = subprocess.run(cmd, cwd=str(image_path.parent),
                                 capture_output=True, text=True,
                                 timeout=600, env=get_midas_env())
+        if result.returncode == 0:
+            _dmap.record(out_dir, param_path, _map_overrides)
 
         if result.returncode != 0:
             print(f"❌ Integration failed (exit {result.returncode})", file=sys.stderr)
@@ -4689,6 +4702,7 @@ async def midas_integrate_2d_to_1d(
             "zarr_zip": str(zarr_out[0]) if zarr_out else None,
             "csv_files": [str(p) for p in csv_files] if csv_files else None,
             "message": message,
+            "detector_map": _map_decision,
         }
         if _native_fallback_reason:
             # Why the native engine was not used (e.g. CUDA failed its smoke test).
@@ -5373,10 +5387,20 @@ async def midas_integrate_series(
                              ("EtaMin", eta_min), ("EtaMax", eta_max), ("EtaBinSize", eta_bin_size)):
                 if val is not None:
                     cmd += [key, str(val)]
+            import apexa_detector_map as _dmap
+            _map_overrides = {"RMin": r_min, "RMax": r_max, "RBinSize": r_bin_size,
+                              "EtaMin": eta_min, "EtaMax": eta_max, "EtaBinSize": eta_bin_size}
+            rec["detector_map"] = _dmap.prepare(out_dir, param_path, _map_overrides)
+            if rec["detector_map"]["action"] == "refuse":
+                rec.update(status="error", nothing_was_run=True,
+                           error=rec["detector_map"]["error"])
+                return rec
             try:
                 started = time.time_ns()
                 res = await _run_planned_subprocess(_exec_plan, cmd, cwd=str(img.parent), capture_output=True,
                                            text=True, timeout=600, env=env)
+                if res.returncode == 0:
+                    _dmap.record(out_dir, param_path, _map_overrides)
                 lineout = sorted(out_dir.glob("*_lineout.xy"),
                                  key=lambda p: p.stat().st_mtime, reverse=True)
                 lineout = [p for p in lineout if p.stat().st_mtime_ns >= started]
@@ -8588,6 +8612,16 @@ async def midas_batch_integrate(
             if val is not None:
                 cmd += [key, str(val)]
 
+        import apexa_detector_map as _dmap
+        _map_overrides = {"RMin": r_min, "RMax": r_max, "RBinSize": r_bin_size,
+                          "EtaMin": eta_min, "EtaMax": eta_max, "EtaBinSize": eta_bin_size}
+        _map_decision = _dmap.prepare(result_path, param_path, _map_overrides,
+                                      map_detector=bool(map_detector))
+        if _map_decision["action"] == "refuse":
+            return format_result({"tool": "midas_batch_integrate", "status": "error",
+                                  "nothing_was_run": True, "detector_map": _map_decision,
+                                  "error": _map_decision["error"]})
+
         cmd_str = " ".join(cmd)
         print(f"\n  $ {cmd_str}", file=sys.stderr)
 
@@ -8598,6 +8632,8 @@ async def midas_batch_integrate(
             timeout=1800,  # 30 minute timeout for batch processing
             env=get_midas_env()
         )
+        if result.returncode == 0 and _map_decision["action"] != "unverified":
+            _dmap.record(result_path, param_path, _map_overrides)
 
         if result.returncode != 0:
             print(f"❌ Batch integration failed (exit {result.returncode})", file=sys.stderr)
@@ -8662,6 +8698,7 @@ async def midas_batch_integrate(
             "result_folder": str(result_path),
             "frame_range": {"start": start_frame, "end": end_frame, "count": num_frames},
             "detector_mapping": map_detector,
+            "detector_map": _map_decision,
             "cpus": num_cpus,
             "output_files": {
                 "zarr": [str(f) for f in zarr_files],

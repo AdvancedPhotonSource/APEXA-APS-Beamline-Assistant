@@ -206,7 +206,7 @@ def _diagnosis_meta_schemas() -> List[Dict[str, Any]]:
         import apexa_diagnosis
     except Exception:  # pragma: no cover - fail-open
         return []
-    return [apexa_diagnosis.RECORD_HYPOTHESIS_SCHEMA] if apexa_diagnosis.enabled() else []
+    return [apexa_diagnosis.record_hypothesis_schema()] if apexa_diagnosis.enabled() else []
 
 
 def meta_tool_schemas(n_hidden: int) -> List[Dict[str, Any]]:

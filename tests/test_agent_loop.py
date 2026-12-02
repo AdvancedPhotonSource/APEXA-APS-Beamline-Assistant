@@ -503,7 +503,8 @@ def test_specialist_agent_keeps_its_explicit_scope():
     runner = _runner()
     provider = StubProvider([AgentResponse(content="hi")])
     _run(runner, _agent(tool_names=["read_file", "run_command"]), provider)
-    assert set(provider.seen_tools[0]) == {"read_file", "run_command"}
+    # Disclosure adds nothing; diagnosis always offers its client-side table tool.
+    assert set(provider.seen_tools[0]) - {"record_hypothesis"} == {"read_file", "run_command"}
 
 
 # ── model-id resolution against gateway naming ────────────────────────────

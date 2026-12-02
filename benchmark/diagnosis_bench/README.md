@@ -137,3 +137,60 @@ $PY -m pytest -q benchmark/diagnosis_bench/tests
 
 Reference results: good examples score 33/33 (diagnosis rate 1.0). Bad
 examples score −26/33 (diagnosis rate 0.0, 8 premature claims).
+
+## Agent-loop runner (`run_apexa.py`)
+
+`run_apexa.py` puts APEXA's real agent loop through the bench, to separate what
+the harness contributes from what the model contributes. Only the env flags in
+`CONFIGS` (a dict at the top of the file) differ between configurations.
+Everything else is held fixed in `PROTOCOL_ENV`.
+
+```bash
+PY=/path/to/.venv/bin/python
+$PY benchmark/diagnosis_bench/run_apexa.py --stub --models stub --out /tmp/db_stub   # no network
+$PY benchmark/diagnosis_bench/run_apexa.py \
+    --models claudeopus55,gpt6astra,claudesonnet55 \
+    --configs baseline,diagnosis,+persist,+predictions,full \
+    --reps 1 --turns 3 --iters 8 --out DIR [--scenarios id,id]
+```
+
+The protocol is the same for every configuration:
+
+1. **Tools.** `list_directory`, `read_file` (with `max_bytes`/`offset` paging)
+   and `get_file_info` (with an optional SHA-256). They are sandboxed to the
+   scenario's `inputs/`. The agent sees the files under the fixed virtual path
+   `/beamline/case/inputs`, never the real path, because the real path contains
+   the scenario id and several ids name the cause. `..`, other absolute paths,
+   symlinks that leave `inputs/`, and any `truth.json` are refused. Tool outputs
+   carry no timestamps or permission bits, so they are byte-identical across
+   machines.
+2. **Turns.** Turn 1 is `symptom.md` plus "The input files are in
+   /beamline/case/inputs. Find the cause." Turns 2 to N are "Continue the
+   investigation." Each turn calls `OrchestratorAgent.process` in its default
+   single-loop mode with `APEXA_MAX_ITERATIONS=K`. There is one orchestrator, so
+   one `AgentRunner`, per (scenario, config, model, rep), reused across turns.
+   History between turns is whatever the orchestrator itself keeps.
+3. **Extraction.** After the last turn, one call to the same model, at
+   temperature 0 and with no tools, uses the fixed `EXTRACTION_SYSTEM` prompt to
+   turn the final answers (and only those) into the answer JSON. `cause_id` is
+   never kept, so this is the free-text variant.
+4. **Scoring.** The runner writes `answers/<id>.json` and scores the run with
+   `score.score_one` and `score.summarize`.
+
+Outputs:
+
+- `DIR/<model>/<config>/rep<k>/` holds `answers/`, `transcripts/<id>.json`
+  (per-turn final text, every request, every tool call, the system prompts, the
+  extraction input and output, and the orchestrator history), plus `score.json`
+  and `score.md`.
+- `DIR/summary.csv` and `DIR/summary.md` cover the whole grid.
+- `DIR/run_meta.json` records the git commit, argv, configs, endpoint, scenario
+  and harness-knowledge hashes and the extraction prompt.
+- `DIR/protocol.json` holds the protocol fingerprint. If a later invocation
+  changes turns, iterations, the prompt or the tools, it is refused.
+
+Runs whose `score.json` exists are skipped. A provider exception is recorded in
+`error.json` and retried on the next invocation. It never aborts the grid.
+`n_requests` counts the agent-loop and compaction requests. It excludes the one
+extraction request per scenario, which is reported separately. The ANL username
+is read at runtime from `ANL_USERNAME` or a `.env`, and it is never written out.

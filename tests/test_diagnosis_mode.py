@@ -14,6 +14,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import apexa_diagnosis as dg  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _base_rules(monkeypatch, tmp_path):
+    """The original tests cover the base table rules; prediction and persistence
+    behaviour is switched on explicitly in the tests below that cover it."""
+    monkeypatch.setenv("APEXA_DIAGNOSIS_PREDICTIONS", "0")
+    monkeypatch.setenv("APEXA_INVESTIGATION_DIR", str(tmp_path / "inv"))
 from apexa_agents import AgentResponse, AgentRunner, APEXAAgent, ToolCall  # noqa: E402
 
 PF = "/data/rollett/refined_MIDAS_params_v2.txt"
@@ -172,7 +181,7 @@ def test_loop_triggers_records_and_annotates(monkeypatch):
     assert "| 1 | Frame 0 is a throwaway frame |" in out and "rejected" in out
 
 
-def test_specialist_gets_table_tool_only_after_a_trigger(monkeypatch):
+def test_specialist_scope_plus_table_tool(monkeypatch):
     monkeypatch.delenv("APEXA_DIAGNOSIS", raising=False)
     catalogue = [{"type": "function", "function": {
         "name": "midas_integrate_2d_to_1d", "description": "integrate",
@@ -190,8 +199,10 @@ def test_specialist_gets_table_tool_only_after_a_trigger(monkeypatch):
                        tool_names=["midas_integrate_2d_to_1d"], temperature=0.3)
     asyncio.run(AgentRunner(execute).run(agent, "integrate", provider, catalogue,
                                          max_iterations=6))
-    assert provider.seen[0][1] == ["midas_integrate_2d_to_1d"]
+    assert provider.seen[0][1] == ["midas_integrate_2d_to_1d", "record_hypothesis"]
     assert provider.seen[1][1] == ["midas_integrate_2d_to_1d", "record_hypothesis"]
+    assert any(m.get("role") == "system" and "diagnose before changing anything" in m["content"]
+               for m in provider.seen[0][0])
     assert len(catalogue) == 1                       # caller's catalogue not mutated
 
 
@@ -200,3 +211,128 @@ def test_diagnosis_doc_leads_with_apexa_incidents():
     assert doc.startswith("# APEXA field incidents")
     assert "raw" in doc and "zarr" in doc
     assert dg._diagnosis_doc("") == ""
+
+
+
+# ── predictions (APEXA_DIAGNOSIS_PREDICTIONS) ───────────────────────────────
+
+def test_predictions_required_and_must_differ(monkeypatch):
+    monkeypatch.setenv("APEXA_DIAGNOSIS_PREDICTIONS", "1")
+    props = dg.record_hypothesis_schema()["function"]["parameters"]["properties"]
+    assert {"predicted_if_true", "predicted_if_false"} <= set(props)
+    s = dg.DiagnosisState()
+    # The incident: "warnings exist" was marked confirmed. Same outcome either way.
+    out = json.loads(s.record({
+        "hypothesis": "Integrator warnings caused the flat lineout",
+        "test": "grep stdout for warnings", "result": "SkipFrame and dark warnings found",
+        "predicted_if_true": "warnings appear in the log",
+        "predicted_if_false": "Warnings appear in the log.", "status": "confirmed"}))
+    assert s.hypotheses[0]["status"] == "inconclusive" and "cannot discriminate" in out["note"]
+    out = json.loads(s.record({"hypothesis": "No predictions", "test": "t", "result": "r",
+                               "status": "rejected"}))
+    assert s.hypotheses[1]["status"] == "inconclusive"
+    s.record({"hypothesis": "Integrator geometry differs from calibration",
+              "test": "fit ring R vs eta in the cake",
+              "predicted_if_true": "rings wave with eta",
+              "predicted_if_false": "rings are straight in eta",
+              "status": "untested"})
+    s.record({"hypothesis": "Integrator geometry differs from calibration",
+              "result": "rings wave, 5.1 px amplitude", "status": "confirmed"})
+    assert s.hypotheses[2]["status"] == "confirmed"           # predictions carried on the row
+    assert "| If true | If false |" in s.table_markdown()
+    assert "predicted_if_true" in dg.protocol_text()
+
+
+def test_schema_has_no_prediction_fields_when_off():
+    props = dg.record_hypothesis_schema()["function"]["parameters"]["properties"]
+    assert "predicted_if_true" not in props and "predicted_if_true" not in dg.protocol_text()
+
+
+# ── persistence across turns (APEXA_DIAGNOSIS_PERSIST) ──────────────────────
+
+def _flat_then_record_turns(monkeypatch, persist):
+    monkeypatch.setenv("APEXA_DIAGNOSIS_PERSIST", persist)
+
+    async def execute(name, args):
+        return LINEOUT_FLAT
+    runner = AgentRunner(execute)
+    agent = APEXAAgent(name="unified", instructions="x", tool_names=[], temperature=0.3)
+    turn1 = _Provider([
+        AgentResponse(content="", tool_calls=[ToolCall(
+            id="c1", name="midas_integrate_2d_to_1d", arguments={})]),
+        AgentResponse(content="", tool_calls=[ToolCall(
+            id="c2", name="record_hypothesis",
+            arguments={"hypothesis": "Frame 0 is a throwaway frame", "test": "integrate frame 1",
+                       "result": "also flat", "status": "rejected"})]),
+        AgentResponse(content="Frame selection ruled out."),
+    ])
+    asyncio.run(runner.run(agent, "integrate", turn1, [], max_iterations=8))
+    turn2 = _Provider([AgentResponse(content="Next: compare raw and converted frames.")])
+    out2 = asyncio.run(runner.run(agent, "continue", turn2, [], max_iterations=8))
+    return turn2, out2
+
+
+def test_persisted_investigation_is_restated_next_turn(monkeypatch, tmp_path):
+    turn2, out2 = _flat_then_record_turns(monkeypatch, "1")
+    first = turn2.seen[0][0]
+    carry = [m for m in first if m.get("role") == "system"
+             and "INVESTIGATION SO FAR" in str(m.get("content"))]
+    assert carry and "Frame 0 is a throwaway frame" in carry[0]["content"]
+    assert "record_hypothesis" in turn2.seen[0][1]
+    assert "Diagnosis triggers" not in out2           # no diagnosis work this turn
+    saved = list((tmp_path / "inv").glob("*.json"))
+    assert len(saved) == 1 and json.loads(saved[0].read_text())["hypotheses"][0]["status"] == "rejected"
+
+
+def test_without_persistence_the_next_turn_starts_blank(monkeypatch, tmp_path):
+    turn2, _ = _flat_then_record_turns(monkeypatch, "0")
+    assert not any("INVESTIGATION SO FAR" in str(m.get("content")) for m in turn2.seen[0][0])
+    assert not (tmp_path / "inv").exists()
+
+
+def test_carryover_stops_after_three_idle_turns():
+    s = dg.DiagnosisState()
+    s.begin_turn()
+    s.observe("midas_integrate_2d_to_1d", {}, LINEOUT_FLAT)
+    for _ in range(3):
+        s.begin_turn()
+        assert s.carryover_message() is not None
+    s.begin_turn()
+    assert s.carryover_message() is None
+
+
+def test_file_map_rides_with_protocol_when_enabled(monkeypatch):
+    monkeypatch.setattr(dg, "_file_map", lambda: "caked zarr has no raw frames")
+    monkeypatch.setenv("APEXA_DIAGNOSIS_FILEMAP", "1")
+    m = dg.DiagnosisState().coaching_message("midas_integrate_2d_to_1d", ["x"])
+    assert "caked zarr has no raw frames" in m["content"]
+    monkeypatch.setenv("APEXA_DIAGNOSIS_FILEMAP", "0")
+    m = dg.DiagnosisState().coaching_message("midas_integrate_2d_to_1d", ["x"])
+    assert "caked zarr has no raw frames" not in m["content"]
+
+
+
+def test_incident_tables_can_be_excluded(monkeypatch):
+    monkeypatch.setenv("APEXA_DIAGNOSIS_INCIDENTS", "0")
+    assert "APEXA field incidents" not in dg._diagnosis_doc("calibrate-integrate")
+
+
+def test_first_record_opens_protocol_once():
+    s = dg.DiagnosisState()
+    s.begin_turn()
+    s.record({"hypothesis": "h", "status": "untested"})
+    m = s.protocol_on_first_record()
+    assert m and "DIAGNOSIS MODE" in m["content"]
+    assert s.protocol_on_first_record() is None
+
+
+def test_brief_message_mentions_predictions_only_when_required(monkeypatch):
+    assert "two outcomes" not in dg.brief_message()["content"]
+    monkeypatch.setenv("APEXA_DIAGNOSIS_PREDICTIONS", "1")
+    assert "two outcomes" in dg.brief_message()["content"]
+
+
+def test_file_map_is_sourced_and_names_the_input_output_trap():
+    text = dg._file_map()
+    assert "13b091e2" in text                       # MIDAS commit it was read from
+    assert ".analysis.MIDAS.zip" in text and "IntegrationResult" in text
