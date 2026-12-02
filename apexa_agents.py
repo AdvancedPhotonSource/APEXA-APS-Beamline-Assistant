@@ -2984,7 +2984,16 @@ class AgentRunner:
         try:
             import apexa_diagnosis as _diag_mod
             if _diag_mod.enabled():
-                _diag = _diag_mod.DiagnosisState()
+                if _diag_mod.persist_enabled():
+                    # One investigation per session: the runner outlives turns, so
+                    # tests already run (and causes already rejected) are not lost
+                    # when the user says "continue".
+                    _diag = getattr(self, "_investigation", None)
+                    if _diag is None:
+                        _diag = self._investigation = _diag_mod.DiagnosisState()
+                else:
+                    _diag = _diag_mod.DiagnosisState()
+                _diag.begin_turn()
         except Exception:
             _diag = None
         if hasattr(provider, "reasoning_effort"):
@@ -3002,7 +3011,7 @@ class AgentRunner:
                 # prefix keeps its shape; a specialist's scope is untouched until now.
                 if not any(t.get("function", t).get("name") == "record_hypothesis"
                            for t in tools):
-                    tools.append(_diag_mod.RECORD_HYPOTHESIS_SCHEMA)
+                    tools.append(_diag_mod.record_hypothesis_schema())
                 effort = _diag_mod.reasoning_effort()
                 if effort and hasattr(provider, "reasoning_effort"):
                     provider.reasoning_effort = effort
@@ -3253,6 +3262,18 @@ class AgentRunner:
         # query-scored) so the same technique is not re-injected mid-loop when its
         # first FF/NF/PF tool fires.
         _injected_techniques: set = set(preloaded_techniques or ())
+
+        # A continuing investigation restates its recorded state before the model acts.
+        if _diag is not None:
+            try:
+                _carry = _diag.carryover_message()
+                if _carry:
+                    messages.append(_carry)
+                    if not any(t.get("function", t).get("name") == "record_hypothesis"
+                               for t in tools):
+                        tools.append(_diag_mod.record_hypothesis_schema())
+            except Exception:
+                pass
 
         # Warn with enough headroom to finish: a multi-step task needs several calls to
         # validate, record and report. A warning only 3 calls from the end let a run hit
@@ -4283,6 +4304,7 @@ class OrchestratorAgent:
 
     def clear_history(self):
         self.conversation_history = []
+        self.runner._investigation = None   # a cleared conversation ends the investigation
         self.running_summary = ""
         self._active_dir = ""
         self._last_agent = None
