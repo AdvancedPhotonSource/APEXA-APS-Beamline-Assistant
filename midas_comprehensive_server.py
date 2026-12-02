@@ -300,6 +300,38 @@ def _warn_deprecated_cpp(what: str) -> None:
           f"pip midas-suite is the default.", file=sys.stderr)
 
 
+def _fs_probe_timeout() -> float:
+    try:
+        return max(0.1, float(os.environ.get("APEXA_FS_PROBE_TIMEOUT", "3")))
+    except ValueError:
+        return 3.0
+
+
+def _probe_within(fn, timeout_s: float):
+    """Run a filesystem probe in a daemon thread; return None if it does not finish in time.
+
+    A stat() on a hard-mounted NFS share whose server is unresponsive cannot be
+    interrupted. On copland (Dec 2026) server startup waited minutes on such a stat of
+    another beamline account's home. The probe thread may stay blocked, but the caller
+    no longer waits for it. Exceptions are treated as a negative answer.
+    """
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["value"] = fn()
+        except Exception:  # permission errors, broken mounts: not a usable path
+            box["value"] = False
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout_s)
+    if worker.is_alive():
+        return None
+    return box.get("value")
+
+
 def find_midas_installation() -> Path:
     """Find MIDAS installation by checking common locations.
 
@@ -332,10 +364,20 @@ def find_midas_installation() -> Path:
             # Skip paths we don't have permission to access
             return False
 
+    probe_timeout = _fs_probe_timeout()
+
+    def validated(path: Path) -> bool:
+        ok = _probe_within(lambda: validate_midas_path(path), probe_timeout)
+        if ok is None:
+            print(f"⚠ Skipped {path}: no filesystem response within {probe_timeout:g} s "
+                  f"(unresponsive network share).", file=sys.stderr)
+            return False
+        return bool(ok)
+
     # Check environment variable first
     if "MIDAS_PATH" in os.environ:
         midas_path = Path(os.environ["MIDAS_PATH"]).expanduser().absolute()
-        if validate_midas_path(midas_path):
+        if validated(midas_path):
             print(f"  MIDAS: {midas_path}", file=sys.stderr)
             return midas_path
         else:
@@ -351,12 +393,9 @@ def find_midas_installation() -> Path:
             common_paths.append(Path.home() / subdir / "MIDAS")
             common_paths.append(Path.home() / subdir / "Documents" / "MIDAS")
 
-    # Beamline-specific paths (S1IDUSER, etc.)
-    beamline_base = Path("/home/beams")
-    if beamline_base.exists():
-        for user_dir in beamline_base.glob("S*USER"):
-            common_paths.append(user_dir / "opt" / "MIDAS")
-            common_paths.append(user_dir / "MIDAS")
+    # Other accounts' homes (/home/beams/S*USER) are deliberately NOT searched: each is a
+    # separate network share, one unresponsive share froze server startup, and another
+    # account's files are not this user's installation. Set MIDAS_PATH to use one.
 
     # System-wide installations
     for prefix in ["/opt", "/usr/local", "/usr", Path.home()]:
@@ -375,7 +414,7 @@ def find_midas_installation() -> Path:
 
     valid_installations = []
     for path in common_paths:
-        if validate_midas_path(path):
+        if validated(path):
             valid_installations.append(path)
 
     if valid_installations:
@@ -5876,16 +5915,22 @@ def _suggest_midas_bin(limit: int = 5) -> list:
              "/home/beams*/*/opt/*/envs/midas/bin",
              str(Path.home() / "opt" / "envs" / "*" / "bin")]
     out = []
-    for p in pats:
-        try:
-            for d in sorted(_g.glob(p)):
-                if (Path(d) / "python").exists() and d not in out:
-                    out.append(d)
-                if len(out) >= limit:
-                    return out
-        except Exception:
-            continue
-    return out
+
+    def search():
+        for p in pats:
+            try:
+                for d in sorted(_g.glob(p)):
+                    if (Path(d) / "python").exists() and d not in out:
+                        out.append(d)
+                    if len(out) >= limit:
+                        return
+            except Exception:
+                continue
+
+    # The wildcards touch every account's home share; bound the walk so one
+    # unresponsive share returns the candidates found so far instead of hanging.
+    _probe_within(search, max(_fs_probe_timeout(), 5.0))
+    return list(out[:limit])
 
 
 def _calibration_interpreter():

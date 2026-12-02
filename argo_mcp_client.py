@@ -1473,6 +1473,26 @@ def _is_delete_command(cmd: str) -> bool:
     return bool(_DELETE_CMD_RE.search(cmd or ""))
 
 
+def unknown_tool_arguments(available_tools, tool_name: str, arguments: Dict[str, Any]):
+    """Return (unknown argument names, accepted names) for a tool with a closed schema.
+
+    Tools without a registered schema, without declared properties, or with
+    additionalProperties allowed are not checked.
+    """
+    schema = None
+    for entry in available_tools or []:
+        fn = entry.get("function", {}) if isinstance(entry, dict) else {}
+        if fn.get("name") == tool_name:
+            schema = fn.get("parameters")
+            break
+    if not isinstance(schema, dict):
+        return set(), []
+    props = schema.get("properties")
+    if not isinstance(props, dict) or schema.get("additionalProperties") is True:
+        return set(), []
+    return {k for k in arguments if k not in props}, sorted(props)
+
+
 class APEXAClient:
     def __init__(self):
         self.sessions = {}
@@ -1884,6 +1904,28 @@ class APEXAClient:
         if server_name not in self.sessions:
             return f"Error: Server '{server_name}' not connected"
 
+        # ===== UNKNOWN-ARGUMENT GATE =====
+        # MCP tool wrappers silently drop arguments their schema does not declare.
+        # In an FF-NF run the model passed confidence_threshold=0.8 to a tool whose
+        # parameter is min_confidence; the tool ran with its 0.7 default while the
+        # model reported 0.8. Refuse before running and name the accepted
+        # parameters so the next call can be corrected.
+        _unknown, _accepted = unknown_tool_arguments(
+            getattr(self, "_available_tools", None), tool_name, arguments)
+        if _unknown:
+            return json.dumps({
+                "status": "error", "nothing_was_run": True, "gate": "unknown_arguments",
+                "error": (f"{tool_name} does not accept {', '.join(sorted(_unknown))}. "
+                          f"Accepted parameters: {', '.join(_accepted)}. "
+                          "Nothing was run; retry with accepted parameter names."),
+            })
+
+        # Relative paths in a call that declares its own workspace resolve against
+        # that workspace, not APEXA's working directory. finalize_result calls with
+        # workspace_root otherwise wrote manifests into the APEXA install folder.
+        _root = arguments.get("workspace_root")
+        _base = Path(_root).expanduser() if isinstance(_root, str) and _root.strip() else None
+
         # Normalize path-like arguments to absolute paths
         path_arg_names = {"path", "file_path", "image_file", "calibration_file",
                           "parameters_file", "result_folder", "dark_file",
@@ -1895,7 +1937,10 @@ class APEXAClient:
             if key in path_arg_names and isinstance(arguments[key], str):
                 val = arguments[key]
                 if val and val not in (".", "~") and not val.startswith("http"):
-                    resolved = str(Path(val).expanduser().resolve())
+                    p = Path(val).expanduser()
+                    if _base is not None and not p.is_absolute():
+                        p = _base / p
+                    resolved = str(p.resolve())
                     if resolved != val:
                         print(f"  Path resolved: {val} -> {resolved}", file=sys.stderr)
                     arguments[key] = resolved
