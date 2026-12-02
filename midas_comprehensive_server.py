@@ -4258,6 +4258,116 @@ def _strip_empty_value_lines(param_path: Path):
         pass
 
 
+# ── Calibrant integration postcondition (apexa_integration_check) ────────────
+# 1-ID, Dec 2026 (GE5, LaB6): an excellent calibration was followed by a FLAT
+# lineout (throwaway frame integrated) that nothing flagged; the agent then
+# peak-fitted noise and reported railed fits as offsets. When the image is a
+# calibrant and the param file states its lattice, check the lineout against
+# the predicted rings before reporting success.
+_POSTCONDITION_FAIL_VERDICTS = ("NO_SIGNAL", "OFFSET", "UNRELIABLE")
+
+
+def _calibrant_in_name(name) -> str | None:
+    """Calibrant named in a file name, token-bounded so 'Si'/'Au'/'W' do not
+    match inside ordinary words ('tension', 'Aug', 'wire')."""
+    low = Path(str(name)).name.lower()
+    for nm in sorted(_CALIBRANT_DB, key=len, reverse=True):
+        if re.search(r"(?<![a-z])" + re.escape(nm.lower()) + r"(?![a-z])", low):
+            return nm
+    return None
+
+
+def _calibrant_postcondition(image_path, param_path, lineout_xy):
+    """Run the calibrant lineout check when applicable. Returns the check dict,
+    or None when the image is not a calibrant / the params state no lattice.
+    Never raises (fail-open: an internal error comes back as verdict ERROR)."""
+    try:
+        if not lineout_xy:
+            return None
+        cal = _calibrant_in_name(image_path)
+        if not cal:
+            return None
+        import apexa_integration_check as _ic
+        if not _ic.has_calibrant_lattice(param_path):
+            return None
+        return _ic.check_calibrant_lineout(str(lineout_xy), str(param_path),
+                                           calibrant=cal)
+    except Exception as e:  # fail-open
+        return {"check": "calibrant_lineout", "verdict": "ERROR",
+                "message": f"postcondition check could not run: {type(e).__name__}: {e}"}
+
+
+def _apply_calibrant_postcondition(payload: dict, image_path, param_path) -> dict:
+    """Attach ``postcondition`` to an integration payload; a failing verdict
+    downgrades ``success`` to ``warning`` and leads the message with the check's."""
+    try:
+        if not isinstance(payload, dict) or payload.get("status") != "success":
+            return payload
+        pc = _calibrant_postcondition(image_path, param_path, payload.get("lineout_xy"))
+        if pc is None:
+            return payload
+        payload["postcondition"] = pc
+        if pc.get("verdict") in _POSTCONDITION_FAIL_VERDICTS:
+            payload["status"] = "warning"
+            payload["message"] = (f"POSTCONDITION {pc['verdict']}: {pc.get('message', '')} "
+                                  f"| {payload.get('message', '')}").strip(" |")
+        elif pc.get("verdict") == "ERROR":
+            payload["postcondition_note"] = ("calibrant lineout check did not run; "
+                                             "integration result is unverified")
+    except Exception as e:  # never break the tool on the check
+        payload["postcondition_note"] = f"calibrant lineout check failed: {e}"
+    return payload
+
+
+@mcp.tool()
+async def verify_calibrant_integration(
+    lineout_file: str,
+    param_file: str,
+) -> str:
+    """Independently check a calibrant 1-D lineout against its predicted rings.
+
+    Reads ``lineout_file`` (``*_lineout.xy``: 2θ in degrees, intensity) and the
+    MIDAS parameter file (Wavelength, LatticeConstant, SpaceGroup, Lsd, px) and,
+    for every allowed cubic reflection (SG 221/225/227/229) inside the lineout
+    range, tests (a) whether a peak is present at all and (b) where it is —
+    pseudo-Voigt + linear-background fit in a window sized from the ring spacing.
+    A fitted centre in the outer quarter of its window is ``edge_railed`` and is
+    NOT an offset. Run this BEFORE writing any peak-fit script on a calibrant
+    lineout.
+
+    Verdicts: PASS (peaks present, median |offset| < 0.25 px) | NO_SIGNAL (no
+    peaks at predicted rings — wrong frame/SkipFrame, wrong dark, or wrong data
+    location, NOT geometry) | OFFSET (peaks displaced — geometry) | UNRELIABLE
+    (most fits railed) | NOT_CHECKED | ERROR.
+
+    Args:
+        lineout_file: integrated calibrant lineout (*_lineout.xy).
+        param_file: MIDAS parameter file used for the integration.
+
+    Returns:
+        JSON with verdict, ring counts, median offset (px, deg), per-ring detail.
+    """
+    try:
+        import apexa_integration_check as _ic
+        for f in (lineout_file, param_file):
+            if not Path(f).expanduser().is_file():
+                return format_result({"tool": "verify_calibrant_integration",
+                                      "status": "error", "error": f"file not found: {f}"})
+        res = await asyncio.to_thread(
+            _ic.check_calibrant_lineout, str(Path(lineout_file).expanduser()),
+            str(Path(param_file).expanduser()),
+            calibrant=_calibrant_in_name(lineout_file) or "")
+        v = res.get("verdict")
+        status = ("success" if v == "PASS" else
+                  "error" if v == "ERROR" else
+                  "incomplete" if v == "NOT_CHECKED" else "warning")
+        return format_result({"tool": "verify_calibrant_integration",
+                              "status": status, **res})
+    except Exception as e:
+        return format_result({"tool": "verify_calibrant_integration",
+                              "status": "error", "error": str(e)})
+
+
 @mcp.tool()
 async def midas_integrate_2d_to_1d(
     image_file: str,
@@ -4428,6 +4538,8 @@ async def midas_integrate_2d_to_1d(
                     r_min=r_min, r_max=r_max, r_bin_size=r_bin_size,
                     eta_min=eta_min, eta_max=eta_max, eta_bin_size=eta_bin_size,
                 )
+                result_dict = _apply_calibrant_postcondition(
+                    result_dict, image_path, param_path)
                 return format_result(result_dict)
             except MidasEngineUnavailable as e:
                 _native_fallback_reason = e.install_hint
@@ -4581,6 +4693,7 @@ async def midas_integrate_2d_to_1d(
         if _native_fallback_reason:
             # Why the native engine was not used (e.g. CUDA failed its smoke test).
             payload["native_fallback_reason"] = _native_fallback_reason
+        payload = _apply_calibrant_postcondition(payload, image_path, param_path)
         _write_integration_outcome(out_dir, payload)
         return format_result(payload)
 
@@ -5341,6 +5454,22 @@ async def midas_integrate_series(
                                consolidate_error=str(_e), error=f"pattern export failed: {_e}")
         n_ok = sum(rec.get("status") == "success" for rec in per_file)
         n_fail = len(per_file) - n_ok
+        # Calibrant postcondition on calibrant-named frames (bounded; a sample
+        # series is never touched). Per-file status stays "success" (the file
+        # was integrated); the series status is downgraded to "warning".
+        _pc_results = []
+        for rec in per_file:
+            if len(_pc_results) >= 10:
+                break
+            if rec.get("status") != "success" or not rec.get("lineout_xy"):
+                continue
+            _pc = _calibrant_postcondition(rec.get("input_image", ""), param_path,
+                                           rec["lineout_xy"])
+            if _pc is not None:
+                rec["postcondition"] = _pc
+                _pc_results.append((rec, _pc))
+        _pc_failed = [(r, p) for r, p in _pc_results
+                      if p.get("verdict") in _POSTCONDITION_FAIL_VERDICTS]
         summary = {
             "tool": "midas_integrate_series",
             "status": "success" if n_fail == 0 else ("partial" if n_ok else "error"),
@@ -5374,6 +5503,22 @@ async def midas_integrate_series(
             "consolidated_count": len(consolidated),
             "results": per_file,
         }
+        if _pc_results:
+            summary["postcondition"] = {
+                "check": "calibrant_lineout",
+                "files_checked": len(_pc_results),
+                "verdicts": {Path(r.get("input_image", "")).name: p.get("verdict")
+                             for r, p in _pc_results},
+                "failed": len(_pc_failed),
+            }
+            if _pc_failed:
+                if summary["status"] == "success":
+                    summary["status"] = "warning"
+                _r0, _p0 = _pc_failed[0]
+                summary["message"] = (
+                    f"POSTCONDITION {_p0['verdict']} on {len(_pc_failed)}/{len(_pc_results)} "
+                    f"calibrant file(s) (first: {Path(_r0.get('input_image', '')).name}): "
+                    f"{_p0.get('message', '')}")
         manifest = _write_integration_outcome(
             out_root, summary, filename="APEXA_integration_series.json")
         _announce_output("midas_integrate_series", out_root,

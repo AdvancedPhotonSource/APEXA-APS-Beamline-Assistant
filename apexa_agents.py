@@ -1123,6 +1123,7 @@ CALIBRATION_AGENT = APEXAAgent(
         "diagnose_parameter_file",
         "inspect_dataset_file",
         "enumerate_bragg_rings",
+        "verify_calibrant_integration",
     ],
     instructions = """You are a detector calibration specialist for HEDM synchrotron experiments at APS.
 
@@ -1169,6 +1170,7 @@ ANALYSIS_AGENT = APEXAAgent(
         "midas_integrate_2d_to_1d",
         "midas_integrate_series",
         "midas_batch_integrate",
+        "verify_calibrant_integration",
         "combine_detector_backgrounds",
         "plot_lineout_series_contour",
         "track_diffraction_peak_series",
