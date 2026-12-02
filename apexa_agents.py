@@ -2948,7 +2948,9 @@ class AgentRunner:
                   extra_system_context: str = "",
                   preloaded_techniques: Optional[set] = None) -> str:
 
-        tools = self._filter_tools(agent.tool_names, all_tools)
+        # A copy: with no tool_names _filter_tools returns the caller's catalogue, and
+        # the extend below (and diagnosis' record_hypothesis) must not mutate it.
+        tools = list(self._filter_tools(agent.tool_names, all_tools))
         from apexa_workflow_client import WORKFLOW_TOOL_NAMES
         existing_names = {tool.get('function', tool).get('name') for tool in tools}
         tools.extend(tool for tool in all_tools
@@ -2968,6 +2970,40 @@ class AgentRunner:
         _disclosure = structured and not agent.tool_names and disclosure_enabled()
         if _disclosure:
             tools = initial_surface(all_tools, extra=workflow_tools(query))
+
+        # Diagnosis mode (apexa_diagnosis): a failing recorded check or a
+        # contradiction between two checks switches the turn into a hypothesis-
+        # driven investigation. record_hypothesis is client-side, always offered.
+        _diag = None
+        try:
+            import apexa_diagnosis as _diag_mod
+            if _diag_mod.enabled():
+                _diag = _diag_mod.DiagnosisState()
+        except Exception:
+            _diag = None
+        if hasattr(provider, "reasoning_effort"):
+            provider.reasoning_effort = None   # never carry diagnosis effort across turns
+
+        def _diag_observe(name: str, args: Dict, result: str) -> Optional[Dict]:
+            if _diag is None:
+                return None
+            try:
+                new = _diag.observe(name, args, result)
+                if not new:
+                    return None
+                # Offer the table tool once diagnosis starts (the unified agent
+                # already has it via meta_tool_schemas). Appended, so the request
+                # prefix keeps its shape; a specialist's scope is untouched until now.
+                if not any(t.get("function", t).get("name") == "record_hypothesis"
+                           for t in tools):
+                    tools.append(_diag_mod.RECORD_HYPOTHESIS_SCHEMA)
+                effort = _diag_mod.reasoning_effort()
+                if effort and hasattr(provider, "reasoning_effort"):
+                    provider.reasoning_effort = effort
+                print(f"  \033[33m⚠ diagnosis:\033[0m {new[0][:140]}")
+                return _diag.coaching_message(name, new)
+            except Exception:
+                return None
 
         # Execution ledger: the integrity primitive. Records what actually ran so
         # the final answer can be checked against execution facts instead of
@@ -3109,6 +3145,11 @@ class AgentRunner:
         # guard/coaching nags that only matter for the current turn.
         _persist_buffer: List[Dict] = []
         def _persist(final_text: str) -> str:
+            if _diag is not None and final_text and final_text.strip():
+                try:
+                    final_text = _diag.annotate_final(final_text)
+                except Exception:
+                    pass
             if single_mode and transcript is not None:
                 transcript.extend(_persist_buffer)
                 if final_text and final_text.strip():
@@ -3290,9 +3331,12 @@ class AgentRunner:
                     # search_tools / load_tools are client-side: they reshape this
                     # turn's tool surface and never reach an MCP server. Returns
                     # None for every other name, so normal dispatch is unaffected.
-                    result = handle_meta_tool(tc.name, tc.arguments, all_tools, tools,
-                                              injected_techniques=_injected_techniques) \
-                        if _disclosure else None
+                    if _diag is not None and tc.name == "record_hypothesis":
+                        result = _diag.record(tc.arguments)
+                    else:
+                        result = handle_meta_tool(tc.name, tc.arguments, all_tools, tools,
+                                                  injected_techniques=_injected_techniques) \
+                            if _disclosure else None
                     if result is None:
                         result = await self._execute(tc.name, tc.arguments)
                     dur = int((time.monotonic() - t0) * 1000)
@@ -3335,6 +3379,9 @@ class AgentRunner:
                                 _deferred_coaching.append(_vf)
                         except Exception:
                             pass
+                    _dg = _diag_observe(tc.name, tc.arguments, result)
+                    if _dg:
+                        _deferred_coaching.append(_dg)
                 messages.extend(_deferred_coaching)
                 # Bound a stalled native loop using execution evidence. A
                 # successful/pending call, changed arguments, or changed result
@@ -3746,7 +3793,10 @@ class AgentRunner:
                     call_id = f"text_{len(ledger.entries)}"
                     ledger.dispatch(call_id, tc.name, tc.arguments)
                     t0 = time.monotonic()
-                    result = await self._execute(tc.name, tc.arguments)
+                    if _diag is not None and tc.name == "record_hypothesis":
+                        result = _diag.record(tc.arguments)
+                    else:
+                        result = await self._execute(tc.name, tc.arguments)
                     duration = time.monotonic() - t0
                     ledger.complete(call_id, result, elapsed_s=duration)
                     return tc, result, int(duration * 1000)
@@ -3843,6 +3893,9 @@ class AgentRunner:
                                 messages.append(_vf)
                         except Exception:
                             pass
+                    _dg = _diag_observe(tc.name, tc.arguments, result)
+                    if _dg:
+                        messages.append(_dg)
                 if forced_break:
                     break
                 continue
