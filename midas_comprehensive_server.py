@@ -1631,6 +1631,35 @@ async def run_ff_hedm_full_workflow(
                               "status": "error", "error": str(e)})
 
 
+def _ring_thresh_cmd(zpath: str, result_folder: str, n_frames: int) -> list:
+    """Local command for midas-ring-thresh, native MIDAS first.
+
+    APEXA routes to the operator's native MIDAS (APEXA_MIDAS_BIN) and no longer
+    bundles midas-suite (it is an opt-in extra), so its own .venv usually has
+    neither the console script nor midas_peakfit. The old order (.venv script,
+    PATH, then ``sys.executable -c import midas_peakfit``) failed on copland and
+    the agent ran the module by hand, outside the typed tool. Order now:
+    console script on the native search path → native env's python running the
+    module → .venv script → .venv python (dev laptops with the [midas] extra).
+    """
+    import shutil as _shutil
+    tail = [zpath, "--result-folder", result_folder, "--n-frames", str(n_frames)]
+    module = ["-c", "import sys; from midas_peakfit.ring_thresh import main; sys.exit(main())"]
+    script = _shutil.which("midas-ring-thresh", path=midas_search_path())
+    if script:
+        return [script, *tail]
+    pinned = os.environ.get("APEXA_MIDAS_BIN", "").strip()
+    if pinned:
+        for name in ("python", "python3"):
+            py = Path(pinned).expanduser() / name
+            if py.is_file():
+                return [str(py), *module, *tail]
+    venv_rt = Path(sys.executable).parent / "midas-ring-thresh"
+    if venv_rt.exists():
+        return [str(venv_rt), *tail]
+    return [sys.executable, *module, *tail]
+
+
 @mcp.tool()
 async def calibrate_ring_thresholds(
     zarr_file: str,
@@ -1690,29 +1719,7 @@ async def calibrate_ring_thresholds(
         else:
             rf = result_folder or str(Path(zpath).expanduser().absolute().parent)
 
-            # midas-ring-thresh ships in the pip midas-suite (midas_peakfit), which is
-            # a dependency of APEXA itself → it lives in the SAME interpreter APEXA
-            # runs under (sys.executable, the uv .venv), NOT the conda midas_env that
-            # find_midas_python() returns. That conda env carries only the C++ deps
-            # (zarr/diplib/numba/h5py/skimage) and has no midas_peakfit → the old
-            # find_midas_python() fallback raised "ModuleNotFoundError: midas_peakfit"
-            # on the beamline. Prefer the console script that sits next to THIS
-            # interpreter (guaranteed correct), then any PATH script, then a direct
-            # sys.executable -c invocation. Same rule as midas_auto_calibrate (v2) and
-            # _find_midas_params_cli.
-            venv_rt = Path(sys.executable).parent / "midas-ring-thresh"
-            path_rt = _shutil.which("midas-ring-thresh", path=midas_search_path())
-            if venv_rt.exists():
-                cmd = [str(venv_rt), zpath, "--result-folder", rf, "--n-frames", str(n_frames)]
-            elif path_rt:
-                cmd = [path_rt, zpath, "--result-folder", rf, "--n-frames", str(n_frames)]
-            else:
-                # Fallback: invoke the module entry point via THIS interpreter (.venv),
-                # which is guaranteed to have midas_peakfit installed.
-                cmd = [sys.executable, "-c",
-                       "import sys; from midas_peakfit.ring_thresh import main; "
-                       "sys.exit(main())",
-                       zpath, "--result-folder", rf, "--n-frames", str(n_frames)]
+            cmd = _ring_thresh_cmd(zpath, rf, n_frames)
 
         print(f"[RING-THRESH] {' '.join(cmd)}", file=sys.stderr)
         proc = await asyncio.to_thread(_run_midas_maybe_remote, cmd, data_paths=[zarr_file], cwd=None,

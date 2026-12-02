@@ -44,6 +44,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 
 # Trap dict shape: {"severity": "error"|"warning"|"info", "key", "message", "section"}
 
@@ -699,6 +700,9 @@ def _curated_relational(params: dict, pipe: str, source_h5: str) -> list:
             "(FF §4b). Confirm this Lsd is the calibrated sample-to-detector "
             "distance.", "FF §4b")
 
+    if pipe in ("ff", "pf"):
+        traps.extend(_scan_layout_traps(params))
+
     if pipe == "pf":
         # PF phase-2-configure §RingNumbers — PF indexing/refinement needs an explicit
         # RingNumbers list (which rings to index/refine on). MIDAS's own `midas-params
@@ -723,6 +727,85 @@ def _curated_relational(params: dict, pipe: str, source_h5: str) -> list:
                 "here or you will drop a real omega frame.", "NF §3g")
 
     return traps
+
+
+def _container_frames(path: Path, dataset: str) -> Optional[int]:
+    """Frame count of a multi-frame HDF5 container, or None if not determinable."""
+    try:
+        import h5py
+        with h5py.File(path, "r") as f:
+            ds = f[dataset.lstrip("/")] if dataset.lstrip("/") in f else f.get("exchange/data")
+            return int(ds.shape[0]) if ds is not None and len(ds.shape) == 3 else None
+    except Exception:
+        return None
+
+
+def _scan_layout_traps(params: dict) -> list:
+    """NrFilesPerSweep counts FILES; StartNr/EndNr are frame indices inside a
+    container. A beamline run (1-ID, Dec 2026) set NrFilesPerSweep to the frame
+    count (1441) of a single HDF5 file, so the layer was defined as files 12..1452,
+    and StartNr=EndNr=12 (the file number). MIDAS's validator reported both, but in
+    terms the agent dismissed as a validator limitation. Sources:
+    FF_Parameters_Reference.md:74 ("Files per ω sweep"), ff_MIDAS.py:1021-1027
+    (passed to the zip generator as numFilesPerScan; default ScanStep),
+    midas_params crossfield.py:413-419 (StartNr..EndNr are frame indices)."""
+    out: list = []
+
+    def add(sev, key, msg):
+        out.append({"severity": sev, "key": key, "message": msg,
+                    "section": "FF_Parameters_Reference.md:74"})
+
+    def ival(key):
+        v = _first_float(params, key)
+        return int(v) if v is not None and float(v).is_integer() else None
+
+    nfps = ival("nrfilespersweep")
+    first = ival("startfilenrfirstlayer")
+    if first is None:
+        first = ival("startnr")
+    raw = (params.get("rawfolder", [[""]])[0] or [""])[0]
+    stem = (params.get("filestem", [[""]])[0] or [""])[0]
+    ext = (params.get("ext", [[""]])[0] or [""])[0]
+    pad = ival("padding") or 6
+    frames = None
+    nxt_exists = None
+    if raw and stem and first is not None:
+        def fpath(n):
+            return Path(raw) / f"{stem}_{str(n).zfill(pad)}{ext}"
+        try:
+            if fpath(first).is_file():
+                dl = (params.get("dataloc", [[""]])[0] or [""])[0] or "exchange/data"
+                frames = _container_frames(fpath(first), dl)
+                nxt_exists = fpath(first + 1).exists()
+        except OSError:
+            pass
+    if nfps is not None and nfps > 1:
+        if frames is not None and frames > 1:
+            add("error", "NrFilesPerSweep",
+                f"NrFilesPerSweep={nfps}, but it counts FILES per omega sweep, not frames. "
+                f"The data file holds {frames} frames in one file, so set NrFilesPerSweep 1. "
+                f"With {nfps}, MIDAS treats files {first}..{first + nfps - 1} as one layer "
+                "and steps layers by that many files (ff_MIDAS.py:1021-1027).")
+        elif nxt_exists is False:
+            add("error", "NrFilesPerSweep",
+                f"NrFilesPerSweep={nfps} says the sweep spans files {first}..{first + nfps - 1}, "
+                f"but file {first + 1} does not exist. It counts FILES, not frames; a sweep "
+                "stored in one multi-frame file needs NrFilesPerSweep 1.")
+        elif nfps >= 100:
+            add("warning", "NrFilesPerSweep",
+                f"NrFilesPerSweep={nfps}: it counts FILES per omega sweep. Correct only if the "
+                "sweep really is one frame per file; a multi-frame HDF5/GE file needs 1.")
+    s_nr, e_nr = ival("startnr"), ival("endnr")
+    fl = ival("startfilenrfirstlayer")
+    if (s_nr is not None and e_nr is not None and s_nr == e_nr
+            and (fl is None or s_nr == fl) and (frames is None or frames > 1)):
+        hint = f" e.g. StartNr 1, EndNr {frames - 1 if frames else 1440}"
+        add("warning", "StartNr",
+            f"StartNr = EndNr = {s_nr}. StartNr..EndNr are frame indices INSIDE the data "
+            "file (midas_params crossfield.py:413-419; often 1..1440), not the file number "
+            f"— that is StartFileNrFirstLayer. As set, the sweep is one frame long;{hint} "
+            "(frames used after SkipFrame).")
+    return out
 
 
 # ─────────────────────────────────────────────────────────────────────────────
