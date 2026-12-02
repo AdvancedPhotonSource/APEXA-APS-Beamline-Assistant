@@ -24,6 +24,31 @@ import apexa_provider_openai as M
 P = M.OpenAICompatProvider
 
 
+@pytest.mark.parametrize("setting,expected", [(None, 120.0), ("300", 300.0), ("30.5", 30.5)])
+def test_configured_timeout_reaches_openai_sdk(monkeypatch, setting, expected):
+    monkeypatch.delenv("APEXA_LLM_TIMEOUT_SECONDS", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("APEXA_LLM_TIMEOUT_SECONDS", setting)
+    monkeypatch.setattr(M, "api_key_for", lambda username: "fixture-key")
+    provider = P("fixture", "fixture-model", base_url_override="https://fixture.invalid/v1")
+    try:
+        assert provider._client.timeout == expected
+    finally:
+        asyncio.run(provider.close())
+
+
+@pytest.mark.parametrize("setting", ["", "invalid", "0", "-1", "nan", "inf"])
+def test_invalid_timeout_is_rejected_before_client_creation(monkeypatch, setting):
+    import openai
+    monkeypatch.setenv("APEXA_LLM_TIMEOUT_SECONDS", setting)
+    monkeypatch.setattr(M, "api_key_for", lambda username: "fixture-key")
+    def unexpected_client(**kwargs):
+        pytest.fail("An invalid timeout must not construct an API client")
+    monkeypatch.setattr(openai, "AsyncOpenAI", unexpected_client)
+    with pytest.raises(ValueError, match="APEXA_LLM_TIMEOUT_SECONDS"):
+        P("fixture", "fixture-model", base_url_override="https://fixture.invalid/v1")
+
+
 def _stream(*chunks):
     async def gen():
         for c in chunks:

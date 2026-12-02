@@ -16,6 +16,11 @@ https://apps.inside.anl.gov/argoapi/v1/embeddings
 `api_key` is the ANL username. ANL internal network or VPN required. The legacy
 `/api/v1/resource/chat/` endpoint is unchanged, so `APEXA_LLM_MODE=argo` still works.
 
+The OpenAI-compatible client defaults to a 120-second request timeout. For long
+HTML reports or large tool-call responses, set `APEXA_LLM_TIMEOUT_SECONDS=300` in
+`.env` and restart APEXA. This controls model requests, not reconstruction job
+timeouts. The value must be positive and finite.
+
 ## Configuration
 
 Nothing to install or run. The `anl` profile is the default and selects it:

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import sys
@@ -55,6 +56,18 @@ from apexa_timing import (
 
 DEFAULT_BASE_URL = "https://apps.inside.anl.gov/argoapi/v1"
 DEFAULT_MAX_TOKENS = 16000
+
+
+def _request_timeout_seconds() -> float:
+    """Allow long report/tool-call responses without silently ignoring the setting."""
+    message = "APEXA_LLM_TIMEOUT_SECONDS must be a positive finite number"
+    try:
+        value = float(os.environ.get("APEXA_LLM_TIMEOUT_SECONDS", "120"))
+    except ValueError:
+        raise ValueError(message) from None
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(message)
+    return value
 
 
 def endpoint_failure_hint(url: str, exc_name: str = "") -> str:
@@ -300,7 +313,7 @@ class OpenAICompatProvider:
         # token can be refreshed without restarting a long beamline session.
         self._key = api_key_for(username)
         self._client = AsyncOpenAI(base_url=self.url, api_key=self._key,
-                                   timeout=120.0, max_retries=0)
+                                   timeout=_request_timeout_seconds(), max_retries=0)
         self._dropped: set[str] = set()
         self._resolved_model: Optional[str] = None
         #: Learned, not configured: flips on the first "Streaming is required"
