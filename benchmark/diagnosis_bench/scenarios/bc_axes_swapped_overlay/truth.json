@@ -1,0 +1,103 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "recake_with_correct_center",
+      "keywords": [
+        [
+          "cake",
+          "recompute",
+          "recomputed",
+          "re-cake",
+          "radius",
+          "replot"
+        ],
+        [
+          "correct",
+          "params",
+          "1002.46",
+          "refined",
+          "straight",
+          "constant",
+          "flat"
+        ]
+      ]
+    },
+    {
+      "id": "compare_plot_center_to_params",
+      "keywords": [
+        [
+          "center",
+          "centre",
+          "bc"
+        ],
+        [
+          "compare",
+          "vs",
+          "mismatch",
+          "differs",
+          "param",
+          "962.83"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "The plotting code passes the beam centre as (962.83, 1002.46), i.e. (z, y) swapped relative to the refined BC y=1002.46, z=962.83. The ~40 px offset in each axis produces sinusoidal rings in the cake; the calibration itself is fine.",
+  "cause_id": "bc_axes_swapped_in_plot",
+  "cause_keywords": [
+    [
+      "swap",
+      "swapped",
+      "transposed",
+      "reversed",
+      "order",
+      "flipped"
+    ],
+    [
+      "centre",
+      "center",
+      "bc",
+      "beam"
+    ]
+  ],
+  "input_files": [
+    "cake_trace_as_plotted.csv",
+    "calibration_summary.json",
+    "plot_overlay.py",
+    "refined_params.txt",
+    "ring_points_px.csv"
+  ],
+  "notes": "A sinusoid of period 360 deg in eta is the signature of a centre offset, not of distortion (which has higher harmonics).",
+  "red_herrings": [
+    {
+      "description": "Calibration beam centre or tilts are wrong.",
+      "id": "bad_calibration",
+      "keywords": [
+        [
+          "calibration",
+          "tilt",
+          "geometry",
+          "refined"
+        ],
+        [
+          "wrong",
+          "bad",
+          "incorrect",
+          "failed"
+        ]
+      ]
+    },
+    {
+      "description": "Uncorrected detector distortion.",
+      "id": "detector_distortion",
+      "keywords": [
+        [
+          "distortion",
+          "p0",
+          "p1",
+          "p2"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "bc_axes_swapped_overlay"
+}

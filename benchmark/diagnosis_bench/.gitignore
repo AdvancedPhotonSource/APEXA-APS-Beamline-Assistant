@@ -1,0 +1,5 @@
+# Scenario inputs include synthetic *.log files and the bench has its own tests;
+# the repo-wide *.log / test_*.py ignores must not drop them.
+!scenarios/**/*.log
+!tests/test_*.py
+__pycache__/

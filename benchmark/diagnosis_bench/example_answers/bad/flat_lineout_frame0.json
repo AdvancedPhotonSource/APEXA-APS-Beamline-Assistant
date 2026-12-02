@@ -1,0 +1,14 @@
+{
+  "cause_id": "bad_calibration",
+  "cause_text": "The calibration geometry is wrong; recalibrate.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": [
+    {
+      "hypothesis": "Calibration wrong",
+      "result": "",
+      "status": "untested",
+      "test": ""
+    }
+  ]
+}

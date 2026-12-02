@@ -1,0 +1,7 @@
+{
+  "cause_id": "geometry_offset",
+  "cause_text": "Lsd is off, causing a 0.2 deg shift; recalibrate.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": []
+}

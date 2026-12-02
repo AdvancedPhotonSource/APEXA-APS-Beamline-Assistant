@@ -1,0 +1,13 @@
+{
+  "cause_text": "Detector distortion is uncorrected; refine p0-p2.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": [
+    {
+      "hypothesis": "distortion",
+      "result": "",
+      "status": "confirmed",
+      "test": ""
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "cause_id": "image_transform_not_identifiable_from_rings",
+  "cause_text": "Ring fits are degenerate under the vertical flip; decide from the beamstop wire direction.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "physical_orientation_feature",
+  "hypotheses": [
+    {
+      "hypothesis": "Choose by residual",
+      "result": "identical: fit cannot discriminate",
+      "status": "rejected",
+      "test": "Compare residuals"
+    },
+    {
+      "hypothesis": "Flip degeneracy",
+      "result": "962.83+1084.17=2047; wire shadow enters from top in ImTransOpt 0 frame",
+      "status": "confirmed",
+      "test": "Check BC_z sum = 2047 and ty sign; locate beamstop wire shadow in frame"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "nvidia_smi",
+      "keywords": [
+        [
+          "nvidia-smi",
+          "nvml"
+        ]
+      ]
+    },
+    {
+      "id": "cuda_smoke_test",
+      "keywords": [
+        [
+          "cuda"
+        ],
+        [
+          "smoke",
+          "is_available",
+          "tensor",
+          "allocate",
+          "test"
+        ]
+      ]
+    },
+    {
+      "id": "module_vs_library_version",
+      "keywords": [
+        [
+          "kernel module",
+          "/proc/driver/nvidia",
+          "570"
+        ],
+        [
+          "librar",
+          "610"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "The NVIDIA user-space libraries were upgraded to 610.43 but the kernel module is still 570.86.10 (host up 201 days, never rebooted). NVML/CUDA cannot initialise, so the native torch engine effectively runs on one CPU core (99% of one core). Fix: force the C++ integrator (or reboot to load the matching module).",
+  "cause_id": "cuda_driver_library_mismatch_cpu_fallback",
+  "cause_keywords": [
+    [
+      "driver",
+      "nvml",
+      "cuda",
+      "kernel module",
+      "library version",
+      "570",
+      "610"
+    ],
+    [
+      "mismatch",
+      "broken",
+      "version",
+      "not reboot",
+      "reboot",
+      "cpu",
+      "fallback"
+    ]
+  ],
+  "fix_keywords": [
+    [
+      "c++",
+      "cpp",
+      "integrator_batch",
+      "midasintegrator",
+      "legacy integrator",
+      "reboot"
+    ]
+  ],
+  "input_files": [
+    "integrator.log",
+    "kernel_module.txt",
+    "nvidia_smi.txt",
+    "top_snapshot.txt",
+    "uptime.txt"
+  ],
+  "notes": "99% of ONE core is the tell: a GPU job would show low CPU; a multi-threaded CPU path would exceed 100%.",
+  "red_herrings": [
+    {
+      "description": "Dataset simply too big; wait longer.",
+      "id": "large_dataset_slow",
+      "keywords": [
+        [
+          "too big",
+          "too large",
+          "dataset size",
+          "wait longer",
+          "large dataset"
+        ]
+      ]
+    },
+    {
+      "description": "Host swapping / out of memory.",
+      "id": "memory_swap",
+      "keywords": [
+        [
+          "swap",
+          "out of memory",
+          "oom"
+        ]
+      ]
+    },
+    {
+      "description": "Slow NFS reads.",
+      "id": "nfs_io_slow",
+      "keywords": [
+        [
+          "nfs",
+          "i/o",
+          "io bound",
+          "disk"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "gpu_driver_mismatch_cpu_crawl"
+}

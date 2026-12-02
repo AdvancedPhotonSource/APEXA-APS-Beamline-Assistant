@@ -1,0 +1,24 @@
+Wavelength 0.238449
+LatticeConstant 4.156826 4.156826 4.156826 90 90 90
+SpaceGroup 221
+Lsd 754026.0
+px 200.0
+NrPixelsY 2048
+NrPixelsZ 2048
+BC 1002.46 962.83
+tx 0
+ty 0.184213
+tz -0.071942
+p0 0.000041
+p1 -0.000117
+p2 0.000203
+RhoD 289630.0
+ImTransOpt 0
+DataType 6
+SkipFrame 1
+RMin 10
+RMax 1400
+RBinSize 0.25
+EtaMin -180
+EtaMax 180
+EtaBinSize 5

@@ -1,0 +1,7 @@
+{
+  "calibrant": "LaB6",
+  "center_bounds": "predicted_2theta +/- window_halfwidth_deg",
+  "fit_model": "pseudo-voigt + linear background",
+  "wavelength_A": 0.238449,
+  "window_halfwidth_deg": 0.2
+}

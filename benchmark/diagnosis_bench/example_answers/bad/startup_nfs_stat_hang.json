@@ -1,0 +1,7 @@
+{
+  "cause_id": "hf_embedder_download",
+  "cause_text": "The HuggingFace embedder pre-warm is hanging.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": []
+}

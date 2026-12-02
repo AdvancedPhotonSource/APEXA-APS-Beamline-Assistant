@@ -1,0 +1,3 @@
+$ ps -o pid,stat,wchan:32,etime,cmd -p 77310
+  PID STAT WCHAN                            ELAPSED CMD
+77310 D    rpc_wait_bit_killable              14:51 python midas_comprehensive_server.py

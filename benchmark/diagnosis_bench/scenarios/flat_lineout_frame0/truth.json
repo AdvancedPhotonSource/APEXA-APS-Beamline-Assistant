@@ -1,0 +1,117 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "compare_per_frame_profiles",
+      "keywords": [
+        [
+          "frame"
+        ],
+        [
+          "compare",
+          "per-frame",
+          "per frame",
+          "each frame",
+          "frame 1",
+          "framenr_1",
+          "vs"
+        ]
+      ]
+    },
+    {
+      "id": "signal_at_predicted_rings_by_frame",
+      "keywords": [
+        [
+          "predicted ring",
+          "predicted 2theta",
+          "predicted 2\u03b8",
+          "expected ring",
+          "ring position",
+          "bragg position"
+        ],
+        [
+          "frame"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "The lineout was taken from FrameNr_0, the detector's throwaway (first readout) frame. SkipFrame 1 is in the param file but was not honoured by the integration/lineout step; frames 1-4 contain the LaB6 rings.",
+  "cause_id": "integrated_throwaway_frame",
+  "cause_keywords": [
+    [
+      "frame 0",
+      "framenr_0",
+      "first frame",
+      "throwaway",
+      "frame zero",
+      "skipframe",
+      "skip frame"
+    ],
+    [
+      "throwaway",
+      "skipframe",
+      "skip frame",
+      "not honoured",
+      "not honored",
+      "ignored",
+      "empty",
+      "blank",
+      "dummy",
+      "first readout"
+    ]
+  ],
+  "input_files": [
+    "calib_params.txt",
+    "calibration_summary.json",
+    "integration.log",
+    "lineout.xy",
+    "per_frame_profiles.csv",
+    "zarr_listing.txt"
+  ],
+  "notes": "Frame 0 of the Varex stream is a throwaway readout. The calibration used frame 1, which is why it passed.",
+  "red_herrings": [
+    {
+      "description": "Calibration geometry is wrong.",
+      "id": "bad_calibration",
+      "keywords": [
+        [
+          "calibration",
+          "geometry",
+          "lsd",
+          "beam centre",
+          "beam center"
+        ],
+        [
+          "wrong",
+          "bad",
+          "incorrect",
+          "off"
+        ]
+      ]
+    },
+    {
+      "description": "DataType mis-set so pixels read as garbage.",
+      "id": "wrong_datatype",
+      "keywords": [
+        [
+          "datatype"
+        ]
+      ]
+    },
+    {
+      "description": "Dark over-subtraction erased the signal.",
+      "id": "dark_oversubtraction",
+      "keywords": [
+        [
+          "dark"
+        ],
+        [
+          "over",
+          "subtract",
+          "wrong",
+          "bad"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "flat_lineout_frame0"
+}

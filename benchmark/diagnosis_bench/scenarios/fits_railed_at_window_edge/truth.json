@@ -1,0 +1,95 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "offset_equals_window_halfwidth",
+      "keywords": [
+        [
+          "offset",
+          "fitted center",
+          "fitted centre"
+        ],
+        [
+          "window",
+          "half-width",
+          "halfwidth",
+          "0.2",
+          "bound"
+        ]
+      ]
+    },
+    {
+      "id": "peak_to_background_near_one",
+      "keywords": [
+        [
+          "peak-to-background",
+          "peak to background",
+          "peak_to_background",
+          "signal",
+          "amplitude"
+        ],
+        [
+          "1.0",
+          "~1",
+          "near 1",
+          "no peak",
+          "unity",
+          "flat",
+          "noise"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "Every fitted offset equals the window half-width (+/-0.2 deg) with alternating signs, and peak-to-background is ~1.0: there is no peak inside the fit windows, so the optimiser rails at a bound. This is a method failure (no peak in window / fits pinned), not a geometry offset.",
+  "cause_id": "fits_pinned_to_window_bounds",
+  "cause_keywords": [
+    [
+      "bound",
+      "bounds",
+      "window edge",
+      "railed",
+      "pinned",
+      "rail",
+      "half-width",
+      "halfwidth",
+      "no peak"
+    ],
+    [
+      "fit",
+      "window",
+      "peak",
+      "method",
+      "optimiser",
+      "optimizer"
+    ]
+  ],
+  "input_files": [
+    "fit_config.json",
+    "peak_fit_qc.csv"
+  ],
+  "notes": "A real geometry error gives a smooth, monotonic 2theta-dependent offset with one sign, not +/-window with flipping signs.",
+  "red_herrings": [
+    {
+      "description": "Lsd / wavelength / zero-shift error.",
+      "id": "geometry_offset",
+      "keywords": [
+        [
+          "lsd",
+          "wavelength",
+          "zero shift",
+          "zero-shift",
+          "geometry",
+          "distance"
+        ],
+        [
+          "error",
+          "wrong",
+          "off",
+          "offset",
+          "recalibrate",
+          "shift"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "fits_railed_at_window_edge"
+}

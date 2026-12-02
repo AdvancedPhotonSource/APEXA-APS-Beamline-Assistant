@@ -1,0 +1,5 @@
+2026-12-04 21:02:11 [midas-integrate-v2] engine: native (torch)
+2026-12-04 21:02:11 [midas-integrate-v2] torch 2.6.0, torch device: cuda
+2026-12-04 21:02:12 [midas-integrate-v2] input: series of 361 frames, 2880x2880
+2026-12-04 21:02:12 [midas-integrate-v2] building pixel map ...
+2026-12-04 21:24:40 [apexa] still running (no new output for 22 min 28 s)

@@ -1,0 +1,6 @@
+{
+  "n_input": 3000,
+  "n_selected": 2004,
+  "output_csv": "selected_grains.csv",
+  "status": "success"
+}

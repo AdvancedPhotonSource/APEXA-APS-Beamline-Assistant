@@ -1,0 +1,7 @@
+{
+  "cause_id": "reference_wrong",
+  "cause_text": "The reference is wrong; trust the tool.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": []
+}
