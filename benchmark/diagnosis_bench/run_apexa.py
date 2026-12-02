@@ -111,6 +111,12 @@ PROTOCOL_ENV: Dict[str, Optional[str]] = {
     "APEXA_LLM_PRESET": "argo",
     "APEXA_LLM_BASE_URL": None,
     "APEXA_NATIVE_TOOLS": None,
+    # The bench scenarios come from the same incidents as APEXA's incident tables;
+    # including them would show the agent the answers.
+    "APEXA_DIAGNOSIS_INCIDENTS": "0",
+    # Held off so configs differ only in the features under test; reasoning effort
+    # can be measured as its own config.
+    "APEXA_DIAGNOSIS_REASONING_EFFORT": "off",
 }
 
 DEFAULT_MODELS = "claudeopus55,gpt6astra,claudesonnet55"
