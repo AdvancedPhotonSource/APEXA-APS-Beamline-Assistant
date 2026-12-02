@@ -21,6 +21,21 @@ HTML reports or large tool-call responses, set `APEXA_LLM_TIMEOUT_SECONDS=300` i
 `.env` and restart APEXA. This controls model requests, not reconstruction job
 timeouts. The value must be positive and finite.
 
+Argo can return an authentication refusal with HTTP 200, including a notice
+embedded in a function argument. APEXA rejects its explicit authentication notice
+before dispatching any tool and does not retry the refused request. Check your own
+ANL username in **Connection settings** (`APEXA_HOME/connection.json`, normally
+`~/.apexa/connection.json`), or `ANL_USERNAME` for an environment-configured
+deployment, then restart. A successful `/models` listing alone does not prove
+that a completion is authorized.
+
+The native agent loop also bounds repeated failures: after two consecutive
+identical failed batches it asks for a correction; a third stops tool use and
+requests a final explanation. All calls, arguments and results must match, and
+every call in the batch must have failed or been denied. Changed inputs/results,
+successful calls and pending/running jobs reset the counter, preserving normal
+investigation and polling.
+
 ## Configuration
 
 Nothing to install or run. The `anl` profile is the default and selects it:

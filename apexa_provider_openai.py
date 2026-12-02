@@ -269,6 +269,35 @@ class ProviderUnavailable(RuntimeError):
     """The OpenAI-compatible endpoint is not reachable — caller may fall back to ArgoProvider."""
 
 
+class GatewayAuthenticationError(EndpointRejected):
+    """A gateway returned an authentication refusal inside an HTTP-200 completion."""
+
+
+def _reject_authentication_notice(value: Any) -> None:
+    """Recognize Argo's refusal envelope, including notices in tool arguments.
+
+    Copland received the same gateway notice as a finalize_result argument 79
+    times. This is a transport failure, not model intent. Match the specific
+    leading notice and closing marker, not generic discussion of auth errors.
+    Never include arbitrary response text or credentials in the raised error.
+    """
+    if isinstance(value, dict):
+        for part in value.values():
+            _reject_authentication_notice(part)
+    elif isinstance(value, (list, tuple)):
+        for part in value:
+            _reject_authentication_notice(part)
+    elif isinstance(value, str):
+        text = value.strip().upper()
+        marker = text.find("IMPORTANT AUTHENTICATION NOTICE FROM ARGO")
+        if (0 <= marker <= 16 and "ACCESS DENIED" in text
+                and "END NOTICE FROM ARGO" in text):
+            raise GatewayAuthenticationError(
+                "Argo rejected the configured identity. Set your own ANL username "
+                "in APEXA Connection settings (or ANL_USERNAME for environment-based "
+                "setup), then restart APEXA. No tool from this response was executed.")
+
+
 class OpenAICompatProvider:
     """Argo via an OpenAI-compatible endpoint. Structured tool calling throughout.
 
@@ -540,10 +569,12 @@ class OpenAICompatProvider:
         from apexa_agents import AgentResponse, ToolCall  # local: avoid circular import
 
         msg = completion.choices[0].message
+        _reject_authentication_notice(msg.content)
         calls: List[ToolCall] = []
         for tc in (getattr(msg, "tool_calls", None) or []):
             fn = getattr(tc, "function", None)
             raw = getattr(fn, "arguments", "") or "{}"
+            _reject_authentication_notice(raw)
             try:
                 args = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
             except (json.JSONDecodeError, TypeError, ValueError):
@@ -552,6 +583,7 @@ class OpenAICompatProvider:
                 args = {"__unparsed_arguments__": raw}
             if not isinstance(args, dict):
                 args = {"value": args}
+            _reject_authentication_notice(args)
             calls.append(ToolCall(
                 id=getattr(tc, "id", "") or f"call_{len(calls)}",
                 name=getattr(fn, "name", "") or "",
@@ -620,6 +652,15 @@ class OpenAICompatProvider:
                 elapsed = time.monotonic() - t0
                 last_exc = e
                 name = type(e).__name__
+
+                if isinstance(e, GatewayAuthenticationError):
+                    # Keep the actual HTTP status: the gateway encoded this
+                    # refusal as a successful completion. Never retry it.
+                    log_llm_call(self._timing_record(
+                        attempt=attempt, status=200, elapsed=elapsed,
+                        prompt_tok=prompt_tok, n_messages=n_messages,
+                        temperature=temperature, error=name))
+                    raise
 
                 # "Streaming is required" is not a failure either: switch this
                 # session to streaming and retry at once. It arrives as a 500, so

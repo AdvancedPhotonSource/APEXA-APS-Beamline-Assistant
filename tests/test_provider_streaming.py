@@ -144,6 +144,62 @@ def test_a_reassembled_completion_parses_like_a_normal_one():
     assert r.stop_reason == "tool_use"
 
 
+_AUTH_NOTICE = (
+    "\n\n⚠️ **IMPORTANT AUTHENTICATION NOTICE FROM ARGO** ⚠️\n\n"
+    "🚫 **ACCESS DENIED** 🚫\n\n"
+    "The username 'fixture-user' could not be validated as an authorized "
+    "Argo Gateway API user.\n\n ** END NOTICE FROM ARGO **\n")
+
+
+@pytest.mark.parametrize("where", ["content", "argument", "nested", "malformed"])
+@pytest.mark.parametrize("streamed", [False, True])
+def test_auth_notice_is_fatal_before_any_tool_dispatch(monkeypatch, where, streamed):
+    """HTTP 200 refusals must not become 79 invalid finalize_result calls."""
+    requests, timing = [], []
+    content = _AUTH_NOTICE if where == "content" else None
+    args = ({"scientific_status": _AUTH_NOTICE} if where == "argument" else
+            {"data": [{"notice": _AUTH_NOTICE}]})
+    raw = _AUTH_NOTICE if where == "malformed" else json.dumps(args)
+    fragments = None if where == "content" else [_frag(0, "c1", "finalize_result", raw)]
+
+    class Completions:
+        async def create(self, **kw):
+            requests.append(kw)
+            if streamed:
+                return _stream(_chunk(content, fragments))
+            return NS(choices=[NS(message=NS(content=content, tool_calls=fragments))])
+
+    p = P.__new__(P)
+    p.username, p.model, p.url = "fixture-user", "gpt55", "https://fixture.invalid/v1"
+    p._dropped, p._resolved_model, p._stream = set(), "gpt55", streamed
+    p._client_for_request = lambda: NS(chat=NS(completions=Completions()))
+    p._endpoint_name = "argo"
+    monkeypatch.setattr(M, "log_llm_call", timing.append)
+    from apexa_agents import AgentRunner, APEXAAgent
+
+    async def execute(name, arguments):
+        pytest.fail("An authentication refusal must never dispatch a tool")
+
+    with pytest.raises(M.GatewayAuthenticationError, match="Connection settings") as exc:
+        _run(AgentRunner(execute).run(
+            APEXAAgent(name="unified", instructions="Inspect files", tool_names=[]),
+            "List the data directory", p, [], max_iterations=80))
+    assert len(requests) == 1
+    assert len(timing) == 1 and timing[0]["error"] == "GatewayAuthenticationError"
+    assert timing[0]["http_status"] == 200
+    assert "fixture-user" not in str(exc.value)
+
+
+@pytest.mark.parametrize("text", [
+    "Explain how to diagnose ACCESS DENIED from Argo.",
+    "The previous log contained: " + _AUTH_NOTICE,
+    "IMPORTANT AUTHENTICATION NOTICE FROM ARGO is the gateway's error heading.",
+])
+def test_auth_discussion_is_not_treated_as_gateway_refusal(text):
+    response = P._to_agent_response(NS(choices=[NS(message=NS(content=text, tool_calls=None))]))
+    assert response.content == text
+
+
 # ── learn once, then stream for the rest of the session ──────────────────────
 def test_the_first_refusal_switches_the_session_to_streaming(monkeypatch):
     calls = []

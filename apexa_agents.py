@@ -88,6 +88,7 @@ from apexa_provider_openai import (
     strict_mode,
 )
 from apexa_ledger import ToolLedger
+from apexa_outcomes import classify_result
 from apexa_llm_endpoints import provider_error_message
 from apexa_toolsurface import (
     disclosure_enabled,
@@ -3179,6 +3180,9 @@ class AgentRunner:
         _refusal_strikes = 0  # refusal guard: false "I can't execute / you run it"
         _empty_strikes = 0    # empty-response guard: model returned nothing this turn
         _inspection_narration_retries = 0
+        _failed_batch_signature = None
+        _failed_batch_repeats = 0
+        _loop_stop_reason = ""
 
         # ── Stage-scoped guardrails (Component C) ────────────────────────────
         # As the model moves through pipeline stages within ONE turn, (C1) load
@@ -3278,6 +3282,7 @@ class AgentRunner:
                 # A single call never exposed it; two parallel run_commands on
                 # copland did, killing the turn mid-run.
                 _deferred_coaching: List[Dict] = []
+                _batch_results = []
                 for tc in response.tool_calls:
                     _emit_tool_marker(tc.name)
                     ledger.dispatch(tc.id, tc.name, tc.arguments)
@@ -3293,6 +3298,7 @@ class AgentRunner:
                     dur = int((time.monotonic() - t0) * 1000)
                     ok = "error" not in result.lower()[:100]
                     ledger.complete(tc.id, result, elapsed_s=dur / 1000.0)
+                    _batch_results.append((tc.name, tc.arguments, result))
                     if log_entry:
                         log_entry.add_tool_call(tc.name, tc.arguments, result, ok, dur)
                     if on_tool_result:
@@ -3330,6 +3336,30 @@ class AgentRunner:
                         except Exception:
                             pass
                 messages.extend(_deferred_coaching)
+                # Bound a stalled native loop using execution evidence. A
+                # successful/pending call, changed arguments, or changed result
+                # resets this counter; legitimate polling and exploration keep
+                # their full budget. Finish every tool-result message first.
+                if all(classify_result(r).execution in ("failed", "denied")
+                       for _, _, r in _batch_results):
+                    signature = json.dumps(_batch_results, sort_keys=True)
+                    _failed_batch_repeats = (
+                        _failed_batch_repeats + 1
+                        if signature == _failed_batch_signature else 1)
+                    _failed_batch_signature = signature
+                else:
+                    _failed_batch_signature = None
+                    _failed_batch_repeats = 0
+                if _failed_batch_repeats == 2:
+                    messages.append({"role": "system", "content": (
+                        "The same tool call(s), with identical arguments, failed twice "
+                        "with identical results. Correct the arguments or take a "
+                        "different evidence-based step. If you cannot resolve the "
+                        "error, report it. A third identical failed batch stops this turn."
+                    )})
+                elif _failed_batch_repeats >= 3:
+                    _loop_stop_reason = "Stopped after three identical tool failures."
+                    break
                 continue
 
             # Acknowledging an inspection is not executing it. Give one bounded
@@ -3990,15 +4020,15 @@ class AgentRunner:
         # tools forbidden and a hard instruction to summarise what we already
         # have. This guarantees a user-facing answer even when the model is
         # mid-fan-out at the cap.
-        print(f"  \033[33m⚠ iteration cap reached — forcing finalize\033[0m")
+        print(f"  \033[33m⚠ {_loop_stop_reason or 'iteration cap reached'} — forcing final answer\033[0m")
         if max_iterations < 3:
             return _persist("Analysis reached its request limit. Review the saved tool "
                             "results; no additional finalization request was made.")
         messages.append({
             "role": "user",
             "content": (
-                "⛔ TOOL BUDGET EXHAUSTED. You have reached the maximum allowed "
-                "tool calls for this turn. You are now FORBIDDEN from emitting "
+                (_loop_stop_reason or "⛔ TOOL BUDGET EXHAUSTED. You have reached the maximum allowed tool calls for this turn.")
+                + " You are now FORBIDDEN from emitting "
                 "any further TOOL_CALL blocks.\n\n"
                 "Write the FINAL answer for the user RIGHT NOW. "
                 "CRITICAL RULES for this final answer:\n"
@@ -4019,14 +4049,14 @@ class AgentRunner:
             # sometimes ignores the no-tools instruction on the first try).
             final_text = self._strip_tool_calls_from_text(final_text).strip()
             if final_text and not ledger.check_final_answer(final_text):
-                return _persist(final_text)
+                return _persist((_loop_stop_reason + "\n\n" if _loop_stop_reason else "") + final_text)
         except Exception as e:
             print(f"  \033[31m✗ finalize call failed: {e}\033[0m")
 
         # True last resort: surface the last assistant text we have
         # Never return the injected budget instruction as the user's answer.
         return _persist(
-            "Analysis reached its request limit before a final answer could be generated. "
+            (_loop_stop_reason or "Analysis reached its request limit before a final answer could be generated.") + " "
             "No new scientific acceptance is established by this message. "
             "Inspect the saved tool results and output manifests for completed work.")
 

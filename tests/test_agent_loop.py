@@ -284,6 +284,62 @@ def test_requested_calibration_executor_is_visible_without_discovery():
     assert 'move_motor_absolute' not in provider.seen_tools[0]
 
 
+def test_identical_failed_native_calls_stop_within_four_requests():
+    calls = []
+    script = [AgentResponse(content="", tool_calls=[
+        ToolCall(id=f"c{i}", name="finalize_result", arguments={"scientific_status": "invalid"})])
+        for i in range(3)]
+    provider = StubProvider(script + [AgentResponse(content="The tool rejected the invalid status.")])
+    out = _run(_runner({"finalize_result": '{"status":"error","error":"invalid status"}'}, calls),
+               _agent(), provider, max_iterations=80)
+    assert len(calls) == 3 and len(provider.seen_messages) == 4
+    assert provider.seen_tools[-1] == []
+    assert "failed twice" in provider.seen_messages[2][-1]["content"]
+    assert "Stopped after three identical tool failures" in out
+    assert "TOOL BUDGET EXHAUSTED" not in provider.seen_messages[-1][-1]["content"]
+
+
+def test_native_failure_recovery_keeps_parallel_results_contiguous():
+    provider = StubProvider([AgentResponse(content="", tool_calls=[
+        ToolCall(id=f"c{i}a", name="read_file", arguments={"path": "a"}),
+        ToolCall(id=f"c{i}b", name="read_file", arguments={"path": "b"})])
+        for i in range(2)] + [AgentResponse(content="The files could not be read.")])
+    _run(_runner({"read_file": '{"error":"not found"}'}), _agent(), provider)
+    messages = provider.seen_messages[2]
+    i = next(i for i, m in enumerate(messages)
+             if m.get("tool_calls", [{}])[0].get("id") == "c1a")
+    assert [m["role"] for m in messages[i + 1:i + 3]] == ["tool", "tool"]
+    assert [m["tool_call_id"] for m in messages[i + 1:i + 3]] == ["c1a", "c1b"]
+    assert "failed twice" in messages[-1]["content"]
+
+
+@pytest.mark.parametrize("progress", ["corrected_args", "changed_error", "polling", "success", "mixed_batch"])
+def test_native_loop_preserves_recovery_polling_and_exploration(progress):
+    calls = []
+    async def execute(name, args):
+        calls.append((name, args))
+        if progress == "changed_error":
+            return json.dumps({"status": "error", "error": f"changed {len(calls)}"})
+        if progress == "polling":
+            return '{"status":"running"}'
+        if progress == "success" or name == "get_file_info":
+            return '{"status":"success"}'
+        return '{"status":"error","error":"not found"}'
+    script = []
+    for i in range(8):
+        # Two identical errors followed by corrected args must be allowed.
+        args = {"path": str(i // 2) if progress == "corrected_args" else "same"}
+        batch = [ToolCall(id=f"c{i}", name="read_file", arguments=args)]
+        if progress == "mixed_batch":
+            batch.append(ToolCall(id=f"s{i}", name="get_file_info", arguments={}))
+        script.append(AgentResponse(content="", tool_calls=batch))
+    provider = StubProvider(script + [AgentResponse(content="Investigation finished.")])
+    out = _run(AgentRunner(execute), _agent(), provider, max_iterations=20)
+    assert out == "Investigation finished."
+    assert len(calls) == (16 if progress == "mixed_batch" else 8)
+    assert len(provider.seen_messages) == 9
+
+
 def test_failed_finalization_cannot_return_internal_budget_instructions():
     class FailedFinalProvider(StubProvider):
         async def chat(self, messages, temperature=.7, tools=None):
