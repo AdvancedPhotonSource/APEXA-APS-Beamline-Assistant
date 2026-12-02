@@ -73,9 +73,12 @@ def test_boxsize_permissive_ok():
     assert not _find(_traps_for("BoxSize -1000000 1000000 -1000000 1000000\n"), "BoxSize")
 
 
-def test_boxsize_absent_not_flagged():
-    # fit_setup skips the box filter when BoxSizes is empty — absence is safe.
-    assert not _find(_traps_for("Width 1500\n"), "BoxSize")
+def test_boxsize_absent_is_blocking_error():
+    # fit_setup skips the filter only when BoxSizes is empty, but the zip converter
+    # fills in BoxSizes [[-10000, 0, 0, 0]] when the key is absent
+    # (ffGenerateZipRefactor.py:303) -- every spot rejected (1-ID, Dec 2026).
+    o = _find(_traps_for("Width 1500\n"), "BoxSize")
+    assert o and o[0]["severity"] == "error"
 
 
 # ── 1c. Lint: seed ω-window (Min/MaxOmeSpotIDsToIndex) check ──────────────────

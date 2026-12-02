@@ -469,12 +469,44 @@ def um_unit_floor(key, label, fact, value, magnitude):
     }
 
 
+def box_coverage(params: dict) -> list:
+    """Every OmegaRange needs its own BoxSize.
+
+    The zip converter writes ``BoxSizes [[-10000, 0, 0, 0]]`` when the parameter
+    file has none (MIDAS utils/ffGenerateZipRefactor.py:303): a Z-span of zero, so
+    the transform keep-box (midas_transforms fit_setup/core.py:466-475) rejects
+    every spot and InputAll.csv is all zeros. At 1-ID (Dec 2026) 196 good spots on
+    the Au rings were lost this way. The box filter pairs OmegaRange and BoxSize
+    lines with zip(), so an OmegaRange without a BoxSize also drops every spot in
+    that omega window."""
+    out = []
+    n_box = len(params.get("boxsize", []))
+    n_ome = len(params.get("omegarange", []))
+    fix = "e.g. one 'BoxSize -1000000 1000000 -1000000 1000000' line per OmegaRange line"
+    if n_box == 0:
+        out.append({
+            "severity": "error", "key": "BoxSize",
+            "message": ("BoxSize is not set. When MIDAS converts raw data to its zip it "
+                        "fills in BoxSize -10000 0 0 0 (a box of zero height), and every "
+                        "spot is rejected: InputAll.csv all zeros, no seeds "
+                        f"(ffGenerateZipRefactor.py:303). Set it explicitly, {fix}."),
+            "section": "FF Parameters Reference (BoxSize); ffGenerateZipRefactor.py:303"})
+    elif n_ome and n_box < n_ome:
+        out.append({
+            "severity": "error", "key": "BoxSize",
+            "message": (f"{n_ome} OmegaRange line(s) but {n_box} BoxSize line(s). They are "
+                        "paired in order, so spots in the unpaired omega windows are all "
+                        f"rejected (midas_transforms fit_setup/core.py:466-475). {fix[0].upper() + fix[1:]}."),
+            "section": "FF Parameters Reference (BoxSize, OmegaRange)"})
+    return out
+
+
 def positive_span(key, label, fact, toks_list):
     """Arity-4 µm box (BoxSize = Ymin Ymax Zmin Zmax): each (min,max) pair must
     have max > min. A collapsed span makes the fit_setup keep-box reject EVERY
     spot → all-zero InputAll.csv → the indexer dies on an empty Data.bin two
-    stages later. Absent BoxSize is safe (the box filter is skipped) and not
-    flagged. Blocks (``error``)."""
+    stages later. Blocks (``error``). An ABSENT BoxSize is not safe either when
+    the data go through the zip converter -- see ``box_coverage``."""
     if not fact or fact.get("arity", 1) != 4:
         return None
     for toks in toks_list:
@@ -852,6 +884,7 @@ def evaluate_param_guardrails(param_path, pipeline: str = "ff",
                 t = positive_span("boxsize", "BoxSize", bfact, btoks)
                 if t:
                     traps.append(t)
+            traps.extend(box_coverage(params))
 
             # (3) degenerate seed ω-window (and any future declared bound pair).
             for lo, hi, lo_lab, hi_lab, section in _BOUND_PAIRS:
