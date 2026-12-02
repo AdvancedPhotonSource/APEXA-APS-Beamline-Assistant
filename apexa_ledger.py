@@ -281,12 +281,22 @@ class ToolLedger:
         elif (claimed := extract_paths(text)):
             haystack = "\n".join(self._grounding)
             ungrounded = sorted(p for p in claimed if p not in haystack)
+            # A NEW output path inside a directory a tool has shown is how every run
+            # folder starts; it can never appear in tool output before it exists.
+            # Still a violation (an invented result file looks the same), but the
+            # message gives the way forward instead of a dead end: an agent at 1-ID
+            # stopped and asked for a folder name it could have created itself.
+            new_under_known = [p for p in ungrounded
+                               if p.rstrip("/").rsplit("/", 1)[0] in haystack]
             if ungrounded:
-                violations.append({
-                    "code": "ungrounded_paths",
-                    "message": (f"These paths appear in the answer but in no tool output: "
-                                f"{', '.join(ungrounded[:5])}. Either verify them with a "
-                                f"tool or drop them."),
-                })
+                msg = (f"These paths appear in the answer but in no tool output: "
+                       f"{', '.join(ungrounded[:5])}. Either verify them with a "
+                       f"tool or drop them.")
+                if new_under_known:
+                    msg += (" If you are choosing a NEW output folder inside a directory "
+                            "a tool has already shown, create it with a tool first (that "
+                            "grounds it) and continue; never present a file there as a "
+                            "result until a tool has written it.")
+                violations.append({"code": "ungrounded_paths", "message": msg})
 
         return violations

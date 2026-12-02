@@ -904,3 +904,14 @@ def test_scientific_slash_separators_are_not_absolute_path_claims():
     assert not extract_paths('The wavelength/pixel-pitch/distance ambiguity remains.')
     assert extract_paths('Saved (/data/scan/result.json).') == {'/data/scan/result.json'}
     assert extract_paths('Saved to /data/scan/output') == {'/data/scan/output'}
+
+
+def test_new_folder_under_listed_dir_gets_a_way_forward():
+    L = ToolLedger()
+    L.dispatch("c1", "list_directory", {})
+    L.complete("c1", "/gdata/run/ge5_Au_ff\n  prethreshold_zip_hkl/")
+    v = L.check_final_answer("I will write results to /gdata/run/ge5_Au_ff/recon_comp_1")
+    assert [x["code"] for x in v] == ["ungrounded_paths"]
+    assert "create it with a tool first" in v[0]["message"]
+    v = L.check_final_answer("See /elsewhere/made_up/Grains.csv")
+    assert "create it with a tool first" not in v[0]["message"]
