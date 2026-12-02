@@ -63,6 +63,10 @@ def main() -> int:
         print("❌ knowledge base not indexed. Run: uv run python knowledge_base/index_knowledge.py")
         return 2
 
+    # Open a private copy: ChromaDB writes to its sqlite on query, and the
+    # shipped index is tracked in git.
+    from apexa_knowledge_service import _resolve_chroma_path
+    chroma_path = _resolve_chroma_path(_REPO / "knowledge_base")
     embedder = ik._load_embedder()
     client = chromadb.PersistentClient(path=str(chroma_path))
     collection = client.get_collection(name="hedm_knowledge")

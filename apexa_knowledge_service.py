@@ -40,6 +40,91 @@ def _apply_offline_hf_env() -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# Private runtime copy of the shipped index.
+#
+# knowledge_base/chroma_db/ is tracked in git, and ChromaDB writes to its
+# sqlite file during ordinary queries. Opening it in place gives every host
+# "local changes" that block `git pull`. The runtime therefore opens a
+# per-user copy: ~/.apexa/kb/<fingerprint>/ (root overridable with
+# APEXA_KB_RUNTIME_DIR). The fingerprint covers every file's relative path,
+# size and mtime, plus the active-generation pointer manifest, so a pulled or
+# re-indexed index gets a fresh copy. Copies are built in a temp dir and
+# atomically renamed, so concurrent servers never see a half-written copy.
+# knowledge_base/index_knowledge.py deliberately keeps writing the shipped
+# index. An explicit APEXA_CHROMA_PATH is opened as-is (operator's choice).
+# ---------------------------------------------------------------------------
+_COPY_MARKER = ".apexa_kb_source.json"
+
+
+def _kb_runtime_root() -> Path:
+    env = os.environ.get("APEXA_KB_RUNTIME_DIR", "").strip()
+    return Path(env).expanduser() if env else Path.home() / ".apexa" / "kb"
+
+
+def _shipped_index_fingerprint(shipped: Path, manifest: Optional[Path] = None) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(p for p in shipped.rglob("*") if p.is_file()):
+        st = f.stat()
+        rel = f.relative_to(shipped).as_posix()
+        h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    if manifest is not None and manifest.is_file():
+        h.update(b"manifest\0" + manifest.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def runtime_chroma_path(shipped: Path, manifest: Optional[Path] = None) -> Path:
+    """Return a private, writable copy of the shipped ChromaDB directory.
+
+    Creates it on first use and whenever the shipped index changes. Raises
+    OSError if the copy cannot be made (the caller decides how to degrade).
+    """
+    import shutil
+    import tempfile
+    shipped = Path(shipped)
+    fp = _shipped_index_fingerprint(shipped, manifest)
+    root = _kb_runtime_root()
+    target = root / fp
+    if (target / _COPY_MARKER).is_file():
+        return target
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{fp}-", dir=str(root)))
+    try:
+        staged = tmp / "chroma_db"
+        shutil.copytree(shipped, staged, symlinks=False)
+        (staged / _COPY_MARKER).write_text(json.dumps(
+            {"source": str(shipped.resolve()), "fingerprint": fp}, indent=2))
+        try:
+            os.rename(staged, target)
+        except OSError:
+            # Another process won the race and target now exists: use it.
+            if not (target / _COPY_MARKER).is_file():
+                raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return target
+
+
+def _resolve_chroma_path(kb_path: Path) -> Path:
+    """Directory the runtime should open: explicit override, else a private copy."""
+    explicit = os.environ.get("APEXA_CHROMA_PATH", "").strip()
+    if explicit:
+        return Path(explicit)
+    shipped = Path(kb_path) / "chroma_db"
+    if not shipped.exists():
+        return shipped
+    try:
+        return runtime_chroma_path(
+            shipped, Path(kb_path) / "data" / "hedm_knowledge-active.json")
+    except Exception as e:
+        import sys
+        print(f"[kb] could not create a private copy of the knowledge base "
+              f"({type(e).__name__}: {e}); opening the shipped index in place",
+              file=sys.stderr)
+        return shipped
+
+
 def _initialize_knowledge_base():
     """Get or initialize the knowledge base (RAG with ChromaDB)"""
     global _knowledge_base
@@ -68,7 +153,7 @@ def _initialize_knowledge_base():
             from pathlib import Path
 
             kb_path = Path(__file__).parent / "knowledge_base"
-            chroma_path = Path(os.environ.get("APEXA_CHROMA_PATH", str(kb_path / "chroma_db")))
+            chroma_path = _resolve_chroma_path(kb_path)
 
             if chroma_path.exists():
                 model_name = os.environ.get("APEXA_EMBED_MODEL",

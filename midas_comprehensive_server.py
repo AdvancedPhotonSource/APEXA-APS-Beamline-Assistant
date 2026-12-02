@@ -4399,6 +4399,7 @@ async def midas_integrate_2d_to_1d(
         # when the package is missing or the hardware/size gate fails.
         # Set APEXA_USE_NATIVE_MIDAS=0 to force the subprocess path.
         _native_disabled = os.environ.get("APEXA_USE_NATIVE_MIDAS") == "0"
+        _native_fallback_reason = None
         if (not _native_disabled
                 and not bright_file and not csv_output):
             try:
@@ -4429,11 +4430,13 @@ async def midas_integrate_2d_to_1d(
                 )
                 return format_result(result_dict)
             except MidasEngineUnavailable as e:
+                _native_fallback_reason = e.install_hint
                 print(f"[engine] native unavailable: {e.install_hint}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
                       file=sys.stderr)
             except Exception as e:
+                _native_fallback_reason = f"native call raised {type(e).__name__}: {e}"
                 print(f"[engine] native call raised {type(e).__name__}: {e}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
@@ -4575,6 +4578,9 @@ async def midas_integrate_2d_to_1d(
             "csv_files": [str(p) for p in csv_files] if csv_files else None,
             "message": message,
         }
+        if _native_fallback_reason:
+            # Why the native engine was not used (e.g. CUDA failed its smoke test).
+            payload["native_fallback_reason"] = _native_fallback_reason
         _write_integration_outcome(out_dir, payload)
         return format_result(payload)
 

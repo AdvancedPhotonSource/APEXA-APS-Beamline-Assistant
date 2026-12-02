@@ -190,7 +190,7 @@ network per file.
 
 ## Quick checklist for an air-gapped node
 
-- [ ] `git pull` — brings source docs **and** the prebuilt `chroma_db/`
+- [ ] `git pull` — brings source docs **and** the prebuilt `chroma_db/` (queries run against a private copy in `~/.apexa/kb/`, or `APEXA_KB_RUNTIME_DIR`, so the tracked index stays clean and `git pull` is not blocked)
 - [ ] `uv sync --locked --offline` succeeds with a staged, platform-matched dependency cache (do **not** add `--extra mp`; §0)
 - [ ] Pre-stage the Nomic model cache (§1) — the only large offline artifact
 - [ ] `APEXA_NETWORK=internal` (or `APEXA_OFFLINE=1`) in `.env`

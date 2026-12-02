@@ -15,7 +15,7 @@ Citation-aware retrieval that backs the `KnowledgeAgent` and the
 | `logbooks/*.md` (the 15 open MIDAS docs) | ✅ | FF/NF handbooks + lab notebooks, `Reconstruction_Reports`, and the analysis/calibration docs — un-ignored explicitly in `.gitignore` |
 | `logbooks/*.txt`, other `logbooks/*.md` | ❌ | drop-zone for **private** beamtime notes — gitignored by default |
 | `papers/*.pdf`, `books/*.pdf` | ❌ | copyrighted / large |
-| `chroma_db/` | ✅ | a historical prebuilt index ships in git; verify its model identity and generation before use. A database alone is insufficient. |
+| `chroma_db/` | ✅ | a historical prebuilt index ships in git; verify its model identity and generation before use. A database alone is insufficient. The runtime never opens it in place (ChromaDB writes to its sqlite on query, which would block `git pull`); it opens a per-user copy under `~/.apexa/kb/<fingerprint>/` (root: `APEXA_KB_RUNTIME_DIR`), refreshed when the shipped index changes. `index_knowledge.py` still writes this directory. |
 
 ## Deploy and maintain retrieval
 
