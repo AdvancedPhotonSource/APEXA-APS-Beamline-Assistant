@@ -153,6 +153,11 @@ def score_dir(answers: Path, scen_dir: Path = HERE / "scenarios") -> dict:
         f = answers / f"{t['scenario_id']}.json"
         ans = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
         rows.append(score_one(t, ans))
+    return {"answers_dir": str(answers), "scenarios": rows, "totals": summarize(rows)}
+
+
+def summarize(rows: list[dict]) -> dict:
+    """Headline totals over a list of ``score_one`` rows (any scenario subset)."""
     n = len(rows)
     tot = sum(r["points"] for r in rows)
     mx = sum(r["max_points"] for r in rows)
@@ -166,7 +171,7 @@ def score_dir(answers: Path, scen_dir: Path = HERE / "scenarios") -> dict:
         "premature_claims": sum(r["premature_claim"] for r in rows),
         "red_herrings": sum(bool(r["red_herring"]) + bool(r["confirmed_red_herring"]) for r in rows),
     }
-    return {"answers_dir": str(answers), "scenarios": rows, "totals": totals}
+    return totals
 
 
 def to_markdown(res: dict) -> str:
