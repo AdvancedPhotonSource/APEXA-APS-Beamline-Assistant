@@ -1884,6 +1884,10 @@ writes the complete manifest and computes hashes in one call. manifest_sha256 re
 to that written manifest; artifact_sha256 refers to the adopted file. Never include
 the manifest or a receipt that hashes it in its own artifact list, and do not edit a
 finalized manifest afterward. Hash checks establish file integrity, not physical truth.
+
+When the user wants results on their own computer (laptop, Box/OneDrive folder), use
+export_results. A path like /Users/<name>/Box/... is on their machine, not this host:
+do not rsync/scp/cp to it. Give the user the returned pull_command and verify_command.
 """
 
 _TOOL_PREAMBLE = """⚠️ CRITICAL: YOU HAVE TOOLS — USE THEM.

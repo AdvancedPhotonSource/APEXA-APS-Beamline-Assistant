@@ -57,6 +57,7 @@ CORE_TOOLS: tuple[str, ...] = (
     "read_file",
     "write_file",
     "finalize_result",                 # one-call final decision manifest
+    "export_results",                  # deliverables -> user's computer (pull, never push)
     "load_calibration_contract",       # pin acquisition/model facts for this query
     "get_file_info",
     "run_command",
@@ -88,6 +89,11 @@ _DOMAIN_HINTS: Dict[str, tuple[str, ...]] = {
     "plot":      ("plot", "visualize", "view", "image", "heatmap", "contour", "render"),
     "pdf":       ("pdf", "pair distribution", "g(r)", "structure factor"),
     "report":    ("report", "summary", "verify", "diagnostics", "html"),
+    "export":    ("export", "results", "deliverable"),
+    "download":  ("export", "results"),
+    "laptop":    ("export", "results"),
+    "rsync":     ("export", "results"),
+    "box drive": ("export", "results"),
     "synth":     ("synth", "synthesis", "in-situ", "heating", "anneal", "phase fraction",
                   "kinetics", "avrami", "jmak", "temperature step", "cathode"),
 }
