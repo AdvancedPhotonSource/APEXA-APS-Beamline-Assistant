@@ -10152,9 +10152,13 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
             lb = None   # a missing logbook never blocks the report
 
         ledger = []
-        spec = R.build_report(manifest, esaf=esaf, logbook=lb,
-                              ledger_entries=ledger,
-                              source_path=str(manifest.get("outcome_manifest") or rp))
+        # A calibration report runs MIDAS forward geometry in a subprocess (the
+        # ring overlay), so keep it off the event loop.
+        spec = await asyncio.to_thread(
+            R.build_report, manifest, esaf=esaf, logbook=lb,
+            ledger_entries=ledger,
+            source_path=str(manifest.get("outcome_manifest") or rp),
+            run_dir=str(rp))
         if title:
             spec.title = title
 

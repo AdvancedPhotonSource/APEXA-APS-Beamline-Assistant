@@ -55,7 +55,7 @@ GRIDC = "#d9d6cf"
 class Finding:
     title: str
     body: str
-    severity: str = "solid"          # solid | warn | roadmap
+    severity: str = "solid"          # bad | solid | warn | roadmap
     tag: str = ""
 
 
@@ -259,9 +259,14 @@ def plate_series_status(results: Sequence[Dict[str, Any]]) -> Optional[Plate]:
                  png_b64=_png(fig))
 
 
-def plate_detector(image_path: str, rings_px: Optional[Sequence[float]] = None,
-                   centre: Optional[Tuple[float, float]] = None) -> Optional[Plate]:
-    """The frame itself, log-scaled, with predicted rings if the geometry is known.
+def plate_detector(image_path: str) -> Optional[Plate]:
+    """The frame itself, log-scaled, in the file's raw orientation.
+
+    Deliberately draws NO rings: a predicted ring is a level set of MIDAS's
+    forward model on the refined geometry (tilts, distortion, ImTransOpt), and
+    that lives in ``apexa_calib_plates.plate_ring_overlay``. A hand-rolled
+    circle about a beam centre is the exact mistake that produced a wrong
+    calibration report (swapped BC axes, rings missing the data).
 
     Best-effort: a report without the detector image is still useful, so every
     failure here returns None rather than raising.
@@ -278,24 +283,15 @@ def plate_detector(image_path: str, rings_px: Optional[Sequence[float]] = None,
         lo, hi = np.percentile(finite, (1.0, 99.5))
         shown = np.clip(arr, max(lo, 0), max(hi, lo + 1.0))
         fig, ax = plt.subplots(figsize=(5.6, 5.6))
-        ax.imshow(np.log1p(shown - shown.min()), cmap="cividis", origin="lower",
+        ax.imshow(np.log1p(shown - shown.min()), cmap="cividis", origin="upper",
                   interpolation="nearest")
-        if rings_px and centre:
-            cy, cx = centre[1], centre[0]
-            th = np.linspace(0, 2 * np.pi, 360)
-            for r in rings_px:
-                rr = _f(r)
-                if rr:
-                    ax.plot(cx + rr * np.cos(th), cy + rr * np.sin(th),
-                            lw=0.7, color=COPPER, alpha=0.85)
-            ax.plot([cx], [cy], marker="+", ms=11, color=COPPER)
         ax.set_xticks([]); ax.set_yticks([])
         for s in ax.spines.values():
             s.set_visible(False)
         ax.set_title(Path(image_path).name, fontsize=9, color=MUTED, loc="left")
         return Plate(key="detector", title="Detector frame",
-                     subtitle="log intensity, 1–99.5 % clip"
-                              + (" · predicted rings in copper" if rings_px and centre else ""),
+                     subtitle="log intensity, 1–99.5 % clip · raw file orientation "
+                              "(row 0 at top), ImTransOpt not applied, no rings",
                      png_b64=_png(fig))
     except Exception:
         return None
@@ -349,6 +345,18 @@ def _calibration_findings(m: Dict[str, Any]) -> Tuple[List[Finding], List[Action
     verdict = "pass" if status in ("success", "ok") else (
         "fail" if status in ("error", "failed") else "look")
     note = ""
+
+    g = m.get("gate") or {}
+    gmed = _f(g.get("median_px"))
+    if gmed is not None:
+        gv = str(g.get("verdict") or ("PASS" if g.get("passed") else "")).upper()
+        finds.append(Finding(
+            title=f"Ring-position gate {gv or '—'}: median {gmed:.3g} px",
+            body=("The calibration's own ring check (MIDAS ring_position_gate on the "
+                  "fitted geometry). This is the authoritative number; any value the "
+                  "report recreates is labelled as recreated and cross-checked "
+                  "against it."),
+            severity="solid" if gv == "PASS" else "warn", tag="gate"))
 
     if strain is not None:
         inside = strain < gate
@@ -518,7 +526,8 @@ _STAGE_FOR_TOOL = {
 def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                  ledger_entries: Optional[Sequence[Dict[str, Any]]] = None,
                  technique: str = "", source_path: str = "",
-                 with_plates: bool = True) -> ReportSpec:
+                 with_plates: bool = True, run_dir: str = "",
+                 geometry=None) -> ReportSpec:
     """Turn a run manifest into a ReportSpec. Pure: writes nothing."""
     tool = str(manifest.get("tool", "") or "")
     stage = _STAGE_FOR_TOOL.get(tool, "run")
@@ -581,8 +590,30 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
             st = plate_series_status(manifest.get("results") or [])
             if st:
                 spec.plates.append(st)
+        drew_overlay = False
+        if stage == "calibration":
+            # Ring overlay / recreated residual / cake: MIDAS geometry only, and
+            # only after cross-checking against the calibration's own ring check.
+            try:
+                from apexa_calib_plates import calibration_plates
+                rd = run_dir or str(manifest.get("output_dir") or "") or (
+                    str(Path(str(manifest["outcome_manifest"])).parent)
+                    if manifest.get("outcome_manifest") else "")
+                cplates, cfinds, consistent = calibration_plates(
+                    manifest, rd, geometry=geometry)
+                spec.plates.extend(cplates)
+                spec.findings = cfinds + spec.findings
+                drew_overlay = any(p.key == "ring_overlay" for p in cplates)
+                if consistent is False and spec.verdict == "pass":
+                    spec.verdict = "look"
+                    spec.verdict_note = ("accepted by the gate, but a recreated ring "
+                                         "check disagrees with it — see the red finding")
+            except Exception as e:
+                spec.findings.insert(0, Finding(
+                    title="Calibration plates not drawn",
+                    body=f"{type(e).__name__}: {e}", severity="warn", tag="plates"))
         img = manifest.get("image_file") or manifest.get("data_file")
-        if img:
+        if img and not drew_overlay:
             det = plate_detector(str(img))
             if det:
                 spec.plates.append(det)
@@ -603,9 +634,13 @@ def _tiles(m: Dict[str, Any], stage: str) -> List[Tile]:
         lsd = _f(cp.get("lsd")) or _f(cp.get("Lsd"))
         if lsd:
             t.append(Tile("Distance", f"{lsd / 1000:,.3f} mm", "refined Lsd"))
-        bx, by = _f(cp.get("bc_x")), _f(cp.get("bc_y"))
-        if bx is not None and by is not None:
-            t.append(Tile("Beam centre", f"{bx:,.2f}, {by:,.2f}", "px"))
+        # apexa_lib.read_params names MIDAS's `BC <y> <z>` as bc_y / bc_x, so
+        # "bc_x" here is BC_z (a ROW index). Printing "bc_x, bc_y" put the row
+        # first -- the same swap that once sank a calibration report.
+        bcy, bcz = _f(cp.get("bc_y")), _f(cp.get("bc_z", cp.get("bc_x")))
+        if bcy is not None and bcz is not None:
+            t.append(Tile("Beam centre", f"{bcy:,.2f}, {bcz:,.2f}",
+                          "BC_y (column), BC_z (row), px"))
         for nm in ("ty", "tz"):
             v = _f(cp.get(nm))
             if v is not None:
@@ -662,9 +697,10 @@ def render_html(spec: ReportSpec) -> str:
         + "</div>" for t in spec.tiles)
 
     def _finds(sev: str) -> str:
+        cls = {"warn": "warn", "bad": "bad"}
         return "".join(
-            f'<div class="find {"warn" if f.severity == "warn" else ""}">'
-            + (f'<span class="tag {"warn" if f.severity == "warn" else ""}">{_e(f.tag)}</span>'
+            f'<div class="find {cls.get(f.severity, "")}">'
+            + (f'<span class="tag {cls.get(f.severity, "")}">{_e(f.tag)}</span>'
                if f.tag else "")
             + f'<h3>{_e(f.title)}</h3><p>{_e(f.body)}</p></div>'
             for f in spec.findings if f.severity == sev)
@@ -717,7 +753,8 @@ def render_html(spec: ReportSpec) -> str:
         vlabel=vlabel, vclass=vclass,
         vsub=_e(spec.verdict_note or vsub),
         hdr=hdr, tiles=tiles,
-        solid=_finds("solid"), warn=_finds("warn"), road=_finds("roadmap"),
+        bad=_finds("bad"), solid=_finds("solid"), warn=_finds("warn"),
+        road=_finds("roadmap"),
         acts=(f'<section class="sec"><div class="sec-h"><h2>What to do next</h2>'
               f'<span class="k">diagnosis → lever</span></div>'
               f'<div class="acts">{acts}</div></section>' if acts else ""),
@@ -767,10 +804,11 @@ h1{font-size:clamp(26px,4vw,42px);line-height:1.06;margin:.28em 0 .1em;letter-sp
 .ts{font-size:12px;color:var(--ink2);margin-top:4px;font-variant-numeric:tabular-nums}
 .finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
 .find{border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:0 12px 12px 0;background:var(--panel);padding:15px 18px}
-.find.warn{border-left-color:var(--copper)}.find h3{margin:0 0 5px;font-size:14.5px;font-weight:680}
+.find.warn{border-left-color:var(--copper)}.find.bad{border-left-color:var(--bad)}.find h3{margin:0 0 5px;font-size:14.5px;font-weight:680}
 .find p{margin:0;font-size:13.5px;color:var(--ink2)}
 .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;padding:2px 7px;border-radius:5px;background:color-mix(in srgb,var(--teal) 16%,transparent);color:var(--teal-ink);margin-bottom:8px}
 .tag.warn{background:color-mix(in srgb,var(--copper) 20%,transparent);color:var(--copper)}
+.tag.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
 .acts{display:grid;gap:14px}
 .act{border:1px solid var(--line);border-left:3px solid var(--copper);border-radius:0 12px 12px 0;background:var(--panel);padding:15px 18px}
 .act-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -807,7 +845,7 @@ footer .fp{font-family:var(--mono);font-size:11.5px;word-break:break-all}
 <div class="verdict ${vclass}"><span class="vl">${vlabel}</span><span class="vs">${vsub}</span></div>
 <dl class="prov">${hdr}</dl></header>
 <section class="sec"><div class="sec-h"><h2>Summary</h2><span class="k">from the run manifest</span></div><div class="tiles">${tiles}</div></section>
-<section class="sec"><div class="sec-h"><h2>What the data says</h2><span class="k">derived from this run</span></div><div class="finds">${solid}${warn}</div></section>
+<section class="sec"><div class="sec-h"><h2>What the data says</h2><span class="k">derived from this run</span></div><div class="finds">${bad}${solid}${warn}</div></section>
 ${acts}
 ${plates}
 ${logbook}
