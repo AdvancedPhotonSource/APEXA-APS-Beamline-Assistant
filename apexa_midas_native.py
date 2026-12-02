@@ -26,6 +26,7 @@ engine families (Rietveld engines + MIDAS analysis engines).
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -168,12 +169,106 @@ def _load_image(path: Path) -> np.ndarray:
 # ============================================================================
 # NATIVE AUTOCALIBRATE
 # ============================================================================
+# ----------------------------------------------------------------------------
+# CUDA smoke test.
+#
+# `torch.cuda.is_available()` only asks whether a driver + device can be
+# enumerated. It does NOT prove a kernel can run. Incident (copland, Dec 2026):
+# the NVIDIA kernel module was 570.86.10 but user space was 610.43 (driver
+# updated, no reboot); `nvidia-smi` failed with "Driver/library version
+# mismatch", yet torch still reported cuda available. The native integrator
+# was chosen and sat >20 min on one CPU core instead of falling back to the
+# fast C++ integrator. So before trusting CUDA we run a tiny real workload
+# (allocate, compute, synchronize) in a SUBPROCESS with a timeout — a hung
+# driver can then never block the MCP server. Result cached per process.
+#
+# Env:
+#   APEXA_CUDA_SMOKE_TEST=0       skip the probe (trust is_available(), old behaviour)
+#   APEXA_CUDA_SMOKE_TIMEOUT=<s>  probe timeout in seconds (default 10)
+# ----------------------------------------------------------------------------
+_CUDA_SMOKE_CODE = (
+    "import torch\n"
+    "x = torch.arange(1024, dtype=torch.float32, device='cuda')\n"
+    "y = float((x * 2.0).sum().item())\n"
+    "torch.cuda.synchronize()\n"
+    "assert y == 1047552.0, y\n"
+    "print('ok')\n"
+)
+_cuda_smoke_cache: Optional[tuple[bool, str]] = None
+_last_cuda_smoke_failure: Optional[str] = None
+
+
+def _cuda_smoke_timeout() -> float:
+    try:
+        return max(1.0, float(os.environ.get("APEXA_CUDA_SMOKE_TIMEOUT", "10")))
+    except ValueError:
+        return 10.0
+
+
+def _run_cuda_smoke_subprocess(timeout: float) -> tuple[bool, str]:
+    """Run the CUDA workload in a child interpreter. Returns (ok, reason)."""
+    import subprocess
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-c", _CUDA_SMOKE_CODE],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL, text=True,
+        )
+    except Exception as e:  # pragma: no cover - exotic spawn failure
+        return False, f"could not start probe: {type(e).__name__}: {e}"
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            # Bounded: a child stuck in an uninterruptible driver call may not
+            # die promptly; never let it block the server.
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+        return False, f"timed out after {timeout:g} s"
+    if proc.returncode == 0 and "ok" in (out or ""):
+        return True, "ok"
+    tail = [ln.strip() for ln in (err or out or "").strip().splitlines() if ln.strip()]
+    msg = tail[-1] if tail else f"exit code {proc.returncode}"
+    return False, msg[:300]
+
+
+def _cuda_smoke_test() -> tuple[bool, str]:
+    """Cached, bounded check that CUDA can actually run a kernel."""
+    global _cuda_smoke_cache, _last_cuda_smoke_failure
+    if os.environ.get("APEXA_CUDA_SMOKE_TEST", "").strip().lower() in (
+            "0", "false", "no", "off"):
+        return True, "skipped (APEXA_CUDA_SMOKE_TEST=0)"
+    if _cuda_smoke_cache is not None:
+        return _cuda_smoke_cache
+    ok, reason = _run_cuda_smoke_subprocess(_cuda_smoke_timeout())
+    _cuda_smoke_cache = (ok, reason)
+    if not ok:
+        _last_cuda_smoke_failure = reason
+        print(f"[native] CUDA reported available but failed a smoke test "
+              f"({reason}); using the C++ integrator", file=sys.stderr)
+    return _cuda_smoke_cache
+
+
+def cuda_smoke_failure() -> Optional[str]:
+    """Reason the cached CUDA smoke test failed in this process, else None."""
+    return _last_cuda_smoke_failure
+
+
 def _has_torch_accelerator() -> tuple[bool, str]:
-    """Return (available, name). MPS or CUDA → True; CPU-only → False."""
+    """Return (available, name). MPS or *working* CUDA → True; else False.
+
+    CUDA counts only if it passes `_cuda_smoke_test()`; a CUDA that is
+    reported but unusable returns (False, "cuda-unusable").
+    """
     try:
         import torch
         if torch.cuda.is_available():
-            return True, "cuda"
+            ok, _reason = _cuda_smoke_test()
+            if ok:
+                return True, "cuda"
+            return False, "cuda-unusable"
         if (hasattr(torch.backends, "mps")
                 and torch.backends.mps.is_available()
                 and torch.backends.mps.is_built()):
@@ -181,6 +276,13 @@ def _has_torch_accelerator() -> tuple[bool, str]:
     except ImportError:
         return False, "no-torch"
     return False, "cpu"
+
+
+def _cuda_unusable_detail(accel_name: str) -> str:
+    if accel_name == "cuda-unusable":
+        return ("CUDA reported available but failed a smoke test: "
+                f"{_last_cuda_smoke_failure or 'unknown'}")
+    return f"accelerator: {accel_name}"
 
 
 def native_autocalibrate(
@@ -489,11 +591,15 @@ def native_integrate_2d_to_1d(
     accel_ok, accel_name = _has_torch_accelerator()
     if device is None:
         device = "cuda" if (accel_ok and accel_name == "cuda") else "cpu"
-    if not accel_ok and not force_native and device == "cpu":
-        # No CUDA, no MPS: refuse on big detectors. Pilatus 1475×1679 is fine
-        # on CPU; varex 2880² is not. Use n_pixels as a rough gate.
-        # (Cannot read params here yet — defer the check until after parse.)
-        pass
+    if device == "cuda" and accel_name != "cuda" and not force_native:
+        # Explicit cuda request but CUDA absent or failed the smoke test.
+        raise MidasEngineUnavailable(
+            "midas_integrate",
+            "device='cuda' requested but no usable CUDA "
+            f"({_cuda_unusable_detail(accel_name)}); using the C++ integrator.",
+        )
+    # No usable CUDA/MPS: refuse on big detectors after params are parsed
+    # (Pilatus 1475×1679 is fine on CPU; varex 2880² is not).
     if verbose:
         print(f"[native][integrate] torch device: {device} "
               f"(force_native={force_native})", file=sys.stderr)
@@ -550,7 +656,8 @@ def native_integrate_2d_to_1d(
         raise MidasEngineUnavailable(
             "midas_integrate",
             f"Detector has {n_pixels:,} pixels (>{PIXEL_BUDGET_CPU:,} CPU budget); "
-            "native PyTorch integration would be too slow without a CUDA GPU. "
+            "native PyTorch integration would be too slow without a CUDA GPU "
+            f"({_cuda_unusable_detail(accel_name)}). "
             "Pass force_native=True to override."
         )
 
