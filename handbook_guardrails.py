@@ -1091,6 +1091,18 @@ def verify_ff_outputs(result_folder, layers=None) -> dict:
             any_present = True
             rows = _csv_data_rows(gr)
             checks.append(chk("Grains", rows > 0, f"{rows} grains", "FF §9 Grains.csv"))
+            if rows > 0:
+                pinned = grain_positions_at_bounds(gr, ld)
+                if pinned is not None:
+                    checks.append(chk(
+                        "GrainBounds", not pinned,
+                        ("; ".join(pinned[:6]) + (" … " if len(pinned) > 6 else "")
+                         + ". A coordinate at its search bound is a limit, not a "
+                           "measurement: the fit wanted to go further. Widen the bound "
+                           "(Hbeam/Rsample are search limits centred on 0, not the beam "
+                           "or sample size) or find what offsets the grains.")
+                        if pinned else "no grain position at its Hbeam/Rsample bound",
+                        "FF_Parameters_Reference (Hbeam, Rsample: search bounds)"))
 
         layer_reports.append({"layer": layer_nr, "dir": str(ld), "checks": checks})
 
@@ -1110,6 +1122,67 @@ def verify_ff_outputs(result_folder, layers=None) -> dict:
         status = "ok"
         summary = "all present FF artifacts passed the notebook invariants"
     return {"status": status, "layers": layer_reports, "summary": summary}
+
+
+def _layer_bounds(layer_dir: Path) -> dict:
+    """Hbeam and Rsample as the run used them (paramstest*.txt written by the pipeline)."""
+    out: dict = {}
+    for f in sorted(Path(layer_dir).glob("paramstest*.txt")):
+        try:
+            for line in f.read_text(errors="replace").splitlines():
+                tok = line.replace(";", " ").split()
+                if len(tok) >= 2 and tok[0] in ("Hbeam", "Rsample") and tok[0] not in out:
+                    try:
+                        out[tok[0]] = float(tok[1])
+                    except ValueError:
+                        pass
+        except OSError:
+            continue
+        if len(out) == 2:
+            break
+    return out
+
+
+def grain_positions_at_bounds(grains_csv: Path, layer_dir: Path):
+    """Grains whose X/Y sit at ±Rsample or Z at ±Hbeam/2 -- pinned, not fitted.
+
+    At 1-ID (Dec 2026) Hbeam was set to the 2 µm line-beam height; both gold grains
+    came back at Z = 1.000000 µm exactly (Hbeam/2) and the fit degraded, because the
+    beam sat ~57 µm from the calibration origin. Returns a list of findings ([] when
+    none are pinned) or None when the bounds or the columns cannot be read."""
+    bounds = _layer_bounds(layer_dir)
+    if not bounds:
+        return None
+    try:
+        lines = Path(grains_csv).read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    header = None
+    for line in lines:
+        if line.lstrip("% ").startswith("GrainID"):
+            header = line.lstrip("% ").split()
+    if not header or not {"X", "Y", "Z"} <= set(header):
+        return None
+    ix, iy, iz = header.index("X"), header.index("Y"), header.index("Z")
+    gid = header.index("GrainID")
+    limits = []
+    if "Rsample" in bounds:
+        limits += [(ix, "X", bounds["Rsample"], "Rsample"), (iy, "Y", bounds["Rsample"], "Rsample")]
+    if "Hbeam" in bounds:
+        limits.append((iz, "Z", bounds["Hbeam"] / 2.0, "Hbeam/2"))
+    found = []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("%"):
+            continue
+        tok = line.split()
+        try:
+            for col, name, lim, label in limits:
+                v = float(tok[col])
+                if lim > 0 and abs(v) >= lim - max(1e-3, 1e-6 * lim):
+                    found.append(f"grain {tok[gid]} {name} = {v:g} µm at ±{label} = {lim:g}")
+        except (ValueError, IndexError):
+            continue
+    return found
 
 
 # ── Stale stage outputs (FF phase-3 §"zip_convert reuses an existing archive") ──
