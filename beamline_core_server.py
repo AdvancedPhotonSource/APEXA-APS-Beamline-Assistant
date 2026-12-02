@@ -98,6 +98,11 @@ ALLOWED_COMMANDS = {
     'rm', 'unlink',
     'echo', 'date', 'hostname', 'uname', 'whoami', 'env', 'which',
     'file', 'stat', 'tree', 'du', 'df', 'free', 'ps', 'nproc', 'lscpu', 'uptime',
+    # Read-only storage diagnosis. At 1-ID an HDF5 write failed with "No space left
+    # on device" while df showed 11 PB free; the quota check that would separate a
+    # quota from a full scratch area was blocked here. `lfs` is deliberately absent
+    # (it also has subcommands that change settings; this list matches names only).
+    'quota', 'mmlsquota', 'findmnt',
     # Read-only text/binary inspection + comparison utilities (safe, no mutation)
     'md5sum', 'sha1sum', 'sha256sum', 'cksum', 'cmp', 'comm', 'cut', 'paste',
     'tr', 'tee', 'xargs', 'column', 'basename', 'dirname', 'realpath', 'seq',
