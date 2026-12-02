@@ -181,7 +181,7 @@ def test_loop_triggers_records_and_annotates(monkeypatch):
     assert "| 1 | Frame 0 is a throwaway frame |" in out and "rejected" in out
 
 
-def test_specialist_gets_table_tool_only_after_a_trigger(monkeypatch):
+def test_specialist_scope_plus_table_tool(monkeypatch):
     monkeypatch.delenv("APEXA_DIAGNOSIS", raising=False)
     catalogue = [{"type": "function", "function": {
         "name": "midas_integrate_2d_to_1d", "description": "integrate",
@@ -199,8 +199,10 @@ def test_specialist_gets_table_tool_only_after_a_trigger(monkeypatch):
                        tool_names=["midas_integrate_2d_to_1d"], temperature=0.3)
     asyncio.run(AgentRunner(execute).run(agent, "integrate", provider, catalogue,
                                          max_iterations=6))
-    assert provider.seen[0][1] == ["midas_integrate_2d_to_1d"]
+    assert provider.seen[0][1] == ["midas_integrate_2d_to_1d", "record_hypothesis"]
     assert provider.seen[1][1] == ["midas_integrate_2d_to_1d", "record_hypothesis"]
+    assert any(m.get("role") == "system" and "diagnose before changing anything" in m["content"]
+               for m in provider.seen[0][0])
     assert len(catalogue) == 1                       # caller's catalogue not mutated
 
 
@@ -307,3 +309,30 @@ def test_file_map_rides_with_protocol_when_enabled(monkeypatch):
     monkeypatch.setenv("APEXA_DIAGNOSIS_FILEMAP", "0")
     m = dg.DiagnosisState().coaching_message("midas_integrate_2d_to_1d", ["x"])
     assert "caked zarr has no raw frames" not in m["content"]
+
+
+
+def test_incident_tables_can_be_excluded(monkeypatch):
+    monkeypatch.setenv("APEXA_DIAGNOSIS_INCIDENTS", "0")
+    assert "APEXA field incidents" not in dg._diagnosis_doc("calibrate-integrate")
+
+
+def test_first_record_opens_protocol_once():
+    s = dg.DiagnosisState()
+    s.begin_turn()
+    s.record({"hypothesis": "h", "status": "untested"})
+    m = s.protocol_on_first_record()
+    assert m and "DIAGNOSIS MODE" in m["content"]
+    assert s.protocol_on_first_record() is None
+
+
+def test_brief_message_mentions_predictions_only_when_required(monkeypatch):
+    assert "two outcomes" not in dg.brief_message()["content"]
+    monkeypatch.setenv("APEXA_DIAGNOSIS_PREDICTIONS", "1")
+    assert "two outcomes" in dg.brief_message()["content"]
+
+
+def test_file_map_is_sourced_and_names_the_input_output_trap():
+    text = dg._file_map()
+    assert "13b091e2" in text                       # MIDAS commit it was read from
+    assert ".analysis.MIDAS.zip" in text and "IntegrationResult" in text

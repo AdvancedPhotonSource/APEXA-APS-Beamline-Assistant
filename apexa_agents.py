@@ -3266,6 +3266,10 @@ class AgentRunner:
         # A continuing investigation restates its recorded state before the model acts.
         if _diag is not None:
             try:
+                messages.append(_diag_mod.brief_message())
+                if not any(t.get("function", t).get("name") == "record_hypothesis"
+                           for t in tools):
+                    tools.append(_diag_mod.record_hypothesis_schema())
                 _carry = _diag.carryover_message()
                 if _carry:
                     messages.append(_carry)
@@ -3360,6 +3364,9 @@ class AgentRunner:
                     # None for every other name, so normal dispatch is unaffected.
                     if _diag is not None and tc.name == "record_hypothesis":
                         result = _diag.record(tc.arguments)
+                        _proto = _diag.protocol_on_first_record()
+                        if _proto:
+                            _deferred_coaching.append(_proto)
                     else:
                         result = handle_meta_tool(tc.name, tc.arguments, all_tools, tools,
                                                   injected_techniques=_injected_techniques) \

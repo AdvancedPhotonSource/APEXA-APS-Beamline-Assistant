@@ -117,6 +117,34 @@ def filemap_enabled() -> bool:
     return _flag("APEXA_DIAGNOSIS_FILEMAP")
 
 
+def incidents_enabled() -> bool:
+    """Include APEXA's own field-incident tables (knowledge_base/diagnosis/<technique>.md).
+    The diagnosis bench is built from the same incidents, so benchmark runs set
+    ``APEXA_DIAGNOSIS_INCIDENTS=0`` to keep the answers out of the agent's context."""
+    return _flag("APEXA_DIAGNOSIS_INCIDENTS")
+
+
+# Always-on, short form of the protocol: most debugging starts from the user
+# reporting a problem, not from a failed check, so the method must be in context
+# before any trigger fires. The full protocol arrives with a trigger or the first
+# record_hypothesis call.
+BRIEF = (
+    "When a result contradicts what the operation should have produced — or the user "
+    "reports one — diagnose before changing anything: state the expected result in "
+    "numbers, check the signal exists at each stage upstream-first, list candidate causes "
+    "cheapest-to-test first, run the test that separates them, and record each with "
+    "record_hypothesis. Name a cause only when a test you ran confirmed it."
+)
+
+
+def brief_message() -> Dict[str, str]:
+    text = BRIEF
+    if predictions_enabled():
+        text += (" Before each test, state what it shows if the hypothesis is true and if "
+                 "it is false; a test whose two outcomes are the same discriminates nothing.")
+    return {"role": "system", "content": text}
+
+
 def record_hypothesis_schema() -> Dict[str, Any]:
     """The record_hypothesis schema for the current settings (prediction fields are
     offered only when predictions are required, so ablations differ in one thing)."""
@@ -221,7 +249,7 @@ def _diagnosis_doc(technique: str) -> str:
     doc = ""
     try:
         sup = _SUPPLEMENT_DIR / f"{technique}.md"
-        if sup.is_file():
+        if incidents_enabled() and sup.is_file():
             doc = sup.read_text(encoding="utf-8").strip()
     except OSError:
         doc = ""
@@ -471,6 +499,14 @@ class DiagnosisState:
         return {"role": "system", "content": "\n\n".join(parts)}
 
     # ── hypothesis table ────────────────────────────────────────────────────
+    def protocol_on_first_record(self) -> Optional[Dict[str, str]]:
+        """The model started a diagnosis on its own (no trigger fired this turn):
+        give it the full protocol once."""
+        if "protocol" in self._docs_sent:
+            return None
+        return self.coaching_message("record_hypothesis",
+                                     ["diagnosis started by the agent (record_hypothesis)"])
+
     def record(self, arguments: Optional[Dict[str, Any]]) -> str:
         args = arguments or {}
         hyp = str(args.get("hypothesis", "")).strip()
