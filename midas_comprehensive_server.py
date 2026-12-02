@@ -1137,35 +1137,16 @@ def _guard_output_dir(tool: str, *paths) -> Optional[str]:
 # FF-HEDM PRODUCTION TOOLS
 # =============================================================================
 
+def _auto_cpus(requested: int, is_remote: bool = False, host: Optional[str] = None) -> tuple:
+    """Core count for any compute tool (apexa_cpus.auto_cpus): an explicit request
+    wins; 0 = a quarter of the analysis host's cores, clamped to 4..32."""
+    import apexa_cpus
+    return apexa_cpus.auto_cpus(requested, remote_host=host if is_remote else None,
+                                remote_run=remote_run)
+
+
 def _auto_ff_cpus(requested: int, is_remote: bool, host: Optional[str]) -> tuple:
-    """CPU count for an FF run. An explicit request wins; 0 means automatic:
-    a quarter of the analysis host's cores, clamped to 4..32. The old fixed
-    default of 4 ran a 1440-frame peak search on 4 of copland's 96 cores while the
-    host sat at load 220, so a ~4-minute reference run took far longer."""
-    if requested and requested > 0:
-        return int(requested), "requested"
-    cores = None
-    if is_remote and host:
-        try:
-            r = remote_run(host, "nproc", timeout=30)
-            cores = int((r.get("stdout") or "").strip().split()[0])
-        except Exception:
-            cores = None
-    elif not is_remote:
-        cores = os.cpu_count()
-    if not cores:
-        return 8, "automatic; host core count unknown"
-    n = max(4, min(32, cores // 4))
-    note = f"automatic: {cores} cores on {'host ' + host if is_remote else 'this host'}"
-    if not is_remote:
-        try:
-            load1 = os.getloadavg()[0]
-            if load1 > cores:
-                note += (f"; load {load1:.0f} exceeds the core count, so the run "
-                         "shares the machine and will be slower")
-        except (OSError, AttributeError):
-            pass
-    return n, note
+    return _auto_cpus(requested, is_remote, host)
 
 
 class _ProgressWatcher:
@@ -1871,7 +1852,7 @@ async def run_pf_hedm_workflow(
     n_scans: int = 1,
     scan_step_um: float = 0.0,
     beam_size_um: float = 0.0,
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     device: str = "cpu",
     machine: str = "",
     n_nodes: int = 1,
@@ -1898,7 +1879,7 @@ async def run_pf_hedm_workflow(
         n_scans: Number of scan positions.
         scan_step_um: Y-step between scan positions in µm.
         beam_size_um: Beam half-width in µm (used for scan-position filter).
-        n_cpus: CPU cores.
+        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores.
         device: "cpu", "cuda", or "mps".
         indexer_backend: "c-omp" (default; only backend current MIDAS accepts —
                          "python" was removed per handbook rule 10b and is rejected).
@@ -1920,6 +1901,8 @@ async def run_pf_hedm_workflow(
         JSON with status, grain count, orientation-map file path.
     """
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_pf_hedm_workflow] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         import shutil as _shutil
         result_path = Path(result_folder).expanduser().absolute()
         _work_preview = (Path(scan_work_dir).expanduser().absolute() if scan_work_dir
@@ -2284,7 +2267,7 @@ async def match_grains(
 async def run_nf_hedm_reconstruction(
     param_file: str,
     result_folder: str = "",
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     device: str = "auto",
     ff_seed_orientations: bool = False,
     do_image_processing: bool = True,
@@ -2330,7 +2313,7 @@ async def run_nf_hedm_reconstruction(
                     auto-strips them into a sanitized copy before running.
         result_folder: Output dir (overrides OutputDirectory in params).
                        Per-layer outputs go into <result_folder>/LayerNr_<N>/.
-        n_cpus: CPU cores for image processing and orientation fitting.
+        n_cpus: CPU cores for image processing and orientation fitting. 0 (default) = automatic, chosen from the host's cores.
         device: "auto" (CUDA if available, else CPU), "cpu", "cuda".
         ff_seed_orientations: Seed loop 0 from an FF-HEDM Grains.csv instead of
                     the packaged seedOrientations cache (default False = cache).
@@ -2359,6 +2342,8 @@ async def run_nf_hedm_reconstruction(
         the consolidated H5), the mic files, and the command that was run.
     """
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_nf_hedm_reconstruction] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         import shutil as _shutil
         valid, param_path = validate_file(param_file)
         if not valid:
@@ -2601,7 +2586,7 @@ async def refine_nf_parameters(
     param_file: str,
     multi_point: bool = False,
     row_nr: int = 0,
-    n_cpus: int = 1,
+    n_cpus: int = 0,
     device: str = "auto",
     objective: str = "hard",
 ) -> str:
@@ -2625,7 +2610,7 @@ async def refine_nf_parameters(
                      single-point at row_nr).
         row_nr: Voxel index for single-point refinement (ignored when
                 multi_point=True). Default 0.
-        n_cpus: CPU cores (default 1).
+        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores.
         device: "auto", "cpu", or "cuda". Default "auto".
         objective: "hard" (FracOverlap, C-parity — recommended) or "soft"
                    (L-BFGS). Only used when multi_point=True.
@@ -2635,6 +2620,8 @@ async def refine_nf_parameters(
         tx/ty/tz, Wedge) for pasting back, plus the raw stdout and command.
     """
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[refine_nf_parameters] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         import shutil as _shutil
 
         valid, ppath = _resolve_param_file(param_file)
@@ -3085,7 +3072,7 @@ async def run_forward_simulation(
     input_grains_file: str,
     param_file: str,
     output_prefix: str,
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     compressed: bool = True,
     scanning_mode: bool = False,
     host: str = ""
@@ -3106,7 +3093,7 @@ async def run_forward_simulation(
             (X Y Z Eul1 Eul2 Eul3, degrees), .vtk, or .bin (written as InFileName).
         param_file: Parameters.txt with geometry/detector/material keywords.
         output_prefix: Base name for outputs (written as OutFileName).
-        n_cpus: CPU threads for the simulation (manual's required 2nd argument;
+        n_cpus: CPU threads for the simulation (manual's required 2nd argument;. 0 (default) = automatic, chosen from the host's cores.
             best set to the machine's physical core count). Default 4.
         compressed: Retained for back-compat; the non-compressed binary was
             archived in v11, so this always uses ForwardSimulationCompressed.
@@ -3119,6 +3106,8 @@ async def run_forward_simulation(
     tool = "run_forward_simulation"
     temp_params = None
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_forward_simulation] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         # Validate inputs
         valid, grains_path = validate_file(input_grains_file)
         if not valid:
@@ -3282,7 +3271,7 @@ async def run_nf_forward_simulation(
     param_file: str,
     mic_file: str,
     output_prefix: str,
-    n_cpus: int = 1,
+    n_cpus: int = 0,
     host: str = ""
 ) -> str:
     """Near-field forward simulation (MIDAS `simulateNF`).
@@ -3301,7 +3290,7 @@ async def run_nf_forward_simulation(
             RADIANS (manual §2.3); the code converts to degrees internally.
         output_prefix: Base name. Produces `<prefix>`, `<prefix>.bin`,
             `SpotsInfo.bin`, `SimulatedSpots.csv`, and (WriteImage 1) `<prefix>.zip`.
-        n_cpus: OpenMP threads (optional 4th arg; manual default 1).
+        n_cpus: OpenMP threads (optional 4th arg; manual default 1). 0 (default) = automatic, chosen from the host's cores.
         host: Force a specific exec host; normally unset.
 
     Returns:
@@ -3309,6 +3298,8 @@ async def run_nf_forward_simulation(
     """
     tool = "run_nf_forward_simulation"
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_nf_forward_simulation] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         valid, param_path = validate_file(param_file)
         if not valid:
             return format_result({"tool": tool, "error": param_path, "status": "failed"})
@@ -4460,7 +4451,7 @@ async def midas_integrate_2d_to_1d(
     calibration_file: str = None,
     dark_file: str = None,
     result_folder: str = None,
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     convert_files: bool = True,
     bright_file: str = None,
     csv_output: bool = False,
@@ -4493,7 +4484,7 @@ async def midas_integrate_2d_to_1d(
         calibration_file: MIDAS parameter file (refined_MIDAS_params*.txt). Auto-detected if omitted.
         dark_file: Optional dark field image for background subtraction
         result_folder: Output directory (default: <image_dir>/integration)
-        n_cpus: OMP threads for IntegratorZarrOMP (default: 4)
+        n_cpus: OMP threads for IntegratorZarrOMP (default: 4). 0 (default) = automatic, chosen from the host's cores.
         convert_files: Convert input to Zarr before integrating (default: True)
         bright_file: Optional bright/flat-field image; integrated profiles embedded under processed/bright/ in zarr (v11, issue #20)
         csv_output: Also export per-frame lineouts and REtaMap as CSVs (v11, issue #23)
@@ -4507,6 +4498,8 @@ async def midas_integrate_2d_to_1d(
     integrated, which depends on what the user wants to study (specific rings, full eta,
     sub-sector, etc.). See midas-integrate SKILL.md for the recommended prompting flow.
     """
+    n_cpus, _cpu_note = _auto_cpus(n_cpus)
+    print(f"[midas_integrate_2d_to_1d] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     # Binning is not APEXA's to choose either. r_bin_size / eta_bin_size and the
     # ranges set what the 1-D pattern IS; left unset they fall through to MIDAS
     # defaults that nobody saw, and two runs of "the same" integration can differ.
@@ -5058,7 +5051,7 @@ async def midas_integrate_series(
     dark_location: str = None,
     max_files: int = None,
     result_folder: str = None,
-    n_cpus: int = 8,
+    n_cpus: int = 0,
     n_parallel: int = None,
     compute_target: str = "auto",
     convert_files: bool = True,
@@ -5132,6 +5125,8 @@ async def midas_integrate_series(
         or ``exchange/data`` — NOT integrator's ``exchange/dark`` default, which
         is wrong for files that store the dark at ``exchange/data``).
     """
+    n_cpus, _cpu_note = _auto_cpus(n_cpus)
+    print(f"[midas_integrate_series] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     if compute_target == "remote":
         arguments = dict(locals())
         from apexa_slurm import request_remote
@@ -8422,7 +8417,7 @@ async def midas_batch_integrate(
     end_frame: int,
     result_folder: str = "./integration_results",
     map_detector: bool = True,
-    num_cpus: int = 10,
+    num_cpus: int = 0,
     num_frame_chunks: int = 10,
     convert_files: bool = True,
     write_mat: bool = False,
@@ -8461,7 +8456,7 @@ async def midas_batch_integrate(
         end_frame: Last frame number to process
         result_folder: Output directory for results (default: ./integration_results)
         map_detector: Enable detector mapping for multi-panel detectors (default: True)
-        num_cpus: Number of CPU cores for parallel processing (default: 10)
+        num_cpus: Number of CPU cores for parallel processing (default: 10). 0 (default) = automatic, chosen from the host's cores.
         num_frame_chunks: Number of chunks to divide frames into (default: 10)
         convert_files: Convert files to MIDAS analysis format (default: True)
         write_mat: Write MATLAB .mat files (default: False, saves disk space)
@@ -8491,6 +8486,8 @@ async def midas_batch_integrate(
         )
     """
     try:
+        num_cpus, _cpu_note = _auto_cpus(num_cpus)
+        print(f"[midas_batch_integrate] num_cpus={num_cpus} ({_cpu_note})", file=sys.stderr)
         # Validate inputs
         data_path = Path(data_file).resolve()
         dark_path = Path(dark_file).resolve()
@@ -10914,7 +10911,7 @@ async def run_gsas_refinement(
     two_theta_limits: Optional[List[float]] = None,
     no_atoms: bool = False,
     no_export: bool = False,
-    n_cpus: int = 8,
+    n_cpus: int = 0,
     instprm_file: Optional[str] = None,
     robust: bool = True,
     wavelength_A: Optional[float] = None,
@@ -10969,7 +10966,7 @@ async def run_gsas_refinement(
         two_theta_limits: Optional 2θ limits in degrees as [LOW, HIGH] (default: full range)
         no_atoms: Skip atomic position / thermal parameter refinement (default: False)
         no_export: Skip CIF and CSV exports after refinement (default: False)
-        n_cpus: Number of parallel workers (legacy path only; default: 8)
+        n_cpus: Number of parallel workers (legacy path only; default: 8). 0 (default) = automatic, chosen from the host's cores.
         instprm_file: Optional .instprm file for GSAS-II instrument parameters
         robust: Use APEXA robust driver with NaN filter + calibrant cell fix (default: True)
         wavelength_A: X-ray wavelength in Angstroms — used by robust driver to
@@ -10995,6 +10992,8 @@ async def run_gsas_refinement(
         a top-level "crossvalidation" object.
     """
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_gsas_refinement] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         data_path = Path(data_file).expanduser().absolute()
         if not data_path.exists():
             return format_result({"tool": "run_gsas_refinement", "status": "error",
@@ -11282,7 +11281,7 @@ async def run_live_analysis(
     pva_ip: Optional[str] = None,
     output_dir: str = "refinement",
     dark_file: Optional[str] = None,
-    n_cpus: int = 4,
+    n_cpus: int = 0,
     bkg_terms: int = 6,
     two_theta_limits: Optional[List[float]] = None,
     no_atoms: bool = False,
@@ -11316,7 +11315,7 @@ async def run_live_analysis(
         pva_ip: PVA server IP address (stream backend)
         output_dir: Output directory for refinement results (default: refinement/)
         dark_file: Dark field file for background subtraction
-        n_cpus: Number of CPUs for integration and refinement (default: 4)
+        n_cpus: Number of CPUs for integration and refinement (default: 4). 0 (default) = automatic, chosen from the host's cores.
         bkg_terms: Chebyshev background terms for GSAS-II (default: 6)
         two_theta_limits: Optional 2θ limits as [LOW, HIGH]
         no_atoms: Skip atomic position refinement (default: False)
@@ -11331,6 +11330,8 @@ async def run_live_analysis(
         JSON with pipeline results: integration output, refinement summary, file paths
     """
     try:
+        n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        print(f"[run_live_analysis] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         # Validate backend
         if backend not in ("batch", "stream"):
             return format_result({"tool": "run_live_analysis", "status": "error",
@@ -13928,7 +13929,7 @@ async def run_ff_pipeline(
     zarr: str = None,
     detectors: str = None,
     layers: str = "1-1",
-    n_cpus: int = 16,
+    n_cpus: int = 0,
     device: str = "auto",
     dtype: str = "auto",
     resume: str = "auto",
@@ -13967,7 +13968,7 @@ async def run_ff_pipeline(
         zarr: Override zarr.zip path (auto-derived if omitted).
         detectors: Detector spec (e.g. "1" or "1,2,3,4" for Hydra).
         layers: Layer range, e.g. "1-1" or "1-3".
-        n_cpus: CPU thread count for non-GPU stages.
+        n_cpus: CPU thread count for non-GPU stages. 0 (default) = automatic, chosen from the host's cores.
         device: "auto" (default) | "cuda" | "cpu" | "mps". "auto" resolves to
             "cuda" only when a real CUDA GPU is present, else "cpu" — never
             "mps" here (this pipeline uses float64, which MPS can't do, so mps
@@ -13991,6 +13992,8 @@ async def run_ff_pipeline(
         generate_h5: Emit consolidated HDF5 output.
         extra_args: Any additional argv to forward verbatim (advanced).
     """
+    n_cpus, _cpu_note = _auto_cpus(n_cpus)
+    print(f"[run_ff_pipeline] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     # Resolve device="auto" to a concrete backend the host actually has. Resolve
     # here (not by passing "auto" to the CLI, which may not accept it) so the
     # choice is logged and never silently defaults to cuda on a CPU-only host.

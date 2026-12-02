@@ -150,7 +150,7 @@ async def inspect_tomo_hdf5(h5_file: str) -> str:
 
 @mcp.tool()
 async def run_tomo_hdf5_recipe(h5_file: str, recipe_file: str, recipe_key: str,
-                              output_dir: str, n_cpus: int = 8) -> str:
+                              output_dir: str, n_cpus: int = 0) -> str:
     """Reconstruct one Data Exchange HDF5 scan through the native TomoPy recipe.
 
     Requires APEXA_TOMO_PYTHON and APEXA_TOMO_HDF5_SCRIPT (maintained tomo_rec_h5.py).
@@ -164,6 +164,8 @@ async def run_tomo_hdf5_recipe(h5_file: str, recipe_file: str, recipe_key: str,
     Success verifies execution, not physical scale, handedness, segmentation or
     registration. A missing pixel scale stays unknown; it is never invented.
     """
+    n_cpus, _cpu_note = __import__('apexa_cpus').auto_cpus(n_cpus)
+    print(f"[run_tomo_hdf5_recipe] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     refused = _data_guard.check_write_target(Path(output_dir).expanduser(),
                                              what="write HDF5 tomography outputs to")
     if refused:

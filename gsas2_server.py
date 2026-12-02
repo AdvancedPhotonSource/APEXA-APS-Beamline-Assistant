@@ -170,6 +170,15 @@ def _trust(summary: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
+def _auto_workers(workers: int) -> int:
+    """Parallel GSAS-II processes. 0 = automatic: an eighth of the host's cores,
+    2..8 (each worker is a full, memory-heavy GSAS-II process). Explicit values win."""
+    import apexa_cpus
+    n, note = apexa_cpus.auto_cpus(workers, fraction=8, lo=2, hi=8)
+    print(f"[gsas2] workers={n} ({note})", file=sys.stderr)
+    return n
+
+
 @mcp.tool()
 @idempotent(
     tool="refine_pattern",
@@ -649,7 +658,7 @@ async def refinement_status(job_id: str) -> str:
 @mcp.tool()
 async def powder_refine_submit(
     observations: List[Dict[str, Any]], mode: str = "independent",
-    output_dir: str = "powder_refinement", max_steps: int = 100, workers: int = 2,
+    output_dir: str = "powder_refinement", max_steps: int = 100, workers: int = 0,
     refine_atoms: bool = False, bkg_terms: int = 6, max_wall_seconds: float = 900.0,
     run_lebail_companion: bool = True, phase_search: Optional[Dict[str, Any]] = None,
     optimization: Optional[Dict[str, Any]] = None,
@@ -688,6 +697,7 @@ async def powder_refine_submit(
     are used; this optimizer does not estimate phase probabilities.
     """
     from apexa_powder import submit
+    workers = _auto_workers(workers)
     if mode not in ("independent", "sequential", "joint", "search", "optimize") or not 1 <= workers <= 8 or not 1 <= max_steps <= 1000:
         return format_result({"tool": "powder_refine_submit", "status": "error", "error": "Invalid mode or resource budget"})
     error = _env_ok()
@@ -1040,7 +1050,7 @@ async def gsas2_workflow_cancel(workflow_dir: str) -> str:
 
 @mcp.tool()
 async def powder_strategy_sweep_submit(observation: Dict[str, Any], policies: List[Dict[str, Any]],
-                                        output_dir: str, workers: int = 2) -> str:
+                                        output_dir: str, workers: int = 0) -> str:
     """Run 2..32 explicit refinement-policy alternatives on one observation.
 
     Policies accept the same engine fields as powder_refine_submit. Each alternative
@@ -1049,6 +1059,7 @@ async def powder_strategy_sweep_submit(observation: Dict[str, Any], policies: Li
     """
     from apexa_powder import submit_policy_sweep, write_json
     try:
+        workers = _auto_workers(workers)
         if not 2 <= len(policies) <= 32 or not 1 <= workers <= 8:
             raise ValueError("supply 2..32 policies and 1..8 workers")
         error = _env_ok()
