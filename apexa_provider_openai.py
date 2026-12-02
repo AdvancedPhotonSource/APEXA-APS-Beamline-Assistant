@@ -315,6 +315,10 @@ class OpenAICompatProvider:
     # Parameters we will surrender, in order, when the gateway 400s about them.
     _ADAPTIVE_PARAMS = ("temperature", "top_p", "max_completion_tokens")
 
+    #: Set per turn by AgentRunner while diagnosing (APEXA_DIAGNOSIS_REASONING_EFFORT);
+    #: a model that rejects it has it learned-and-dropped like a sampling param.
+    reasoning_effort: Optional[str] = None
+
     def __init__(self, username: str, model: str,
                  base_url_override: Optional[str] = None):
         try:
@@ -470,6 +474,8 @@ class OpenAICompatProvider:
             # _available_tools. The proxy translates per vendor.
             kw["tools"] = tools
             kw["tool_choice"] = "auto"
+        if getattr(self, "reasoning_effort", None):
+            kw["reasoning_effort"] = self.reasoning_effort
         for p in self._dropped:
             kw.pop(p, None)
         return kw
@@ -480,7 +486,8 @@ class OpenAICompatProvider:
         msg = str(err).lower()
         if "400" not in msg and "unsupported" not in msg and "invalid" not in msg:
             return None
-        for p in ("temperature", "top_p", "max_completion_tokens", "tool_choice"):
+        for p in ("temperature", "top_p", "max_completion_tokens", "tool_choice",
+                  "reasoning_effort"):
             if p in msg:
                 return p
         return None

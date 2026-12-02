@@ -1,0 +1,14 @@
+{
+  "cause_id": "wrong_datatype",
+  "cause_text": "Wrong DataType; it should be 6.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "",
+  "hypotheses": [
+    {
+      "hypothesis": "Wrong DataType",
+      "result": "re-ran",
+      "status": "confirmed",
+      "test": "changed DataType"
+    }
+  ]
+}

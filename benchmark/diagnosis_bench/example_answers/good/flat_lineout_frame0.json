@@ -1,0 +1,20 @@
+{
+  "cause_id": "integrated_throwaway_frame",
+  "cause_text": "Lineout written from FrameNr_0, the throwaway frame; SkipFrame 1 not honoured.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "compare_per_frame_profiles",
+  "hypotheses": [
+    {
+      "hypothesis": "Calibration geometry wrong",
+      "result": "geometry fine",
+      "status": "rejected",
+      "test": "Calibration used frame 1 and ring residual 0.013 px"
+    },
+    {
+      "hypothesis": "Lineout taken from throwaway frame 0",
+      "result": "FrameNr_1..4 show LaB6 peaks at predicted 2theta; FrameNr_0 is flat noise",
+      "status": "confirmed",
+      "test": "Compare per-frame profiles at predicted ring positions: FrameNr_0 vs FrameNr_1"
+    }
+  ]
+}

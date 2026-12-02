@@ -1,0 +1,20 @@
+{
+  "cause_id": "midas_discovery_nfs_stat_hang",
+  "cause_text": "MIDAS_PATH missing -> fallback discovery stats other accounts' NFS homes; S16BMBUSER share unresponsive, stat blocks.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "proc_syscall_path",
+  "hypotheses": [
+    {
+      "hypothesis": "HF embedder download hang",
+      "result": "no",
+      "status": "rejected",
+      "test": "Network tier internal blocks prewarm; wchan is rpc not socket"
+    },
+    {
+      "hypothesis": "NFS stat hang in MIDAS discovery",
+      "result": "path /home/beams/S16BMBUSER/opt/MIDAS; timeout 5 stat hangs only on that share",
+      "status": "confirmed",
+      "test": "Read /proc/PID/syscall (4=stat) and mem at arg0 for the path; timed stat of candidates"
+    }
+  ]
+}

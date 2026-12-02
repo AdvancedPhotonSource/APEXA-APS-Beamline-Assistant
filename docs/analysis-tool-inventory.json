@@ -78,6 +78,7 @@
       "track_diffraction_peak_series",
       "validate_midas_installation",
       "validate_parameter_file",
+      "verify_calibrant_integration",
       "verify_ff_reconstruction"
     ],
     "epics_motor_server.py": [
@@ -152,5 +153,5 @@
       "synth_report"
     ]
   },
-  "declared_tool_count": 134
+  "declared_tool_count": 135
 }

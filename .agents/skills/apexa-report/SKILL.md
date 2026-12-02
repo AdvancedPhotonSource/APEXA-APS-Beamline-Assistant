@@ -1,7 +1,7 @@
 ---
 name: apexa-report
 description: Write a self-contained HTML report for a finished run, or read the experiment logbook. Use when the user asks to see how a run went, wants a report/summary of a calibration or integration, wants something to share or show a collaborator, or asks what happened earlier in the beamtime.
-compatibility: No MIDAS required. matplotlib/numpy are in the APEXA base venv; pypdf and python-docx are only needed for ESAF/logbook files in those formats.
+compatibility: The report itself needs no MIDAS (matplotlib/numpy are in the APEXA base venv; pypdf and python-docx only for ESAF/logbook files in those formats). The calibration ring-overlay and residual plates need midas-suite in APEXA_MIDAS_BIN's python; without it they are skipped with a note.
 metadata:
   author: pawan-tripathi
   version: "1.0"
@@ -55,6 +55,28 @@ model until commit 88d7a75.)
 | `Lsd` | larger `lsd_tol_um` — and check the wavelength; they are degenerate (rule 9) |
 
 When the user agrees to one, run it — the instruction in the report is literal.
+
+### Calibration plates come from MIDAS — never hand-write them
+
+**Do not write your own plotting script for a calibration report** (ring
+overlay, cake, lineout ticks, residuals). `generate_run_report` draws them from
+MIDAS's own forward model: predicted rings are level sets of
+`pixel_to_REta_from_spec` on the refined parameter file (tilts, all 15
+distortion terms, panels), on the frame MIDAS read with the calibration's
+ImTransOpt applied once. The cake is the integrator's own `*.caked.hdf`
+output, not a re-integration. A hand-written version once swapped the beam
+centre (MIDAS `BC <y> <z>`: **BC_y is a column, BC_z a row**), drew plain
+circles, ignored ImTransOpt, and reported a "recreated" ±3 px residual against
+a calibration whose own ring check said 0.013 px.
+
+- The geometry runs in a subprocess under `APEXA_MIDAS_BIN`'s python. Without
+  MIDAS the plates are **skipped with a finding** — no approximate circles.
+- Before any overlay/cake/residual plate is shown, the report re-measures the
+  rings (MIDAS `ring_position_gate`) and cross-checks against the manifest's
+  authoritative `gate.median_px` (or held-out strain). If they disagree beyond
+  max(0.25 px, 10×), the plates are **withheld** and a red *inconsistent — not
+  shown* finding carries both numbers. Report that to the user as a problem;
+  never quote the recreated number as the calibration's.
 
 ### Experiment identity comes from the ESAF
 

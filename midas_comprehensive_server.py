@@ -300,6 +300,38 @@ def _warn_deprecated_cpp(what: str) -> None:
           f"pip midas-suite is the default.", file=sys.stderr)
 
 
+def _fs_probe_timeout() -> float:
+    try:
+        return max(0.1, float(os.environ.get("APEXA_FS_PROBE_TIMEOUT", "3")))
+    except ValueError:
+        return 3.0
+
+
+def _probe_within(fn, timeout_s: float):
+    """Run a filesystem probe in a daemon thread; return None if it does not finish in time.
+
+    A stat() on a hard-mounted NFS share whose server is unresponsive cannot be
+    interrupted. On copland (Dec 2026) server startup waited minutes on such a stat of
+    another beamline account's home. The probe thread may stay blocked, but the caller
+    no longer waits for it. Exceptions are treated as a negative answer.
+    """
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["value"] = fn()
+        except Exception:  # permission errors, broken mounts: not a usable path
+            box["value"] = False
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout_s)
+    if worker.is_alive():
+        return None
+    return box.get("value")
+
+
 def find_midas_installation() -> Path:
     """Find MIDAS installation by checking common locations.
 
@@ -332,10 +364,20 @@ def find_midas_installation() -> Path:
             # Skip paths we don't have permission to access
             return False
 
+    probe_timeout = _fs_probe_timeout()
+
+    def validated(path: Path) -> bool:
+        ok = _probe_within(lambda: validate_midas_path(path), probe_timeout)
+        if ok is None:
+            print(f"⚠ Skipped {path}: no filesystem response within {probe_timeout:g} s "
+                  f"(unresponsive network share).", file=sys.stderr)
+            return False
+        return bool(ok)
+
     # Check environment variable first
     if "MIDAS_PATH" in os.environ:
         midas_path = Path(os.environ["MIDAS_PATH"]).expanduser().absolute()
-        if validate_midas_path(midas_path):
+        if validated(midas_path):
             print(f"  MIDAS: {midas_path}", file=sys.stderr)
             return midas_path
         else:
@@ -351,12 +393,9 @@ def find_midas_installation() -> Path:
             common_paths.append(Path.home() / subdir / "MIDAS")
             common_paths.append(Path.home() / subdir / "Documents" / "MIDAS")
 
-    # Beamline-specific paths (S1IDUSER, etc.)
-    beamline_base = Path("/home/beams")
-    if beamline_base.exists():
-        for user_dir in beamline_base.glob("S*USER"):
-            common_paths.append(user_dir / "opt" / "MIDAS")
-            common_paths.append(user_dir / "MIDAS")
+    # Other accounts' homes (/home/beams/S*USER) are deliberately NOT searched: each is a
+    # separate network share, one unresponsive share froze server startup, and another
+    # account's files are not this user's installation. Set MIDAS_PATH to use one.
 
     # System-wide installations
     for prefix in ["/opt", "/usr/local", "/usr", Path.home()]:
@@ -375,7 +414,7 @@ def find_midas_installation() -> Path:
 
     valid_installations = []
     for path in common_paths:
-        if validate_midas_path(path):
+        if validated(path):
             valid_installations.append(path)
 
     if valid_installations:
@@ -4219,6 +4258,116 @@ def _strip_empty_value_lines(param_path: Path):
         pass
 
 
+# ── Calibrant integration postcondition (apexa_integration_check) ────────────
+# 1-ID, Dec 2026 (GE5, LaB6): an excellent calibration was followed by a FLAT
+# lineout (throwaway frame integrated) that nothing flagged; the agent then
+# peak-fitted noise and reported railed fits as offsets. When the image is a
+# calibrant and the param file states its lattice, check the lineout against
+# the predicted rings before reporting success.
+_POSTCONDITION_FAIL_VERDICTS = ("NO_SIGNAL", "OFFSET", "UNRELIABLE")
+
+
+def _calibrant_in_name(name) -> str | None:
+    """Calibrant named in a file name, token-bounded so 'Si'/'Au'/'W' do not
+    match inside ordinary words ('tension', 'Aug', 'wire')."""
+    low = Path(str(name)).name.lower()
+    for nm in sorted(_CALIBRANT_DB, key=len, reverse=True):
+        if re.search(r"(?<![a-z])" + re.escape(nm.lower()) + r"(?![a-z])", low):
+            return nm
+    return None
+
+
+def _calibrant_postcondition(image_path, param_path, lineout_xy):
+    """Run the calibrant lineout check when applicable. Returns the check dict,
+    or None when the image is not a calibrant / the params state no lattice.
+    Never raises (fail-open: an internal error comes back as verdict ERROR)."""
+    try:
+        if not lineout_xy:
+            return None
+        cal = _calibrant_in_name(image_path)
+        if not cal:
+            return None
+        import apexa_integration_check as _ic
+        if not _ic.has_calibrant_lattice(param_path):
+            return None
+        return _ic.check_calibrant_lineout(str(lineout_xy), str(param_path),
+                                           calibrant=cal)
+    except Exception as e:  # fail-open
+        return {"check": "calibrant_lineout", "verdict": "ERROR",
+                "message": f"postcondition check could not run: {type(e).__name__}: {e}"}
+
+
+def _apply_calibrant_postcondition(payload: dict, image_path, param_path) -> dict:
+    """Attach ``postcondition`` to an integration payload; a failing verdict
+    downgrades ``success`` to ``warning`` and leads the message with the check's."""
+    try:
+        if not isinstance(payload, dict) or payload.get("status") != "success":
+            return payload
+        pc = _calibrant_postcondition(image_path, param_path, payload.get("lineout_xy"))
+        if pc is None:
+            return payload
+        payload["postcondition"] = pc
+        if pc.get("verdict") in _POSTCONDITION_FAIL_VERDICTS:
+            payload["status"] = "warning"
+            payload["message"] = (f"POSTCONDITION {pc['verdict']}: {pc.get('message', '')} "
+                                  f"| {payload.get('message', '')}").strip(" |")
+        elif pc.get("verdict") == "ERROR":
+            payload["postcondition_note"] = ("calibrant lineout check did not run; "
+                                             "integration result is unverified")
+    except Exception as e:  # never break the tool on the check
+        payload["postcondition_note"] = f"calibrant lineout check failed: {e}"
+    return payload
+
+
+@mcp.tool()
+async def verify_calibrant_integration(
+    lineout_file: str,
+    param_file: str,
+) -> str:
+    """Independently check a calibrant 1-D lineout against its predicted rings.
+
+    Reads ``lineout_file`` (``*_lineout.xy``: 2θ in degrees, intensity) and the
+    MIDAS parameter file (Wavelength, LatticeConstant, SpaceGroup, Lsd, px) and,
+    for every allowed cubic reflection (SG 221/225/227/229) inside the lineout
+    range, tests (a) whether a peak is present at all and (b) where it is —
+    pseudo-Voigt + linear-background fit in a window sized from the ring spacing.
+    A fitted centre in the outer quarter of its window is ``edge_railed`` and is
+    NOT an offset. Run this BEFORE writing any peak-fit script on a calibrant
+    lineout.
+
+    Verdicts: PASS (peaks present, median |offset| < 0.25 px) | NO_SIGNAL (no
+    peaks at predicted rings — wrong frame/SkipFrame, wrong dark, or wrong data
+    location, NOT geometry) | OFFSET (peaks displaced — geometry) | UNRELIABLE
+    (most fits railed) | NOT_CHECKED | ERROR.
+
+    Args:
+        lineout_file: integrated calibrant lineout (*_lineout.xy).
+        param_file: MIDAS parameter file used for the integration.
+
+    Returns:
+        JSON with verdict, ring counts, median offset (px, deg), per-ring detail.
+    """
+    try:
+        import apexa_integration_check as _ic
+        for f in (lineout_file, param_file):
+            if not Path(f).expanduser().is_file():
+                return format_result({"tool": "verify_calibrant_integration",
+                                      "status": "error", "error": f"file not found: {f}"})
+        res = await asyncio.to_thread(
+            _ic.check_calibrant_lineout, str(Path(lineout_file).expanduser()),
+            str(Path(param_file).expanduser()),
+            calibrant=_calibrant_in_name(lineout_file) or "")
+        v = res.get("verdict")
+        status = ("success" if v == "PASS" else
+                  "error" if v == "ERROR" else
+                  "incomplete" if v == "NOT_CHECKED" else "warning")
+        return format_result({"tool": "verify_calibrant_integration",
+                              "status": status, **res})
+    except Exception as e:
+        return format_result({"tool": "verify_calibrant_integration",
+                              "status": "error", "error": str(e)})
+
+
 @mcp.tool()
 async def midas_integrate_2d_to_1d(
     image_file: str,
@@ -4360,6 +4509,7 @@ async def midas_integrate_2d_to_1d(
         # when the package is missing or the hardware/size gate fails.
         # Set APEXA_USE_NATIVE_MIDAS=0 to force the subprocess path.
         _native_disabled = os.environ.get("APEXA_USE_NATIVE_MIDAS") == "0"
+        _native_fallback_reason = None
         if (not _native_disabled
                 and not bright_file and not csv_output):
             try:
@@ -4388,13 +4538,17 @@ async def midas_integrate_2d_to_1d(
                     r_min=r_min, r_max=r_max, r_bin_size=r_bin_size,
                     eta_min=eta_min, eta_max=eta_max, eta_bin_size=eta_bin_size,
                 )
+                result_dict = _apply_calibrant_postcondition(
+                    result_dict, image_path, param_path)
                 return format_result(result_dict)
             except MidasEngineUnavailable as e:
+                _native_fallback_reason = e.install_hint
                 print(f"[engine] native unavailable: {e.install_hint}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
                       file=sys.stderr)
             except Exception as e:
+                _native_fallback_reason = f"native call raised {type(e).__name__}: {e}"
                 print(f"[engine] native call raised {type(e).__name__}: {e}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
@@ -4536,6 +4690,10 @@ async def midas_integrate_2d_to_1d(
             "csv_files": [str(p) for p in csv_files] if csv_files else None,
             "message": message,
         }
+        if _native_fallback_reason:
+            # Why the native engine was not used (e.g. CUDA failed its smoke test).
+            payload["native_fallback_reason"] = _native_fallback_reason
+        payload = _apply_calibrant_postcondition(payload, image_path, param_path)
         _write_integration_outcome(out_dir, payload)
         return format_result(payload)
 
@@ -5296,6 +5454,22 @@ async def midas_integrate_series(
                                consolidate_error=str(_e), error=f"pattern export failed: {_e}")
         n_ok = sum(rec.get("status") == "success" for rec in per_file)
         n_fail = len(per_file) - n_ok
+        # Calibrant postcondition on calibrant-named frames (bounded; a sample
+        # series is never touched). Per-file status stays "success" (the file
+        # was integrated); the series status is downgraded to "warning".
+        _pc_results = []
+        for rec in per_file:
+            if len(_pc_results) >= 10:
+                break
+            if rec.get("status") != "success" or not rec.get("lineout_xy"):
+                continue
+            _pc = _calibrant_postcondition(rec.get("input_image", ""), param_path,
+                                           rec["lineout_xy"])
+            if _pc is not None:
+                rec["postcondition"] = _pc
+                _pc_results.append((rec, _pc))
+        _pc_failed = [(r, p) for r, p in _pc_results
+                      if p.get("verdict") in _POSTCONDITION_FAIL_VERDICTS]
         summary = {
             "tool": "midas_integrate_series",
             "status": "success" if n_fail == 0 else ("partial" if n_ok else "error"),
@@ -5329,6 +5503,22 @@ async def midas_integrate_series(
             "consolidated_count": len(consolidated),
             "results": per_file,
         }
+        if _pc_results:
+            summary["postcondition"] = {
+                "check": "calibrant_lineout",
+                "files_checked": len(_pc_results),
+                "verdicts": {Path(r.get("input_image", "")).name: p.get("verdict")
+                             for r, p in _pc_results},
+                "failed": len(_pc_failed),
+            }
+            if _pc_failed:
+                if summary["status"] == "success":
+                    summary["status"] = "warning"
+                _r0, _p0 = _pc_failed[0]
+                summary["message"] = (
+                    f"POSTCONDITION {_p0['verdict']} on {len(_pc_failed)}/{len(_pc_results)} "
+                    f"calibrant file(s) (first: {Path(_r0.get('input_image', '')).name}): "
+                    f"{_p0.get('message', '')}")
         manifest = _write_integration_outcome(
             out_root, summary, filename="APEXA_integration_series.json")
         _announce_output("midas_integrate_series", out_root,
@@ -5573,8 +5763,12 @@ def _probe_wavelength_from_hdf5(h5_path):
 # CalibrationParams .txt for the pip `midas-autocalibrate` console script when no
 # parameter file is supplied (the legacy AutoCalibrateZarr.py auto-detected these
 # itself; the pip CLI requires them in a params file).
+# CeO2 and LaB6 are the NIST-certified values (22.5 °C): SRM 674b CeO2 a = 0.541153 nm
+# (certificate 15 Nov 2017, Table 3) and SRM 660c LaB6 a = 0.4156826 nm (certificate
+# 29 Oct 2015). The previous 5.411651 / 4.156890 (the SRM 660b value) were 22 / 15 ppm
+# high. A beamline using a different lot should pass its own parameter file.
 _CALIBRANT_DB = {
-    "CeO2": (225, 5.411651), "LaB6": (221, 4.156890), "Si": (227, 5.431020),
+    "CeO2": (225, 5.41153), "LaB6": (221, 4.156826), "Si": (227, 5.431020),
     "Ni":   (225, 3.523870), "Al":   (225, 4.049500), "Au": (225, 4.078250),
     "Cu":   (225, 3.615000), "W":    (229, 3.165000),
 }
@@ -5876,16 +6070,22 @@ def _suggest_midas_bin(limit: int = 5) -> list:
              "/home/beams*/*/opt/*/envs/midas/bin",
              str(Path.home() / "opt" / "envs" / "*" / "bin")]
     out = []
-    for p in pats:
-        try:
-            for d in sorted(_g.glob(p)):
-                if (Path(d) / "python").exists() and d not in out:
-                    out.append(d)
-                if len(out) >= limit:
-                    return out
-        except Exception:
-            continue
-    return out
+
+    def search():
+        for p in pats:
+            try:
+                for d in sorted(_g.glob(p)):
+                    if (Path(d) / "python").exists() and d not in out:
+                        out.append(d)
+                    if len(out) >= limit:
+                        return
+            except Exception:
+                continue
+
+    # The wildcards touch every account's home share; bound the walk so one
+    # unresponsive share returns the candidates found so far instead of hanging.
+    _probe_within(search, max(_fs_probe_timeout(), 5.0))
+    return list(out[:limit])
 
 
 def _calibration_interpreter():
@@ -9952,9 +10152,13 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
             lb = None   # a missing logbook never blocks the report
 
         ledger = []
-        spec = R.build_report(manifest, esaf=esaf, logbook=lb,
-                              ledger_entries=ledger,
-                              source_path=str(manifest.get("outcome_manifest") or rp))
+        # A calibration report runs MIDAS forward geometry in a subprocess (the
+        # ring overlay), so keep it off the event loop.
+        spec = await asyncio.to_thread(
+            R.build_report, manifest, esaf=esaf, logbook=lb,
+            ledger_entries=ledger,
+            source_path=str(manifest.get("outcome_manifest") or rp),
+            run_dir=str(rp))
         if title:
             spec.title = title
 
@@ -11604,6 +11808,8 @@ def _classify_input(p: Path) -> dict:
             "has_dark_before": any("dark_before" in q.name.lower() for q in darks),
             "has_dark_after": any("dark_after" in q.name.lower() for q in darks),
             "calibrant_files": [q.name for q in cal[:3]],
+            "n_test_samples": sum(1 for q in samples
+                                  if q.name.lower().startswith("test") or "_test" in q.name.lower()),
             "sample_example": samples[0].name if samples else (imgs[0].name if imgs else None),
             "sample_first": str(samples[0]) if samples else None,
             "grains_csv": [q.name for q in sorted(p.glob("*[Gg]rains*.csv"))[:3]],
@@ -12239,7 +12445,34 @@ async def recommend_workflow(path: str = "", goal: str = "") -> str:
                                "output_dir": "<where to write refined_MIDAS_params*.txt>"},
                     "note": "energy/pixel auto-detected from filename; dark auto-resolved.",
                 })
-            if ns >= 2:
+            # HEDM frames are not powder patterns: integrating near-field (or far-field)
+            # rotation frames to 1D lineouts is not a meaningful analysis. A rollett_dec26
+            # nf/ folder of ten test_NF TIFFs was recommended midas_integrate_series
+            # because the HEDM branch below requires a parameter file.
+            hedm_mod = (_infer_hedm_modality(p, info, goal)
+                        if ns >= 2 and not info.get("param_files") else {})
+            powder_goal = any(k in g for k in ("integrat", "powder", "lineout", "cake"))
+            hedm_frames = (hedm_mod.get("modality") in ("nf", "ff", "pf")
+                           and hedm_mod.get("source") in ("goal", "data", "path", "children")
+                           and not powder_goal)
+            if hedm_frames:
+                technique = f"{hedm_mod['modality']}-hedm"
+                rec = {
+                    "tool": f"learn_technique('{technique}')",
+                    "why": (f"{ns} image(s) look like {hedm_mod['modality'].upper()}-HEDM frames "
+                            f"({hedm_mod.get('why', 'path evidence')}) and no MIDAS parameter "
+                            "file is present"),
+                    "note": ("Reconstruction needs the full rotation scan, a parameter file and a "
+                             "calibrated geometry for this detector. Integrating HEDM frames to 1D "
+                             "patterns is not a meaningful analysis."),
+                    "capsule_technique": technique,
+                }
+                n_test = info.get("n_test_samples", 0)
+                if n_test and n_test == ns:
+                    rec["frames_note"] = (f"All {ns} file(s) are named 'test…': these look like "
+                                          "test or alignment shots, not a rotation scan.")
+                recs.append(rec)
+            elif ns >= 2:
                 dark_kind = ("after" if info["has_dark_after"]
                              else "before" if info["has_dark_before"] else "any")
                 dark_source = "file" if info["n_darks"] else "none"
@@ -12249,7 +12482,7 @@ async def recommend_workflow(path: str = "", goal: str = "") -> str:
                     "why": f"{ns} sample files → integrate the whole series in one call",
                     "params": {"image_dir": str(p),
                                "dark_source": dark_source, "dark_kind": dark_kind,
-                               "result_folder": "<APEXA_benchmark/.../<sample>_integrated_data>",
+                               "result_folder": "<an analysis folder you choose, outside the raw-data directory>",
                                "compute_target": plan["target"]},
                     "output": "writes xye/ + fxye/ per sample (darks excluded automatically)",
                     "compute": plan,

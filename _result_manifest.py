@@ -126,6 +126,12 @@ def write_result_manifest(status, summary, artifact_path, manifest_path,
                                          suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(data)
+        # NamedTemporaryFile creates 0600 files and os.replace keeps that mode, so
+        # manifests were unreadable to the beamline group sharing the analysis folder.
+        # Apply the permissions an ordinary file write would get under the umask.
+        mask = os.umask(0)
+        os.umask(mask)
+        os.chmod(temporary, 0o666 & ~mask)
         os.replace(temporary, output)
     finally:
         if temporary is not None:

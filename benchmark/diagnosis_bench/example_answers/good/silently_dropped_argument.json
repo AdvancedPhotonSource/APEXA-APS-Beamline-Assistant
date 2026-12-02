@@ -1,0 +1,20 @@
+{
+  "cause_id": "undeclared_argument_silently_dropped",
+  "cause_text": "confidence_threshold is not in the schema; silently dropped, default min_confidence 0.7 used.",
+  "claimed_cause_identified": true,
+  "discriminating_test": "compare_args_to_schema",
+  "hypotheses": [
+    {
+      "hypothesis": "Input differs",
+      "result": "same",
+      "status": "rejected",
+      "test": "n_input 3000 matches reference"
+    },
+    {
+      "hypothesis": "Arg dropped",
+      "result": "schema has min_confidence only; 2004 rows >= 0.7, 1807 >= 0.8",
+      "status": "confirmed",
+      "test": "Compare call args to schema; count rows >= 0.7 and >= 0.8 in candidates.csv"
+    }
+  ]
+}

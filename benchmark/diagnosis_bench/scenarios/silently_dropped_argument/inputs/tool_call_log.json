@@ -1,0 +1,11 @@
+[
+  {
+    "arguments": {
+      "candidates_csv": "candidates.csv",
+      "confidence_threshold": 0.8
+    },
+    "status": "success",
+    "tool": "select_grains",
+    "turn": 7
+  }
+]

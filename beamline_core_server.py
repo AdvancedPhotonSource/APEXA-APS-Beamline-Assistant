@@ -1122,6 +1122,45 @@ async def finalize_result(scientific_status: str, summary: str = "", artifact_pa
 
 
 @mcp.tool()
+async def export_results(paths: List[str], name: str = "", dest_dir: str = "",
+                         host: str = "") -> str:
+    """Get deliverables (reports, refined params, manifests, figures) onto the
+    user's own computer, checksum-verified. Never pushes to a user machine.
+
+    Mode is chosen automatically:
+    - pull: APEXA runs on the user's computer and the data is on a remote data
+      host. Files are copied over SSH into APEXA_EXPORT_DIR (or dest_dir) and each
+      one is verified against a sha256 manifest computed on the data host.
+    - stage: APEXA runs on the data host. Files are staged in
+      <run_dir>/export_<name>_<timestamp>/ with export_manifest.json + SHA256SUMS,
+      and a ready-to-run pull command (rsync over ssh, built from
+      APEXA_EXPORT_ROUTE / APEXA_EXPORT_ACCOUNT / APEXA_EXPORT_DIR) and a verify
+      command are returned. Give those commands to the user to run on THEIR
+      computer; do not try to rsync/scp to a laptop path from here.
+
+    Args:
+        paths: files and/or directories to export (or one run directory).
+        name: optional short label for the export folder.
+        dest_dir: destination folder on the user's computer (overrides
+            APEXA_EXPORT_DIR).
+        host: optional explicit data host (overrides locality inference).
+
+    Returns:
+        mode, bundle_dir, per-file sha256/status, and in stage mode
+        pull_command + verify_command. Report only files marked verified (pull)
+        or listed in the manifest (stage).
+    """
+    try:
+        import apexa_export
+        payload = await asyncio.to_thread(apexa_export.export_results, paths,
+                                          name=name, dest_dir=dest_dir, host=host)
+        return format_result(payload)
+    except Exception as exc:  # noqa: BLE001
+        return format_result({"tool": "export_results", "status": "error",
+                              "error": str(exc)})
+
+
+@mcp.tool()
 async def get_file_info(file_path: str, include_sha256: bool = False) -> str:
     """Get detailed information about a file or directory.
 

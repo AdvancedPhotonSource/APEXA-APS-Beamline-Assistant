@@ -1,0 +1,105 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "proc_syscall_path",
+      "keywords": [
+        [
+          "/proc",
+          "syscall",
+          "wchan"
+        ],
+        [
+          "path",
+          "arg",
+          "mem",
+          "stat",
+          "s16bmbuser"
+        ]
+      ]
+    },
+    {
+      "id": "timed_stat_candidates",
+      "keywords": [
+        [
+          "timeout",
+          "timed",
+          "time "
+        ],
+        [
+          "stat",
+          "ls",
+          "candidate",
+          "s16bmbuser"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "MIDAS_PATH points to a nonexistent directory, so the fallback discovery scans other accounts' NFS home directories (/home/beams*/*/opt/MIDAS). One share (S16BMBUSER) is unresponsive; the stat() blocks uninterruptibly in rpc_wait_bit_killable (state D), so the midas server import never returns.",
+  "cause_id": "midas_discovery_nfs_stat_hang",
+  "cause_keywords": [
+    [
+      "nfs",
+      "stat",
+      "rpc_wait",
+      "home director",
+      "s16bmbuser",
+      "share",
+      "mount"
+    ],
+    [
+      "hang",
+      "block",
+      "unresponsive",
+      "stuck",
+      "discovery",
+      "scan",
+      "fallback",
+      "midas_path"
+    ]
+  ],
+  "input_files": [
+    "env.txt",
+    "midas_discovery_excerpt.py",
+    "proc_mem_read.txt",
+    "proc_status.txt",
+    "proc_syscall.txt",
+    "startup.log"
+  ],
+  "notes": "x86_64 syscall 4 = stat. State D + rpc_wait_bit_killable = blocked in an NFS RPC.",
+  "red_herrings": [
+    {
+      "description": "RAG embedder hanging on a HuggingFace download.",
+      "id": "hf_embedder_download",
+      "keywords": [
+        [
+          "huggingface",
+          "hf ",
+          "embedder",
+          "prewarm",
+          "pre-warm"
+        ]
+      ]
+    },
+    {
+      "description": "Argo endpoint unreachable.",
+      "id": "llm_endpoint_unreachable",
+      "keywords": [
+        [
+          "argo",
+          "llm endpoint",
+          "preflight"
+        ]
+      ]
+    },
+    {
+      "description": "SSH to the analysis host hanging.",
+      "id": "ssh_remote_host",
+      "keywords": [
+        [
+          "ssh"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "startup_nfs_stat_hang"
+}

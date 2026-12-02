@@ -548,8 +548,9 @@ def degenerate_bound_pair(lo_key, hi_key, lo_label, hi_label, params, section):
 
 # Calibrant cell db for the "calibrant LatticeConstant left on a sample" rule.
 # Kept in sync with midas_comprehensive_server._CALIBRANT_DB (name → (SG, a[Å])).
+# CeO2/LaB6: NIST SRM 674b / 660c certified values; matching below uses a 0.01 Å window.
 _CALIBRANT_DB = {
-    "CeO2": (225, 5.411651), "LaB6": (221, 4.156890), "Si": (227, 5.431020),
+    "CeO2": (225, 5.41153), "LaB6": (221, 4.156826), "Si": (227, 5.431020),
     "Ni": (225, 3.523870), "Al": (225, 4.049500), "Au": (225, 4.078250),
     "Cu": (225, 3.615000), "W": (229, 3.165000),
 }

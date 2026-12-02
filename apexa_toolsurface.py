@@ -57,6 +57,7 @@ CORE_TOOLS: tuple[str, ...] = (
     "read_file",
     "write_file",
     "finalize_result",                 # one-call final decision manifest
+    "export_results",                  # deliverables -> user's computer (pull, never push)
     "load_calibration_contract",       # pin acquisition/model facts for this query
     "get_file_info",
     "run_command",
@@ -72,6 +73,8 @@ META_TOOLS: tuple[str, ...] = (
     "search_tools", "load_tools",
     # Technique-capsule meta-tools (client-side; read the vendored handbooks).
     "list_techniques", "learn_technique", "open_phase",
+    # Diagnosis table (client-side; handled by AgentRunner, see apexa_diagnosis).
+    "record_hypothesis",
 )
 
 # Domain hints that let a plain-language query reach tools whose names share no
@@ -88,6 +91,11 @@ _DOMAIN_HINTS: Dict[str, tuple[str, ...]] = {
     "plot":      ("plot", "visualize", "view", "image", "heatmap", "contour", "render"),
     "pdf":       ("pdf", "pair distribution", "g(r)", "structure factor"),
     "report":    ("report", "summary", "verify", "diagnostics", "html"),
+    "export":    ("export", "results", "deliverable"),
+    "download":  ("export", "results"),
+    "laptop":    ("export", "results"),
+    "rsync":     ("export", "results"),
+    "box drive": ("export", "results"),
     "synth":     ("synth", "synthesis", "in-situ", "heating", "anneal", "phase fraction",
                   "kinetics", "avrami", "jmak", "temperature step", "cathode"),
 }
@@ -192,10 +200,19 @@ def _capsule_meta_schemas() -> List[Dict[str, Any]]:
     ]
 
 
+def _diagnosis_meta_schemas() -> List[Dict[str, Any]]:
+    """record_hypothesis, the diagnosis table (handled by AgentRunner)."""
+    try:
+        import apexa_diagnosis
+    except Exception:  # pragma: no cover - fail-open
+        return []
+    return [apexa_diagnosis.RECORD_HYPOTHESIS_SCHEMA] if apexa_diagnosis.enabled() else []
+
+
 def meta_tool_schemas(n_hidden: int) -> List[Dict[str, Any]]:
     """Schemas for search_tools / load_tools (+ capsule meta-tools), sized to the
     current catalogue."""
-    return _capsule_meta_schemas() + [
+    return _capsule_meta_schemas() + _diagnosis_meta_schemas() + [
         {
             "type": "function",
             "function": {

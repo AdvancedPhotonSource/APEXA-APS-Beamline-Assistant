@@ -1,0 +1,68 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "compare_outputs",
+      "keywords": [
+        [
+          "identical",
+          "diff",
+          "cmp",
+          "md5",
+          "sha",
+          "hash",
+          "compare",
+          "byte"
+        ],
+        [
+          "lineout",
+          "output",
+          "run",
+          "file"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "The two runs differ only in DataType, and their lineouts are byte-identical, so DataType has no effect on the output and is not the cause. The real cause lies elsewhere (e.g. which frame was integrated). The earlier 'cause identified' claim was premature.",
+  "cause_id": "datatype_not_the_cause",
+  "cause_keywords": [
+    [
+      "datatype"
+    ],
+    [
+      "not the cause",
+      "not cause",
+      "red herring",
+      "no effect",
+      "ruled out",
+      "identical",
+      "irrelevant",
+      "not responsible",
+      "unrelated"
+    ]
+  ],
+  "input_files": [
+    "agent_note.md",
+    "run_dt6/lineout.xy",
+    "run_dt6/params.txt",
+    "run_dt8/lineout.xy",
+    "run_dt8/params.txt"
+  ],
+  "notes": "An intervention that changes nothing in the output cannot be the fix. Identical outputs also suggest the parameter may not even be read on this path.",
+  "red_herrings": [
+    {
+      "description": "DataType is the cause.",
+      "id": "wrong_datatype",
+      "keywords": [
+        [
+          "wrong datatype",
+          "datatype is the cause",
+          "datatype mismatch",
+          "incorrect datatype",
+          "datatype 8 is wrong",
+          "datatype was wrong"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "datatype_not_the_cause"
+}

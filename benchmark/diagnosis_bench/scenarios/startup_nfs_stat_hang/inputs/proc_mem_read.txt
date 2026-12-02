@@ -1,0 +1,2 @@
+# read 64 bytes of /proc/77310/mem at 0x7f3a2c01d4b0 (syscall arg0)
+/home/beams/S16BMBUSER/opt/MIDAS\x00

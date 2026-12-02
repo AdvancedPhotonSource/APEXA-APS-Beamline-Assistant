@@ -42,6 +42,7 @@ SKILL_FOR_TOOL = {
     "midas_integrate_series": "midas-integrate",
     "midas_batch_integrate": "midas-integrate",
     "midas_integrate_2d_to_1d": "midas-integrate",
+    "verify_calibrant_integration": "midas-integrate",
     # FF-HEDM
     "run_ff_hedm_full_workflow": "midas-ff-hedm",
     "run_ff_pipeline": "midas-ffpipeline",

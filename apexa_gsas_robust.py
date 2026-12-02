@@ -36,8 +36,10 @@ from typing import List, Optional, Tuple
 # Used to override DFT-relaxed CIF starting cells.
 # ============================================================================
 CALIBRANT_REFERENCES = {
-    "CeO2":  {"a": 5.41165, "source": "NIST SRM 674b"},
-    "LaB6":  {"a": 4.15689, "source": "NIST SRM 660c"},
+    # 674b certificate (15 Nov 2017, Table 3): 0.541153 nm. 660c certificate
+    # (29 Oct 2015): 0.4156826 nm; 4.15689 was the SRM 660b value, mislabelled 660c.
+    "CeO2":  {"a": 5.41153, "source": "NIST SRM 674b"},
+    "LaB6":  {"a": 4.156826, "source": "NIST SRM 660c"},
     "Si":    {"a": 5.43094, "source": "NIST SRM 640f"},
     "Al2O3": {"a": 4.75919, "c": 12.99183, "source": "NIST SRM 676a"},
 }

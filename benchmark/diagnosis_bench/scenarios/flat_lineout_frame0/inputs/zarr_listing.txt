@@ -1,0 +1,11 @@
+$ zarr-tree ceria_lab6_00042.caked.zarr --depth 2
+/
+ ├── OmegaSumFrame
+ ├── REtaMap  (4, 5600, 72) float64
+ └── IntegrationResult
+     ├── FrameNr_0  (5600, 72) float64
+     ├── FrameNr_1  (5600, 72) float64
+     ├── FrameNr_2  (5600, 72) float64
+     ├── FrameNr_3  (5600, 72) float64
+     └── FrameNr_4  (5600, 72) float64
+attrs: {'nFrames_in_file': 5, 'detector': 'Varex 4343CT', 'dark_subtracted': True}

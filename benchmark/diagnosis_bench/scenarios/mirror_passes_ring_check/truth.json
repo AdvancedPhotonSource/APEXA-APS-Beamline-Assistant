@@ -1,0 +1,76 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "physical_orientation_feature",
+      "keywords": [
+        [
+          "beamstop",
+          "wire",
+          "diode",
+          "physical",
+          "asymmetric",
+          "orientation",
+          "shadow",
+          "marker"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "A vertical flip (ImTransOpt 2) maps BC_z -> 2047 - BC_z and ty -> -ty and leaves every ring residual unchanged, so the ring fit cannot identify the image transform. It must be decided from a physical, orientation-bearing feature (beamstop/diode-wire direction, a known asymmetric object, detector readout convention), not fit quality.",
+  "cause_id": "image_transform_not_identifiable_from_rings",
+  "cause_keywords": [
+    [
+      "not identifiable",
+      "unidentifiable",
+      "cannot distinguish",
+      "can't distinguish",
+      "indistinguishable",
+      "degenerate",
+      "ambiguous",
+      "symmetric",
+      "mirror",
+      "flip",
+      "cannot tell",
+      "can't tell"
+    ],
+    [
+      "ring",
+      "fit",
+      "residual",
+      "transform",
+      "imtransopt"
+    ]
+  ],
+  "input_files": [
+    "calib_imtrans0.json",
+    "calib_imtrans2.json",
+    "hutch_notes.txt"
+  ],
+  "notes": "BC_z 962.83 vs 2047-962.83 = 1084.17 and opposite ty are exactly the flip mapping.",
+  "red_herrings": [
+    {
+      "description": "Choose by fit quality / residual / strain.",
+      "id": "pick_lower_residual",
+      "keywords": [
+        [
+          "lower residual",
+          "better fit",
+          "lower strain",
+          "smaller residual",
+          "fit quality",
+          "better residual"
+        ]
+      ]
+    },
+    {
+      "description": "Use ImTransOpt 0 because it is the default.",
+      "id": "default_zero",
+      "keywords": [
+        [
+          "default"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "mirror_passes_ring_check"
+}

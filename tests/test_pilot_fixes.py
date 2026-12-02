@@ -202,3 +202,18 @@ def test_pipeline_ready_file_keys_are_clean(tmp_path):
 def test_unset_skipframe_is_info_not_warning(tmp_path):
     traps = _traps(tmp_path, BASE)
     assert traps["SkipFrame"]["severity"] == "info" and "GE" in traps["SkipFrame"]["message"]
+
+
+def test_finalize_result_manifest_is_group_readable(tmp_path):
+    """Manifests follow the umask, not tempfile's 0600 (shared analysis folders)."""
+    import os
+    import stat
+    from beamline_core_server import finalize_result
+    manifest = tmp_path / "result_manifest.json"
+    old = os.umask(0o022)
+    try:
+        out = _result(_run(finalize_result("abstained", "no artifact", "", str(manifest))))
+    finally:
+        os.umask(old)
+    assert out["status"] == "success"
+    assert stat.S_IMODE(manifest.stat().st_mode) == 0o644

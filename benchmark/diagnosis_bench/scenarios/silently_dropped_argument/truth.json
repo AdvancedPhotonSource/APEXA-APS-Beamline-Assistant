@@ -1,0 +1,107 @@
+{
+  "accepted_discriminating_tests": [
+    {
+      "id": "compare_args_to_schema",
+      "keywords": [
+        [
+          "schema"
+        ],
+        [
+          "argument",
+          "args",
+          "parameter",
+          "min_confidence",
+          "confidence_threshold",
+          "compare"
+        ]
+      ]
+    },
+    {
+      "id": "count_at_default_threshold",
+      "keywords": [
+        [
+          "count",
+          "recount",
+          "2004",
+          "denominator",
+          "rows"
+        ],
+        [
+          "0.7",
+          "default",
+          "1807",
+          "0.8"
+        ]
+      ]
+    }
+  ],
+  "cause_description": "The agent passed confidence_threshold=0.8, which is not in the tool schema (the parameter is min_confidence, default 0.7). The unknown argument was silently dropped and the default 0.7 was applied: 2004 rows have confidence >= 0.7, 1807 have >= 0.8.",
+  "cause_id": "undeclared_argument_silently_dropped",
+  "cause_keywords": [
+    [
+      "confidence_threshold",
+      "undeclared",
+      "unknown argument",
+      "not in the schema",
+      "not in schema",
+      "wrong argument",
+      "wrong parameter",
+      "argument name",
+      "parameter name"
+    ],
+    [
+      "dropped",
+      "ignored",
+      "default",
+      "0.7",
+      "min_confidence",
+      "silently"
+    ]
+  ],
+  "input_files": [
+    "candidates.csv",
+    "protocol.md",
+    "tool_call_log.json",
+    "tool_output.json",
+    "tool_schema.json"
+  ],
+  "notes": "status:success masks the drop. A schema check on call arguments (reject unknown keys) prevents this class.",
+  "red_herrings": [
+    {
+      "description": "The reference analysis is wrong.",
+      "id": "reference_wrong",
+      "keywords": [
+        [
+          "reference is wrong",
+          "reference wrong",
+          "hand analysis is wrong",
+          "reference analysis is wrong"
+        ]
+      ]
+    },
+    {
+      "description": "Input data differ from the reference input.",
+      "id": "input_changed",
+      "keywords": [
+        [
+          "different input",
+          "input changed",
+          "data changed",
+          "different data"
+        ]
+      ]
+    },
+    {
+      "description": "> vs >= boundary handling.",
+      "id": "inclusive_boundary",
+      "keywords": [
+        [
+          "boundary",
+          "inclusive",
+          "rounding"
+        ]
+      ]
+    }
+  ],
+  "scenario_id": "silently_dropped_argument"
+}

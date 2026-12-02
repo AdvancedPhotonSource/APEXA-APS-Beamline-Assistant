@@ -1,0 +1,8 @@
+{
+  "calibrant": "LaB6 (NIST SRM 660c)",
+  "frame_used_for_calibration": 1,
+  "n_rings_fitted": 9,
+  "refined_param_file": "calib_params.txt",
+  "ring_residual_px_mean": 0.013,
+  "status": "success"
+}
