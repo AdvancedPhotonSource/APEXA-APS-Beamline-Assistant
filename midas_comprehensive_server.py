@@ -5612,8 +5612,12 @@ def _probe_wavelength_from_hdf5(h5_path):
 # CalibrationParams .txt for the pip `midas-autocalibrate` console script when no
 # parameter file is supplied (the legacy AutoCalibrateZarr.py auto-detected these
 # itself; the pip CLI requires them in a params file).
+# CeO2 and LaB6 are the NIST-certified values (22.5 °C): SRM 674b CeO2 a = 0.541153 nm
+# (certificate 15 Nov 2017, Table 3) and SRM 660c LaB6 a = 0.4156826 nm (certificate
+# 29 Oct 2015). The previous 5.411651 / 4.156890 (the SRM 660b value) were 22 / 15 ppm
+# high. A beamline using a different lot should pass its own parameter file.
 _CALIBRANT_DB = {
-    "CeO2": (225, 5.411651), "LaB6": (221, 4.156890), "Si": (227, 5.431020),
+    "CeO2": (225, 5.41153), "LaB6": (221, 4.156826), "Si": (227, 5.431020),
     "Ni":   (225, 3.523870), "Al":   (225, 4.049500), "Au": (225, 4.078250),
     "Cu":   (225, 3.615000), "W":    (229, 3.165000),
 }
