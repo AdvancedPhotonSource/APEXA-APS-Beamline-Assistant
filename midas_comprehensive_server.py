@@ -1023,6 +1023,21 @@ def _local_accelerator():
             pass
         return False, "cpu"
 
+def _concrete_device(device: str, tool: str) -> str:
+    """Resolve device="auto" before it reaches a MIDAS CLI.
+
+    midas_nf_preprocess hands the string straight to torch.device(), which
+    rejects "auto" (1-ID, Dec 2026: an NF Lsd-scan run died before preprocessing).
+    CUDA only when the smoke-tested probe says it works -- on copland torch saw a
+    GPU whose driver could not run kernels."""
+    if str(device or "").strip().lower() not in ("", "auto"):
+        return device
+    accel, name = _local_accelerator()
+    resolved = "cuda" if (accel and name == "cuda") else "cpu"
+    print(f"[{tool}] device=auto -> {resolved} (local accelerator: {name})", file=sys.stderr)
+    return resolved
+
+
 def _pick_compute_target(n_frames: int = 1, megapixels: float = 8.3, prefer: str = "auto",
                          task: str = "") -> dict:
     """Explain placement without equating GPU availability with useful speedup.
@@ -2343,6 +2358,7 @@ async def run_nf_hedm_reconstruction(
     """
     try:
         n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        device = _concrete_device(device, "run_nf_hedm_reconstruction")
         print(f"[run_nf_hedm_reconstruction] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         import shutil as _shutil
         valid, param_path = validate_file(param_file)
@@ -2621,6 +2637,7 @@ async def refine_nf_parameters(
     """
     try:
         n_cpus, _cpu_note = _auto_cpus(n_cpus)
+        device = _concrete_device(device, "refine_nf_parameters")
         print(f"[refine_nf_parameters] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
         import shutil as _shutil
 
