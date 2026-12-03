@@ -97,6 +97,53 @@ from apexa_toolsurface import (
     workflow_tools,
 )
 
+# ── Keep tool output that the model sees bounded ─────────────────────────────
+# At 1-ID a run report's tool result carried every figure as base64 (~1M tokens)
+# and the next request was refused ("Input tokens exceed the configured limit"),
+# then the saved session repeated it on every turn. The UI still gets the raw
+# result; only what goes into the model's context (and the saved transcript) is
+# shrunk: base64 blobs become a placeholder, and very long text keeps its head
+# and tail.
+_B64_RUN = re.compile(r"(?:data:[\w/+.-]+;base64,)?[A-Za-z0-9+/]{1000,}={0,2}")
+
+
+def _max_tool_chars() -> int:
+    try:
+        return max(5000, int(os.environ.get("APEXA_MAX_TOOL_RESULT_CHARS", "60000")))
+    except ValueError:
+        return 60000
+
+
+def shrink_for_model(text: Any) -> Any:
+    if not isinstance(text, str) or len(text) < 1000:
+        return text
+    out = _B64_RUN.sub(lambda m: f"[base64/binary data omitted: {len(m.group(0))} chars]", text)
+    limit = _max_tool_chars()
+    if len(out) > limit:
+        head, tail = int(limit * 0.75), int(limit * 0.2)
+        out = (out[:head] + f"\n\n[... {len(out) - head - tail} chars omitted to keep the "
+               "request within the model's context; ask for a specific part if needed ...]\n\n"
+               + out[-tail:])
+    return out
+
+
+def shrink_messages_in_place(msgs: List[Dict]) -> List[Dict]:
+    """Shrink string contents (and list-of-parts text) of stored messages."""
+    for m in msgs or []:
+        if not isinstance(m, dict):
+            continue
+        c = m.get("content")
+        if isinstance(c, str):
+            m["content"] = shrink_for_model(c)
+        elif isinstance(c, list):
+            for part in c:
+                if isinstance(part, dict):
+                    for k in ("text", "content"):
+                        if isinstance(part.get(k), str):
+                            part[k] = shrink_for_model(part[k])
+    return msgs
+
+
 # ── Compact directory listing ───────────────────────────────────────────────
 
 _EXT_GROUPS = {
@@ -3148,13 +3195,15 @@ class AgentRunner:
         # data we need to "remember"). Old turns are folded into history_summary
         # by the orchestrator's compaction, injected as the summary system msg.
         if single_mode and transcript is not None:
-            messages.extend(transcript)
+            # In place, so a session that already saved an oversized result is
+            # cleaned on resume (and stays clean when it is autosaved again).
+            messages.extend(shrink_messages_in_place(transcript))
         else:
             if history:
                 # Motor/viz agents need less history (repetitive commands confuse the model)
                 hist_limit = 4 if agent.name in ("MotorAgent", "VisualizationAgent") else 8
                 selected = self._select_history(history, hist_limit)
-                messages.extend(selected)
+                messages.extend(shrink_messages_in_place([dict(m) for m in selected]))
             messages.append({"role": "user", "content": query})
 
         # In single mode we persist a CLEAN reconstruction of this turn's tool
@@ -3392,14 +3441,15 @@ class AgentRunner:
                             print(f"\n{_compact_listing(r)}\n")
                         except (json.JSONDecodeError, KeyError):
                             pass
+                    _model_result = shrink_for_model(result)
                     messages.append(
-                        self._tool_result_message(tc, result, provider.model, structured)
+                        self._tool_result_message(tc, _model_result, provider.model, structured)
                     )
                     if single_mode:
                         _persist_buffer.append({"role": "assistant",
                             "content": f"TOOL_CALL: {tc.name}\nARGUMENTS: {json.dumps(tc.arguments)}"})
                         _persist_buffer.append({"role": "user",
-                            "content": f"[Tool Result for {tc.name}]\n{result}"})
+                            "content": f"[Tool Result for {tc.name}]\n{_model_result}"})
                     # ── Stage-scoped guardrails (C1 skills + C2 verifier) ──
                     # Transient coaching, never persisted to the transcript buffer.
                     if _stage_guardrails_on:
@@ -3862,6 +3912,7 @@ class AgentRunner:
                         except (json.JSONDecodeError, KeyError):
                             pass
 
+                    result = shrink_for_model(result)
                     if len(result) > 8000:
                         result = result[:8000] + "\n... [truncated]"
                     if tc.name == "list_directory":

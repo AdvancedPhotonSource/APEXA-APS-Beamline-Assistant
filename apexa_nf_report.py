@@ -340,13 +340,18 @@ def nf_plates(run_dir: str, min_confidence: float = 0.5):
                             png_b64=_png(fig)))
         gap = nbr["neighbour_frac_below_5deg"] - nbr["random_frac_below_5deg"]
         real = nbr["neighbour_median_deg"] < 5 and gap >= 0.3
-        few = gid is not None and 0 < n_lab < 5
+        # Count grains, not fragments: labels holding at least 1% of the assigned pixels.
+        n_major = 0
+        if gid is not None and valid.sum():
+            labs, cnt = np.unique(gid[(gid > 0) & valid], return_counts=True)
+            n_major = int((cnt >= 0.01 * valid.sum()).sum())
+        few = 0 < n_major < 5
         findings.append(Finding(
             title="Orientation field " + ("looks real" if real else "may be a plateau"),
             body=(f"Neighbour pairs: median {nbr['neighbour_median_deg']:.2f}°, "
                   f"{100*nbr['neighbour_frac_below_5deg']:.0f}% under 5°. Random pairs: median "
                   f"{nbr['random_median_deg']:.2f}°, {100*nbr['random_frac_below_5deg']:.0f}% under 5°."
-                  + (f" Only {n_lab} grain label(s): random pairs often fall inside one grain, "
+                  + (f" Only {n_major} grain(s) hold ≥1% of the map: random pairs often fall inside one grain, "
                      "so this test separates little on a few-grain sample such as a calibrant "
                      "crystal." if few else "")),
             severity="solid" if real else "warn", tag="nf"))

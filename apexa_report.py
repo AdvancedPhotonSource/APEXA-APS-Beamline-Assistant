@@ -626,6 +626,10 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
             if got:
                 pl, fi, ti, _meta = got
                 spec.plates.extend(pl)
+                if stage == "run" and not tool:
+                    # The generic "no manifest / no status" finding says nothing
+                    # once a provider has read the run's own files.
+                    spec.findings = [f for f in spec.findings if f.tag != stage]
                 spec.findings = list(fi) + spec.findings
                 if ti and stage == "run":
                     spec.tiles = list(ti)

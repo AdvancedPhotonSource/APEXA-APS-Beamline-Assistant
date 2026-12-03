@@ -85,3 +85,15 @@ def test_generate_run_report_counts_figures_and_flags_none(tmp_path):
     empty = tmp_path / "empty"; empty.mkdir()
     out2 = json.loads(asyncio.run(fn(str(empty))))
     assert out2["status"] == "warning" and out2["figures"] == 0 and "NO figures" in out2["warning"]
+
+
+def test_model_never_sees_base64_or_unbounded_tool_output():
+    import apexa_agents as A
+    blob = "data:image/png;base64," + "A" * 300_000
+    out = A.shrink_for_model('{"report_spec": {"png": "' + blob + '"}}')
+    assert "base64/binary data omitted" in out and len(out) < 1000
+    long = "x " * 200_000
+    assert len(A.shrink_for_model(long)) <= A._max_tool_chars() + 300
+    msgs = [{"role": "user", "content": "[Tool Result]\n" + blob}]
+    A.shrink_messages_in_place(msgs)
+    assert len(msgs[0]["content"]) < 1000          # saved sessions are cleaned too
