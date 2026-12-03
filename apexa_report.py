@@ -612,12 +612,45 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                 spec.findings.insert(0, Finding(
                     title="Calibration plates not drawn",
                     body=f"{type(e).__name__}: {e}", severity="warn", tag="plates"))
+        # File-detected plate providers: a run's own output files decide which
+        # plates it gets, so workflows without an APEXA manifest still report
+        # with images (NF writes .mic.map files, not a manifest).
+        for provider in _plate_providers():
+            try:
+                got = provider(run_dir) if run_dir else None
+            except Exception as e:
+                spec.findings.insert(0, Finding(
+                    title=f"{getattr(provider, '__name__', 'plates')} not drawn",
+                    body=f"{type(e).__name__}: {e}", severity="warn", tag="plates"))
+                continue
+            if got:
+                pl, fi, ti, _meta = got
+                spec.plates.extend(pl)
+                spec.findings = list(fi) + spec.findings
+                if ti and stage == "run":
+                    spec.tiles = list(ti)
+                if stage == "run" and spec.verdict in ("unknown", "pass"):
+                    spec.verdict = "look"
+                    spec.verdict_note = ("reconstruction maps drawn; the checks listed under "
+                                         "'did and did not check' are still open")
         img = manifest.get("image_file") or manifest.get("data_file")
         if img and not drew_overlay:
             det = plate_detector(str(img))
             if det:
                 spec.plates.append(det)
     return spec
+
+
+def _plate_providers():
+    """Plate providers keyed on a run folder's files. Add a workflow by adding a
+    provider that returns (plates, findings, tiles, meta) or None."""
+    out = []
+    try:
+        from apexa_nf_report import nf_plates
+        out.append(nf_plates)
+    except Exception:
+        pass
+    return out
 
 
 def _subtitle(m: Dict[str, Any], stage: str) -> str:

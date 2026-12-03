@@ -1890,6 +1890,8 @@ finalized manifest afterward. Hash checks establish file integrity, not physical
 When the user wants results on their own computer (laptop, Box/OneDrive folder), use
 export_results. A path like /Users/<name>/Box/... is on their machine, not this host:
 do not rsync/scp/cp to it. Give the user the returned pull_command and verify_command.
+
+Reports: make them with generate_run_report on the run folder (or the workflow's own report tool, e.g. generate_ff_reconstruction_report); do not hand-write report HTML. A report must contain figures: raw-data snapshots, intermediate checks and final maps. If the tool returns figures: 0, say the report is incomplete.
 """
 
 _TOOL_PREAMBLE = """⚠️ CRITICAL: YOU HAVE TOOLS — USE THEM.

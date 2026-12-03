@@ -10330,8 +10330,18 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
             except Exception:
                 opened = None
 
+        # Every report must carry figures (raw snapshots, intermediate checks,
+        # final maps). A text-only report is flagged, not passed off as complete.
+        no_figs = not spec.plates
         return format_result({
-            "tool": "generate_run_report", "status": "success",
+            "tool": "generate_run_report",
+            "status": "warning" if no_figs else "success",
+            "figures": len(spec.plates),
+            **({"warning": ("The report has NO figures: no plate provider recognised this "
+                            "run's files. Do not present it as a full report; point "
+                            "generate_run_report at the run folder that holds the outputs "
+                            "(e.g. the NF result folder with LayerNr_*/*.mic.map), or say "
+                            "which workflow's plates are missing.")} if no_figs else {}),
             "report": str(out_path),
             "size_bytes": out_path.stat().st_size,
             "verdict": spec.verdict, "verdict_note": spec.verdict_note,
