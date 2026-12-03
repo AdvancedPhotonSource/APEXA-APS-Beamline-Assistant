@@ -1,11 +1,11 @@
 {
-  "midas_commit": "26c6b059e978cc63025a128bc8de1afcb58c80e5",
+  "midas_commit": "6f607b4976f1243e6f32d530b774a53218ad02e7",
   "midas_remote": "https://github.com/marinerhemant/MIDAS.git",
-  "source_dir": "/private/tmp/midas-upstream/manuals",
-  "synced_at": "2026-11-11T17:56:50+00:00",
+  "source_dir": "/Users/b324240/Library/CloudStorage/Box-Box/01-Research/01-APEXA/tmp_midas_sync/manuals",
+  "synced_at": "2026-12-03T22:15:41+00:00",
   "techniques": {
     "calibrate-integrate": {
-      "n_files": 9,
+      "n_files": 10,
       "files": {
         "DIAGNOSIS.md": "dbee9945d0b92f04f4dafb835151c80eee38dee2e6f9085bbfa974393c027038",
         "ENVELOPE.md": "3b3d5133db297c386dff22b925df90ff8f77f74c6db1399d97225712fc2dc2f7",
@@ -15,21 +15,23 @@
         "RUNBOOK.md": "1d43982e4ee2905170977dbd1fee7c8634689d2e715bb131f065712b2dcc5df3",
         "floorcheck.py": "99740dff47bcbd4d453dbacafaa76be879ee53d518ad12a5a4c5dc9215f4ca6b",
         "phase-4-calibrate.md": "556ea9cc0cafd533dbc3cd502caef6832093662c5b2632896770e3d890a515a6",
-        "phase-4c-tilted.md": "f877b467e30bff314113c0af093ab42967a6422bfcaf343ea79bd08e06d5361e"
+        "phase-4c-tilted.md": "f877b467e30bff314113c0af093ab42967a6422bfcaf343ea79bd08e06d5361e",
+        "SKILL.md": "894da8a44b7726b2a009f2733f6da9e08b7aa0f6b9152e27c67b10fd5734fbef"
       }
     },
     "column-content": {
-      "n_files": 5,
+      "n_files": 6,
       "files": {
         "DIAGNOSIS.md": "c36b4ea66edd1128628b3586202ee7d6dbda494f1a144b395edadb1ac663d19d",
         "ENVELOPE.md": "a4ae8d00b890d84ea427fa92c420709397d8684e3e20a84d4ad32ef412168f90",
         "LAB_NOTEBOOK.md": "523e059f63b1c89fdf1879c04c2043f30187f026c0969839c62abcb8cb128e66",
         "METHOD.md": "fbbfa0819c01945eef2d2b035fd50337031a91aa6c9c4f359ac67ebc0442f820",
-        "README.md": "1365316e30fbadb8a098f0e45252edc046f3f92a5e6f2d7fb5c95c266b6cba2e"
+        "README.md": "1365316e30fbadb8a098f0e45252edc046f3f92a5e6f2d7fb5c95c266b6cba2e",
+        "SKILL.md": "61c44e5a3a1b2dbd547cc1cab71d8ed7db338f64620469e3f78f31cf417884a4"
       }
     },
     "dct-tt": {
-      "n_files": 12,
+      "n_files": 13,
       "files": {
         "DIAGNOSIS.md": "92d9085cf3a08f8a754c0803b8613c3581fff6f8ab4aeff849b938869c5257a2",
         "ENVELOPE.md": "2aa019b08dccec9d05d780bb815b3517457807ab8b033d0890732c8cf7af8983",
@@ -42,11 +44,12 @@
         "phase-2-dct-index.md": "39795b34f92f93c202e6b340af00296099c99682206d60d27b5ceebcb8109f1d",
         "phase-3-dct-shapes.md": "dad7a32c52648e1b6aaf8a79ab1c193924036a42cff1a4530f3dbc97d10834f3",
         "phase-4-tt.md": "7ec510694d4347b7a4fb62eccc4cdc6b6dc9bc171c99bb10297b31beb2d1634f",
-        "phase-5-report.md": "a4cc4ea44b9c5d2c9e3cb927f1093be6c7b90f50f4f7a58643b54e8f8432ca0f"
+        "phase-5-report.md": "a4cc4ea44b9c5d2c9e3cb927f1093be6c7b90f50f4f7a58643b54e8f8432ca0f",
+        "SKILL.md": "21ed6ff17afb50625b5facaf10030cf552d696a5641ea85abc7ccbd0f24adc59"
       }
     },
     "defect": {
-      "n_files": 13,
+      "n_files": 14,
       "files": {
         "DIAGNOSIS.md": "ef5c0915933dcde7f41ee2646e2183437d4239de0fc4389daca48a6a52f36b31",
         "ENVELOPE.md": "cd1dc413088109fb97795d125663a5577a7d919c9100008dca48e1573c80dc04",
@@ -60,11 +63,12 @@
         "phase-4-rods.md": "42a58c1ca8142d1e3a34ab5a9d691743382fbc35f5ee8db9b09b014f8a5bc2ff",
         "phase-5-asterism.md": "a03e7600f8b2813d7ce4f4e452f9471a2bd021a457f6886f356a7958646f9a15",
         "phase-6-mechanics.md": "92a4b66733c773a39a67b77ee828f1a235b67e25eb574177c1ce914409a17eb9",
-        "phase-7-report.md": "62a9fd3ee1afd28876c98f338ca8adf9a73b7bbecf27a78887f99d96e1ddee93"
+        "phase-7-report.md": "62a9fd3ee1afd28876c98f338ca8adf9a73b7bbecf27a78887f99d96e1ddee93",
+        "SKILL.md": "35ec86df5105c34eb0c016c95227d9255f3b78929220c6aff2a0c43973bfc7ba"
       }
     },
     "dfxm": {
-      "n_files": 13,
+      "n_files": 14,
       "files": {
         "DIAGNOSIS.md": "c21d0c4d611cfd7175a03214d0eb67e7e1d467cb91e0907925ad2f11aaa907f6",
         "ENVELOPE.md": "6a000b48d837b16790afc95919f4af850f423a8d413150ae87a959733bbb9fa8",
@@ -78,11 +82,12 @@
         "phase-2-reduce.md": "c8d4c4a73d9db6ed3e83f896f97ef685e479a56548c69f678feb759f359dc50f",
         "phase-3-multireflection.md": "a00311cb397b3050f118cba5cc87a3b41c2a7cf83b7ee7ba59a5b5fe333c3d75",
         "phase-4-analyse.md": "4fb54c1308a2f1055d5e3cec6dfa49fb029852661eed665e40abade40b55108b",
-        "phase-5-report.md": "5931b28e45e19b7f43c0ae779e67786b03f307828a79fc0612abd451dbb01963"
+        "phase-5-report.md": "5931b28e45e19b7f43c0ae779e67786b03f307828a79fc0612abd451dbb01963",
+        "SKILL.md": "7e52bbc0a70d2c0f00836dadcd19d1cb225a8e84bdbfb4d312873bec48f08bfe"
       }
     },
     "ff-hedm": {
-      "n_files": 12,
+      "n_files": 13,
       "files": {
         "C_REFERENCE.md": "c1be08bf2426b22aee9e8f28359ac7435c5376a3ad776164a30fa265751a7f25",
         "DIAGNOSIS.md": "a432e006672a883335593680069cb7e77fc3bbd0319ee87113c1e052f1e4606a",
@@ -95,11 +100,12 @@
         "phase-2-configure.md": "3c642475c971b2e9b33b75d105da06011be52c2739566ee67bc5006ee4e0a634",
         "phase-3-run.md": "c612c3b248bc871709100fd3eab92887e31c3aeb81941d13265037730845e170",
         "phase-4-read-report.md": "6d40e7647e69c91fae7c60dc5fd4d9a378630dd49a35f0575f2ca6085231373c",
-        "phase-5-trust.md": "79bb60bf74f00d7542426c4ea375ac0ad58fb09648fa8b72ad6af5a042b5c2ac"
+        "phase-5-trust.md": "79bb60bf74f00d7542426c4ea375ac0ad58fb09648fa8b72ad6af5a042b5c2ac",
+        "SKILL.md": "2dfcd3e0bba0b53c8bfac865571f9f808addb335e98745c5c130a5eaa3b7b463"
       }
     },
     "nf-hedm": {
-      "n_files": 12,
+      "n_files": 13,
       "files": {
         "DIAGNOSIS.md": "db994e0be99c38f0375bf1820ced6547b33c53857196ce1e752c144a1def6518",
         "ENVELOPE.md": "cd29a60beac4c1b5d5b522327094cef175c63d2f17eb799e225aad1f7792a64c",
@@ -112,24 +118,26 @@
         "phase-2-frames.md": "29fe55fac22f52a4f3e691f703e8128ca9d547b531e8004b1352be2d01228587",
         "phase-3-geometry.md": "754b9672a0b519dadc3b4bdcf880f6ce8f59cbe6dc045a11203b4c1154ffc283",
         "phase-4-run.md": "2a2715e3febc8c9e7f84d6d7d07e4db4973278e3f7b44a99e8543ddf6a45ebe4",
-        "phase-5-read-report.md": "e238e2661dfa67916e5b7785e38fbe8a49bb298d256abe2b835985b1c855aa3e"
+        "phase-5-read-report.md": "e238e2661dfa67916e5b7785e38fbe8a49bb298d256abe2b835985b1c855aa3e",
+        "SKILL.md": "410c318e65e1196cba654e8a65aaecf64f8792cf4f6e6a3167bb627c32d6f743"
       }
     },
     "pdf": {
-      "n_files": 8,
+      "n_files": 9,
       "files": {
         "DIAGNOSIS.md": "f65c7a8f635029a4e72ae072babe8b6881d9d29f91cb0fb2feaacc4dce52ea8f",
         "ENVELOPE.md": "523fbf47c09ee94ab8a9a97883d03ea1b87d4e925b5b8211987a78f1904638f5",
-        "HARD_RULES.md": "52f44a0ee51fcbca85bcf5130ea7a025915cb924ca6bcb33256b62477725d2ac",
+        "HARD_RULES.md": "f2914014021b6d6a068071fcd73c3cfbb279b325260daab223c64e6f312b29ec",
         "LAB_NOTEBOOK.md": "1f95dc649fb9bfea7a730a891e704a83ff6548135bbeda4cd8b55bbbf888dc14",
-        "README.md": "6c4f0b254a1433e8ee32220909c78feb59ee1eb6c6cbef9db818d93fc7d2d7d1",
+        "README.md": "1457b7fa75282014815477beaac9faaf2cc0372f1433534000e33cc0e05789f6",
         "RUNBOOK.md": "efc328db4517ee3f3c3206aac31267edc03f346d7479705fcfe285a9249cd786",
         "phase-5-sq-gr.md": "18aa8761ed9192a3b886f3fbcc8438086cb3c58b2ad2fb567a347fbb93040784",
-        "phase-6-model.md": "aecde2d42ce920d38b4821ddbbfeeb1f70a29e03c68f207e600283a91c5e9d53"
+        "phase-6-model.md": "aecde2d42ce920d38b4821ddbbfeeb1f70a29e03c68f207e600283a91c5e9d53",
+        "SKILL.md": "be98484cac7a4155bdc7c6a207c2fcc1a2de7b30ecf3c234ee969630254cb9be"
       }
     },
     "pf-hedm": {
-      "n_files": 16,
+      "n_files": 17,
       "files": {
         "DIAGNOSIS.md": "f537564faede1f17320a6b8f3b2bfa051d394a0634315b79e34358e43732dbf0",
         "ENVELOPE.md": "b2377622f1e7633b2138e79f1252766a410a7ec9916fa719680b7f751619ec99",
@@ -146,11 +154,12 @@
         "phase-4-strain.md": "c03e3b6b495437a7f547e69f16cea6436f8dbabe61909a488c954254fea2c383",
         "phase-5-read-report.md": "e02cad7a1613ce591e4e0d3878753620f543b75bfcca4d8866ed6dad40c391c7",
         "phase-6-reconstruction.md": "1d019acf55d07e3635080940605de1f03f79336cf9bc3d1e23bdd6f813c6f134",
-        "phase-7-validation.md": "b399195ecdbd80f8a04207aa0ac4138a0286c67fbccb437c6dd08c2a60672444"
+        "phase-7-validation.md": "b399195ecdbd80f8a04207aa0ac4138a0286c67fbccb437c6dd08c2a60672444",
+        "SKILL.md": "70e51385b7b5e40a63e45bb5fb1258d642fc6cf87b572821f076c1c3c3bfd041"
       }
     },
     "snapshot-xrd": {
-      "n_files": 11,
+      "n_files": 12,
       "files": {
         "DIAGNOSIS.md": "b39673d20298df7efbbda1423e58278d75f3f633c7598757cfee7f918b71c6ec",
         "ENVELOPE.md": "8ce6fb66b40e634037f53c3cfbf79387781f910d594b68c09a769b047dd5a785",
@@ -162,11 +171,12 @@
         "phase-3-spots-and-controls.md": "488486a92b30d415bd6ac65f215ceea6f496b6114c66ca952640348de88b26bd",
         "phase-4-phase-test.md": "29815a4af3de1a5eef1ee5a8c3154aa03db4ba9dee86e825b9d8ea17a9fd6e54",
         "phase-5-traces.md": "284e7b0ee1c1df80b080d840a5b67b1f3e98acef98c859470e6e175f4c5e6210",
-        "phase-6-report.md": "30a2392ad760b762dcd53f4d736e1aff2d5b0c162269c378cfbfbcf28db66a6d"
+        "phase-6-report.md": "30a2392ad760b762dcd53f4d736e1aff2d5b0c162269c378cfbfbcf28db66a6d",
+        "SKILL.md": "a4e90eb4a859e77b2b618b031bb8b486d41e6e9224f28369dcd728e65c2d76c9"
       }
     },
     "solve-cell": {
-      "n_files": 7,
+      "n_files": 8,
       "files": {
         "ENVELOPE.md": "904ad14153af409fe4d50273bfb2a47492b0479a9431fe69557675a1c53020ea",
         "PACKAGE_NOTES.md": "4cc8f5717ca9ff3950f0b37030a823d4a2e5e5df6211aeb201df3cfb36d8d442",
@@ -174,11 +184,12 @@
         "phase-1-geometry.md": "210df6b5f2eb9cb6f605156250f6763b4c7a1e1918c19f56dc5ea9da1670748f",
         "phase-2-lattice.md": "793de8e2ee66a61151a0f45205991cef267f383ff6ee40a4c74529fb82318117",
         "phase-3-refine.md": "548044699607068adb908113a914bfc4d4def3cbcab874aa549738bc1f52e454",
-        "phase-4-phase-id.md": "3acdee490a38288daef584e34ec7927224d272370a3636c70d04bbe9535aee77"
+        "phase-4-phase-id.md": "3acdee490a38288daef584e34ec7927224d272370a3636c70d04bbe9535aee77",
+        "SKILL.md": "b799221b5a90eff80a918daee9fd9e5f7f26e2cc1ee2e1495f7911b44700a934"
       }
     },
     "sx": {
-      "n_files": 7,
+      "n_files": 8,
       "files": {
         "ADVICE.md": "bf4b66870e905cdc5b11a1dfa9658f91b2218044fdf482ce77eca5bd68249198",
         "ENVELOPE.md": "f17c7505876cec5d4ab2927e7a984fe76f7491d2191ca7022f56cc8e29f2746f",
@@ -186,37 +197,40 @@
         "README.md": "87bfa2931da51251e6446acbd643096dc33342977b81d1688870797f24117482",
         "phase-1-ingest-and-setup.md": "5535264d9109904a9e80726f615feb752fa253eda0ac126f8e41be0c7b25cc1f",
         "phase-2-reduce-and-merge.md": "04540ed6ac4fa543e0405b3655e1f85c57c984e973034799c89dd1c967cfab27",
-        "phase-3-refine.md": "4ba8980a35d5e1bd9f0d52e7f282bbabdfdf2ef16d0e8baf22dd4736a2aa5f78"
+        "phase-3-refine.md": "4ba8980a35d5e1bd9f0d52e7f282bbabdfdf2ef16d0e8baf22dd4736a2aa5f78",
+        "SKILL.md": "bae7fe5f1316a8b7cbac9843ded22e9e16dbd305a541892f4d5631e4bec50324"
       }
     },
     "tomo": {
-      "n_files": 6,
+      "n_files": 7,
       "files": {
         "COORDINATES.md": "719f931ba93d6a0f85a51880260dd9471064828ad52b68828afa9df0ba70e4e3",
         "DIAGNOSIS.md": "e0d4ec4d2a25dca7f84f629751f35cc8bd5a3cafac56c94fc9679a3b3fa9c955",
         "ENVELOPE.md": "9d3f93f0596dd348d21c04a59caaf5d3532953020fe7f996870461851196456a",
         "LAB_NOTEBOOK.md": "f597d4670ddf8df3d7f532882dc752af4cdf2e76d84f7b2e7615c7997bd4b783",
         "README.md": "64e3514e3fa347347ad5459455cd7ee581301f4d431e5fc243aaf3ac31e72d82",
-        "RUNBOOK.md": "30456cdaccad50a26667b1157f20f65ce4346d2e1cc1ed677c3721d46c7bc2a8"
+        "RUNBOOK.md": "30456cdaccad50a26667b1157f20f65ce4346d2e1cc1ed677c3721d46c7bc2a8",
+        "SKILL.md": "43b3740b3de6604e3daf84af75fac2a29dd7c12ca7d6cbdba101c96bd4a999cc"
       }
     },
     "xrd-ct": {
-      "n_files": 14,
+      "n_files": 15,
       "files": {
         "BEAMLINES.md": "1f4f616b19433de9fcee6a2fdf65f755ddb7047d757f06d416690a14547308c7",
         "DIAGNOSIS.md": "484942b96a6686445f170520a50a45f97ca9205ae52bb51f8e026fe0cf0ef013",
         "ENVELOPE.md": "b51cfc3f448314441f15104b2f95d4217263be24869c39c8486cdddaa68c09b9",
-        "LAB_NOTEBOOK.md": "1d3f92400f9433b891b21634a4f84e7c66947cc57587d29aa8121062c723b600",
-        "README.md": "28bc43078f54b36f6bef12d2fbc39a6cbf1bc8e610e7e232efe5f7686bc985ff",
-        "RUNBOOK.md": "736bb7d0c44e1a9575a30f588eb524fdf012abc3305ec5f4998dc726d1842ea9",
+        "LAB_NOTEBOOK.md": "6a23f15c1d797d09380d9c276f006d97f55176392bf088e7c3b480c29351e9e0",
+        "README.md": "6fa4ecd73b2baec3abe24c150a10e3a1c4eb76939173437b8955c4897dfd75c1",
+        "RUNBOOK.md": "392e0b683a2cb73b5a330137459e5d3dc68953df7ebc263c6d91e66a80957744",
         "phase-0-survey.md": "3f3e1a0cd0fd89c91a8dce9ebfd8ec0141f768c5f98b93671a77b5c400e17e46",
-        "phase-1-geometry.md": "400c5aba76e6ee16fb89c3305b2147d26c4c7751d8d7849126d2af3199910dd2",
+        "phase-1-geometry.md": "b0b183deaf775c6ef44cf4763f1cbc60e75ac1da24bbb0350fb91d6abf0e14f3",
         "phase-1a-reduce.md": "4653532054c12e521b28b0d26efcf2a17a6c785533da0c4f3d3fcc121bcbe9bf",
-        "phase-1b-reconstruct.md": "90ec93a2fdeb6e12ff42f10c68419655b8d54643b6f9d9f0afcd17f929cb5d1d",
+        "phase-1b-reconstruct.md": "6d3661d5d0052acf1c800d7db023f9d72635ed148c017973f7490bc544d3102d",
         "phase-2-extract.md": "3dd2d2c2cc5bcdbe0cceb88b90be9bae08abb1ce6880ff05433eefb360b84fdc",
         "phase-3-strain.md": "2924fbcbccd30bdc41fda37101c03e9fce6b8e2617cceeb0a03eaf883fd66c9c",
         "phase-4-texture.md": "279059e7d211de4b734576c65d4662e4c3b210014c7bcc64c48bf8434bbd80c0",
-        "phase-5-report.md": "66055020e23abf035e64eeb523899b33992d18e90527fec088efd10bb0846414"
+        "phase-5-report.md": "66055020e23abf035e64eeb523899b33992d18e90527fec088efd10bb0846414",
+        "SKILL.md": "a6f44817893f53cd6e366a3fda4d50110d46e351c42f7d95f48014758f0b46e6"
       }
     }
   }

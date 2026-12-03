@@ -524,6 +524,12 @@ def phase_doc(technique: str, phase: str) -> str:
 _SHARED_PHASE_TECHNIQUES = {"calibrate-integrate"}
 
 
+# Tools named for what they compute, not for the technique token.
+_TECHNIQUE_ALIASES: Dict[str, tuple] = {
+    "pdf": ("pair_distribution",),
+}
+
+
 def technique_for_tool(tool_name: str) -> str:
     """Which capsule a tool belongs to, derived from the tool name — NO per-tool
     table. Each capsule contributes its distinctive token (the first dir segment:
@@ -537,8 +543,22 @@ def technique_for_tool(tool_name: str) -> str:
     wins — the shared-phase capsule is a sub-step, not the technique."""
     if not tool_name:
         return ""
-    parts = set(re.split(r"[^a-z0-9]+", tool_name.lower()))
-    hits = [t for t in available_techniques() if t.split("-")[0].lower() in parts]
+    low = tool_name.lower()
+    parts = set(re.split(r"[^a-z0-9]+", low))
+    techs = list(available_techniques())
+    # Every distinctive segment of a technique name counts ('integrate' finds
+    # calibrate-integrate); segments shared by several names ('hedm', 'xrd') do
+    # not, so ff/nf/pf stay separable. Aliases cover tools named for what they
+    # compute rather than the technique (data, not code paths).
+    seg_count: Dict[str, int] = {}
+    for t in techs:
+        for seg in set(t.lower().split("-")):
+            seg_count[seg] = seg_count.get(seg, 0) + 1
+    hits = []
+    for t in techs:
+        segs = {seg for seg in t.lower().split("-") if seg_count.get(seg, 0) == 1}
+        if segs & parts or any(a in low for a in _TECHNIQUE_ALIASES.get(t, ())):
+            hits.append(t)
     if len(hits) > 1:
         non_shared = [t for t in hits if t not in _SHARED_PHASE_TECHNIQUES]
         if len(non_shared) == 1:
@@ -709,13 +729,38 @@ _SPINE_HEADER = (
 )
 
 
+def skill_doc(technique: str) -> str:
+    """The MIDAS developers' agent skill for this technique (SKILL.md, vendored from
+    MIDAS .claude/skills/), without its YAML front matter. "" when absent."""
+    t = _canon(technique)
+    if not t:
+        return ""
+    md = _read(t, "SKILL.md")
+    if md.startswith("---"):
+        end = md.find("\n---", 3)
+        if end != -1:
+            md = md[end + 4:]
+    return md.strip()
+
+
+_SKILL_HEADER = ("=== MIDAS skill: {tech} {commit} — the MIDAS developers' must-know list "
+                 "for this technique. Follow it; the spine below is the procedure. ===")
+
+
 def spine_context(technique: str) -> str:
-    """The README spine wrapped with a short header, for injecting into context.
+    """The MIDAS skill (when vendored) plus the README spine, each with a short
+    header, for injecting into context.
 
     Returns "" for an unknown technique so the caller can fall back cleanly."""
     md = spine(technique)
     if not md:
         return ""
     commit = (pin_info().get("midas_commit") or "")[:12]
-    hdr = _SPINE_HEADER.format(tech=_canon(technique), commit=f"@{commit}" if commit else "")
-    return "\n\n" + hdr + "\n" + md + "\n"
+    tag = f"@{commit}" if commit else ""
+    hdr = _SPINE_HEADER.format(tech=_canon(technique), commit=tag)
+    out = "\n\n" + hdr + "\n" + md + "\n"
+    sk = skill_doc(technique)
+    if sk:
+        out = ("\n\n" + _SKILL_HEADER.format(tech=_canon(technique), commit=tag)
+               + "\n" + sk + out)
+    return out

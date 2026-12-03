@@ -144,6 +144,12 @@ def main() -> int:
             p for p in cap.iterdir()
             if p.is_file() and p.suffix.lower() in TEXT_SUFFIXES
         )
+        # MIDAS also ships an agent skill per technique (.claude/skills/<name>/SKILL.md):
+        # a short must-know list written by the MIDAS developers that points at this
+        # doc set. APEXA injects it with the spine, so vendor it beside the capsule.
+        skill = midas / ".claude" / "skills" / name / "SKILL.md"
+        if skill.is_file():
+            src_files.append(skill)
         existing = {p.name for p in dst.iterdir() if p.is_file()} if dst.is_dir() else set()
         file_hashes: dict[str, str] = {}
 
