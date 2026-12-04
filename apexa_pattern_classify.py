@@ -1,0 +1,655 @@
+"""Classify one calibrated 2-D diffraction pattern: what analysis does it call for?
+
+Implements the decision tree in J. Almer's scattering-classification outline
+(MPE/CSX projects, 2024), using calibrated geometry as the baseline:
+
+  below threshold  -> stop (no sample signal in the calibrated area)
+  amorphous        -> PDF / SAXS
+  crystalline      -> identify phases from d-spacings; per phase and per ring,
+                      judge the azimuthal intensity:
+                        spotty   -> grain-resolved HEDM (MIDAS)
+                        smooth   -> powder / Rietveld
+                        textured -> powder with texture
+
+The ring statistics follow his 2018 "Internal_dec18" study (variance vs mean of
+the azimuthal intensity per hkl, with an FF-HEDM reconstruction as answer key)
+and his median-vs-mean observation (a median over azimuth suppresses spots).
+A rough grain size for a non-rotating measurement comes from Poisson counting of
+spots per ring. Every threshold is a named, provisional value, returned with the
+result, to be calibrated against the 2018 answer key.
+
+Inputs are arrays: the frame as MIDAS read it and per-pixel R (pixels) and eta
+(degrees) from MIDAS's forward geometry (_report_geometry_runner.py), so rings
+are located with tilts, distortion and ImTransOpt. numpy only.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+# Provisional thresholds (to be calibrated on internal_dec18).
+THRESHOLDS = {
+    "signal_sigma": 5.0,        # ring/peak must exceed background by this many noise sigma
+    "sharp_fwhm_deg": 0.5,      # radial FWHM (2-theta) below this is a Bragg peak
+    "broad_fwhm_deg": 1.5,      # above this, a hump counts as amorphous scattering
+    "smooth_cv": 0.10,          # noise-corrected azimuthal CV below this: smooth
+    "texture_lowfreq": 0.5,     # share of variance in harmonics 1..8 for 'textured'
+    "texture_median_mean": 0.6, # median/mean at or above this keeps it 'textured', not 'spotty'
+    "spot_sigma": 5.0,          # azimuthal bin above ring median by this many sigma = spot
+    "ring_snr_min": 3.0,        # ring mean / noise below this: not measurable
+    "overlap_fraction": 0.3,    # spot fraction above this: grain count is a lower bound
+}
+
+
+# ── crystallography (enough for phase matching) ─────────────────────────────
+
+def _d_spacing(h, k, l, a, b, c, al, be, ga):
+    al, be, ga = (math.radians(x) for x in (al, be, ga))
+    ca, cb, cg = math.cos(al), math.cos(be), math.cos(ga)
+    sa, sb, sg = math.sin(al), math.sin(be), math.sin(ga)
+    v = a * b * c * math.sqrt(1 - ca**2 - cb**2 - cg**2 + 2 * ca * cb * cg)
+    s11, s22, s33 = (b * c * sa) ** 2, (a * c * sb) ** 2, (a * b * sg) ** 2
+    s12 = a * b * c * c * (ca * cb - cg)
+    s23 = a * a * b * c * (cb * cg - ca)
+    s13 = a * b * b * c * (cg * ca - cb)
+    inv = (s11 * h * h + s22 * k * k + s33 * l * l + 2 * s12 * h * k + 2 * s23 * k * l
+           + 2 * s13 * h * l) / v**2
+    return 1.0 / math.sqrt(inv) if inv > 0 else float("inf")
+
+
+def _allowed(sg: int, h: int, k: int, l: int) -> bool:
+    if sg == 225:                                   # FCC
+        return (h % 2 == k % 2 == l % 2)
+    if sg == 229:                                   # BCC
+        return (h + k + l) % 2 == 0
+    if sg == 227:                                   # diamond
+        if not (h % 2 == k % 2 == l % 2):
+            return False
+        return (h % 2 == 1) or (h + k + l) % 4 == 0
+    if sg == 194:                                   # hcp: h-k = 3n with l odd is absent
+        return not ((h - k) % 3 == 0 and l % 2 == 1)
+    return True                                     # other groups: no extinctions applied
+
+
+def ring_list(sg: int, lattice: Sequence[float], wavelength_A: float,
+              two_theta_max_deg: float = 30.0, hmax: int = 8) -> List[Dict[str, Any]]:
+    """Distinct reflections (merged by d) with multiplicity, up to 2theta_max."""
+    a, b, c, al, be, ga = (list(lattice) + [None] * 6)[:6]
+    b = b or a; c = c or a; al = al or 90.0; be = be or 90.0; ga = ga or 90.0
+    groups: Dict[float, Dict[str, Any]] = {}
+    for h, k, l in itertools.product(range(-hmax, hmax + 1), repeat=3):
+        if (h, k, l) == (0, 0, 0) or not _allowed(sg, h, k, l):
+            continue
+        d = _d_spacing(h, k, l, a, b, c, al, be, ga)
+        s = wavelength_A / (2 * d)
+        if s >= 1:
+            continue
+        tth = 2 * math.degrees(math.asin(s))
+        if tth > two_theta_max_deg:
+            continue
+        key = round(d, 4)
+        g = groups.setdefault(key, {"d_A": d, "two_theta_deg": tth, "multiplicity": 0,
+                                    "hkl": None})
+        g["multiplicity"] += 1
+        if 195 <= sg <= 230:
+            lab = tuple(sorted((abs(h), abs(k), abs(l)), reverse=True))
+        else:
+            lab = (h, k, l) if min(h, k, l) >= 0 else None
+        if lab is not None and (g["hkl"] is None or lab > g["hkl"]):
+            g["hkl"] = lab
+    out = sorted(groups.values(), key=lambda g: g["d_A"], reverse=True)
+    for g in out:
+        g["hkl"] = g["hkl"] or (0, 0, 0)
+    return out
+
+
+def parse_phases(spec: str) -> List[Dict[str, Any]]:
+    """'Ni:225:3.52' or 'Ti:194:2.95,4.686' or 'name:sg:a,b,c,al,be,ga'; ';'-separated."""
+    out = []
+    for item in [s for s in (spec or "").split(";") if s.strip()]:
+        parts = item.strip().split(":")
+        if len(parts) != 3:
+            raise ValueError(f"phase '{item}' must be name:spacegroup:lattice")
+        name, sg, lat = parts[0].strip(), int(parts[1]), [float(x) for x in parts[2].split(",")]
+        if sg in range(168, 195) and len(lat) == 2:
+            lat = [lat[0], lat[0], lat[1], 90.0, 90.0, 120.0]
+        out.append({"name": name, "space_group": sg, "lattice": lat})
+    return out
+
+
+# ── profiles ────────────────────────────────────────────────────────────────
+
+def _robust_sigma(x: np.ndarray) -> float:
+    x = x[np.isfinite(x)]
+    if x.size < 3:
+        return float("nan")
+    return float(1.4826 * np.median(np.abs(np.diff(x))) / math.sqrt(2)) or float(np.std(x))
+
+
+def radial_profiles(img, R, valid, r_max: Optional[float] = None):
+    r = np.floor(R[valid]).astype(int)
+    v = img[valid].astype(float)
+    n = int(r.max()) + 1 if r_max is None else int(r_max) + 1
+    keep = r < n
+    r, v = r[keep], v[keep]
+    cnt = np.bincount(r, minlength=n)
+    mean = np.bincount(r, weights=v, minlength=n) / np.maximum(cnt, 1)
+    mean[cnt == 0] = np.nan
+    return np.arange(n) + 0.5, mean, cnt
+
+
+def _baseline(y: np.ndarray, win: int = 51) -> np.ndarray:
+    """Running low envelope (min filter then mean filter) as a background estimate."""
+    yy = np.where(np.isfinite(y), y, np.nanmedian(y))
+    half = win // 2
+    pad = np.pad(yy, half, mode="edge")
+    mins = np.array([pad[i:i + win].min() for i in range(len(yy))])
+    k = np.ones(win) / win
+    return np.convolve(np.pad(mins, half, mode="edge"), k, mode="valid")
+
+
+def pixel_noise(img: np.ndarray, valid: np.ndarray) -> float:
+    """Robust per-pixel noise from neighbouring-pixel differences (rings and spots
+    barely affect a median of differences)."""
+    d = np.diff(img, axis=1)[valid[:, 1:] & valid[:, :-1]]
+    d = d[np.isfinite(d)]
+    return float(1.4826 * np.median(np.abs(d - np.median(d))) / math.sqrt(2)) if d.size else float("nan")
+
+
+MIN_BIN_PIXELS = 50
+MIN_REL_HEIGHT = 0.0025
+SHARP_WINDOW = 61
+
+
+def _runmed(y: np.ndarray, win: int) -> np.ndarray:
+    win = max(3, win | 1)
+    yy = np.where(np.isfinite(y), y, np.nanmedian(y))
+    pad = np.pad(yy, win // 2, mode="edge")
+    return np.median(np.lib.stride_tricks.sliding_window_view(pad, win), axis=1)
+
+
+def find_peaks(r, prof, sigma, thr, cnt=None, broad=False) -> List[Dict[str, float]]:
+    """Peaks above a baseline. Sharp mode: profile minus a running median (narrow
+    Bragg peaks stand out). Broad mode: running-median-smoothed profile minus a wide
+    low envelope (amorphous humps). ``sigma`` is per-pixel noise; with ``cnt`` each
+    radial bin's noise is sigma/sqrt(pixels in bin), and sparse bins are skipped."""
+    if broad:
+        sm = _runmed(prof, 31)
+        base = _baseline(sm, win=max(101, (len(prof) // 3) | 1))
+        ex = sm - base
+    else:
+        base = _runmed(prof, SHARP_WINDOW)
+        ex = prof - base
+        # A real Bragg peak also stands out against the local level, not only the
+        # noise: this keeps the curvature of a broad hump from reading as a peak.
+        ex = np.where(ex >= MIN_REL_HEIGHT * np.abs(base), ex, np.nan)
+    if cnt is None:
+        sig_bin = np.full(len(ex), sigma)
+    else:
+        sig_bin = sigma / np.sqrt(np.maximum(cnt, 1))
+        ex = np.where(cnt >= MIN_BIN_PIXELS, ex, np.nan)
+    peaks = []
+    i, n = 1, len(ex)
+    while i < n - 1:
+        if np.isfinite(ex[i]) and ex[i] > thr * sig_bin[i] and ex[i] >= np.nan_to_num(ex[i - 1], nan=-np.inf) \
+                and ex[i] >= np.nan_to_num(ex[i + 1], nan=-np.inf):
+            half = ex[i] / 2
+            lo = i
+            while lo > 0 and np.isfinite(ex[lo]) and ex[lo] > half:
+                lo -= 1
+            hi = i
+            while hi < n - 1 and np.isfinite(ex[hi]) and ex[hi] > half:
+                hi += 1
+            # In sharp mode a feature as wide as the median window is not resolved by
+            # the detrend (it is the flattened top of a broad hump): skip it.
+            if broad or (hi - lo) <= SHARP_WINDOW // 3:
+                peaks.append({"r_px": float(r[i]), "height": float(ex[i]), "fwhm_px": float(hi - lo)})
+            i = hi + 1
+        else:
+            i += 1
+    return peaks
+
+
+def ring_azimuth(img, R, eta, valid, r0: float, half_w: float, eta_bin: float):
+    """Azimuthal profile of a ring (mean in r0±half_w per eta bin) minus the local
+    background from flanking annuli in the same eta bin; noise per bin from the flanks."""
+    nb = int(round(360.0 / eta_bin))
+    e = np.floor(((eta + 180.0) % 360.0) / eta_bin).astype(int).clip(0, nb - 1)
+    ring = valid & (np.abs(R - r0) <= half_w)
+    flank = valid & (np.abs(R - r0) > half_w + 1) & (np.abs(R - r0) <= 3 * half_w + 2)
+
+    def stat(mask):
+        idx, val = e[mask], img[mask].astype(float)
+        c = np.bincount(idx, minlength=nb)
+        s = np.bincount(idx, weights=val, minlength=nb)
+        s2 = np.bincount(idx, weights=val * val, minlength=nb)
+        m = s / np.maximum(c, 1)
+        var = s2 / np.maximum(c, 1) - m * m
+        m[c == 0] = np.nan
+        return m, np.maximum(var, 0), c
+
+    mr, _, cr = stat(ring)
+    mf, vf, cf = stat(flank)
+    prof = mr - mf
+    noise = np.sqrt(vf / np.maximum(cr, 1))
+    # Bins the detector edge (or a mask) cuts short average only part of the ring.
+    full = np.median(cr[cr > 0]) if (cr > 0).any() else 0
+    prof[(cr < 0.7 * full) | (cf == 0)] = np.nan
+    return prof, noise
+
+
+MIN_COVERAGE = 0.1
+
+
+def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[str, Any]:
+    ok = np.isfinite(prof)
+    p, s = prof[ok], noise[ok]
+    out: Dict[str, Any] = {"coverage": float(ok.mean()), "eta_bin_deg": eta_bin}
+    if p.size < 20 or ok.mean() < MIN_COVERAGE:
+        out["class"] = "not measurable"
+        out["reason"] = "too little azimuthal coverage"
+        return out
+    mean, med = float(np.mean(p)), float(np.median(p))
+    sig = float(np.median(s)) if s.size else float("nan")
+    var = float(np.var(p))
+    out.update(mean=mean, median=med, variance=var, noise=sig,
+               snr=mean / sig if sig > 0 else float("inf"))
+    if not (mean > 0) or out["snr"] < THRESHOLDS["ring_snr_min"]:
+        out["class"] = "not measurable"
+        out["reason"] = f"ring signal/noise {out['snr']:.2g} below {THRESHOLDS['ring_snr_min']}"
+        return out
+    cv = math.sqrt(max(var - sig * sig, 0.0)) / mean
+    # Share of the azimuthal variance that survives smoothing over ~1/16 of a turn
+    # (harmonics up to ~8): texture is slow, spots are sharp. Gap-aware.
+    nb = len(prof)
+    k = max(3, int(round(nb / 16)) | 1)
+    w = np.ones(k)
+    filled = np.where(ok, prof, 0.0)
+    num = np.convolve(np.concatenate([filled[-k:], filled, filled[:k]]), w, "same")[k:-k]
+    den = np.convolve(np.concatenate([ok[-k:], ok, ok[:k]]).astype(float), w, "same")[k:-k]
+    smooth = np.where(den > 0, num / np.maximum(den, 1e-12), np.nan)[ok]
+    lowf = float(np.var(smooth) / var) if var > 0 else 0.0
+    thr = med + THRESHOLDS["spot_sigma"] * max(sig, 1e-12)
+    above = np.where(ok, prof > thr, False)
+    runs = int(np.sum(above & ~np.roll(above, 1)))
+    out.update(cv=cv, median_over_mean=med / mean, lowfreq_fraction=lowf,
+               spot_fraction=float(above[ok].mean()), n_spots=runs,
+               kurtosis=float(np.mean((p - mean) ** 4) / var**2 - 3) if var > 0 else 0.0)
+    if cv < THRESHOLDS["smooth_cv"]:
+        out["class"] = "smooth"
+    elif lowf >= THRESHOLDS["texture_lowfreq"] and med / mean >= THRESHOLDS["texture_median_mean"]:
+        out["class"] = "textured"
+    else:
+        out["class"] = "spotty"
+    return out
+
+
+def grain_size_estimate(n_spots: int, multiplicity: int, two_theta_deg: float,
+                        coverage: float, volume_um3: float, omega_range_deg: float,
+                        intrinsic_deg: float = 0.05) -> Optional[Dict[str, float]]:
+    """Poisson counting for a non-rotating sample: a grain diffracts into a ring when
+    one of its m plane normals lies within the angular acceptance Delta, so the
+    diffracting fraction is p = m cos(theta) Delta / 2 (random texture). Grains in
+    the beam N = n_spots / (p * coverage); grain diameter from V / N."""
+    if n_spots < 1 or volume_um3 <= 0 or multiplicity < 1 or coverage <= 0:
+        return None
+    delta = math.radians(max(omega_range_deg, 0.0) + intrinsic_deg)
+    p = multiplicity * math.cos(math.radians(two_theta_deg / 2)) * delta / 2
+    n_grains = n_spots / (p * coverage)
+    d = (6 * volume_um3 / (math.pi * n_grains)) ** (1 / 3)
+    return {"diffracting_fraction": p, "grains_in_beam": n_grains, "grain_diameter_um": d}
+
+
+# ── the decision ────────────────────────────────────────────────────────────
+
+def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray, *,
+             wavelength_A: float, lsd_um: float, px_um: float,
+             phases: Sequence[Dict[str, Any]] = (), eta_bin_deg: float = 0.25,
+             beam_um: Tuple[float, float] = (0.0, 0.0), thickness_um: float = 0.0,
+             omega_range_deg: float = 0.0) -> Dict[str, Any]:
+    def tth(r_px):
+        return math.degrees(math.atan(r_px * px_um / lsd_um))
+
+    def r_of(tth_deg):
+        return lsd_um * math.tan(math.radians(tth_deg)) / px_um
+
+    valid = valid & np.isfinite(img) & np.isfinite(R) & np.isfinite(eta)
+    r, prof, cnt = radial_profiles(img, R, valid)
+    sigma = pixel_noise(img, valid)
+    peaks = find_peaks(r, prof, sigma, THRESHOLDS["signal_sigma"], cnt)
+    for pk in peaks:
+        pk["two_theta_deg"] = tth(pk["r_px"])
+        pk["fwhm_deg"] = tth(pk["r_px"] + pk["fwhm_px"] / 2) - tth(pk["r_px"] - pk["fwhm_px"] / 2)
+        pk["d_A"] = wavelength_A / (2 * math.sin(math.radians(pk["two_theta_deg"] / 2)))
+    humps = find_peaks(r, prof, sigma, THRESHOLDS["signal_sigma"], cnt, broad=True)
+    for pk in humps:
+        pk["two_theta_deg"] = tth(pk["r_px"])
+        pk["fwhm_deg"] = tth(pk["r_px"] + pk["fwhm_px"] / 2) - tth(pk["r_px"] - pk["fwhm_px"] / 2)
+    sharp = [p for p in peaks if p["fwhm_deg"] < THRESHOLDS["sharp_fwhm_deg"]]
+    broad = [p for p in humps if p["fwhm_deg"] >= THRESHOLDS["broad_fwhm_deg"]]
+    bg = float(np.nanmedian(img[valid])) if valid.any() else float("nan")
+    result: Dict[str, Any] = {"thresholds": dict(THRESHOLDS), "pixel_noise": sigma,
+                              "peaks": peaks, "background_median": bg}
+
+    result["broad_features"] = broad
+    if not sharp and not broad:
+        result.update(category="below_threshold",
+                      recommendation="No analysis: no signal above background in the calibrated "
+                                     "area (sample out of the beam, beam off, or too weak).")
+        return result
+    if broad and not sharp:
+        result.update(category="amorphous",
+                      recommendation="Amorphous scattering only: PDF (compute_pair_distribution) "
+                                     "or a SAXS fit; no Bragg analysis.")
+        return result
+
+    two_theta_max = tth(float(np.nanmax(R[valid]))) if valid.any() else 30.0
+    phase_results = []
+    claimed = set()
+    for ph in phases:
+        rings = ring_list(ph["space_group"], ph["lattice"], wavelength_A, two_theta_max)
+        tol = max(tth(3.0) - tth(0.0), 0.02)
+        matched = []
+        for rg in rings:
+            near = [i for i, p in enumerate(sharp) if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol]
+            if near:
+                claimed.update(near)
+                matched.append((rg, sharp[near[0]]))
+        if not matched:
+            phase_results.append({"name": ph["name"], "matched_rings": 0, "class": "absent"})
+            continue
+        ring_out = []
+        for rg, pk in matched:
+            r0 = r_of(rg["two_theta_deg"])
+            half_w = max(3.0, 0.6 * pk["fwhm_px"])
+            # At least ~60 pixels per azimuthal bin, so pixel sampling of a narrow
+            # ring is not mistaken for spottiness; spots are counted as runs anyway.
+            ebin = max(eta_bin_deg, math.degrees(60.0 / (max(r0, 1.0) * 2 * half_w)))
+            aprof, noise = ring_azimuth(img, R, eta, valid, r0, half_w, ebin)
+            m = ring_metrics(aprof, noise, ebin)
+            m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
+                     multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]))
+            if m.get("class") == "spotty" and beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0:
+                g = grain_size_estimate(m["n_spots"], rg["multiplicity"], rg["two_theta_deg"],
+                                        m["coverage"], beam_um[0] * beam_um[1] * thickness_um,
+                                        omega_range_deg)
+                if g:
+                    g["lower_bound_only"] = m["spot_fraction"] > THRESHOLDS["overlap_fraction"]
+                    m["grain_estimate"] = g
+            m["_profile"] = aprof
+            ring_out.append(m)
+        classes = [x["class"] for x in ring_out if x["class"] != "not measurable"]
+        if not classes:
+            pclass = "not measurable"
+        else:
+            top = max(set(classes), key=classes.count)
+            # A clear majority (>= 2/3 of measurable rings) decides; otherwise say mixed.
+            pclass = top if classes.count(top) >= 2 * len(classes) / 3 else (
+                f"mixed ({', '.join(f'{c}: {classes.count(c)}' for c in sorted(set(classes)))})")
+        diam = [x["grain_estimate"]["grain_diameter_um"] for x in ring_out if x.get("grain_estimate")]
+        phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
+                              "matched_rings": len(ring_out), "predicted_rings": len(rings),
+                              "class": pclass, "rings": ring_out,
+                              "grain_diameter_um_median": float(np.median(diam)) if diam else None})
+    unassigned = [p for i, p in enumerate(sharp) if i not in claimed]
+
+    recs = []
+    for pr in phase_results:
+        c = pr["class"]
+        if c.startswith("spotty"):
+            recs.append(f"{pr['name']}: spotty -> grain-resolved HEDM (FF: run_ff_hedm_full_workflow; "
+                        "NF for spatial maps).")
+        elif c.startswith("smooth"):
+            recs.append(f"{pr['name']}: smooth rings -> powder: integrate (midas_integrate_series) "
+                        "then Rietveld (refine_pattern).")
+        elif c.startswith("textured"):
+            recs.append(f"{pr['name']}: textured -> powder/Rietveld with a texture model.")
+        elif c.startswith("mixed"):
+            recs.append(f"{pr['name']}: rings disagree ({c}); inspect the per-ring table before choosing.")
+    if not phases:
+        recs.append("No candidate phase given: d-spacings listed for phase identification; "
+                    "pass phases='name:spacegroup:lattice' to classify ring by ring.")
+    if unassigned:
+        recs.append(f"{len(unassigned)} sharp peak(s) match no candidate phase: another phase present?")
+    if broad:
+        recs.append("Broad scattering is also present: an amorphous component (PDF) alongside Bragg peaks.")
+    result.update(category="crystalline" + (" + amorphous" if broad else ""),
+                  phases=phase_results, unassigned_peaks=unassigned,
+                  recommendation=" ".join(recs))
+    return result
+
+
+# ── run on a file (geometry from MIDAS) and save for the report ─────────────
+
+def _read_params(path) -> Dict[str, List[str]]:
+    out: Dict[str, List[str]] = {}
+    for line in open(path, errors="replace"):
+        tok = line.split("#", 1)[0].replace(";", " ").split()
+        if tok:
+            out.setdefault(tok[0], []).append(" ".join(tok[1:]))
+    return out
+
+
+def _decompress(path: str, workdir: str) -> str:
+    import bz2
+    import os
+    import shutil
+    if not path.endswith(".bz2"):
+        return path
+    os.makedirs(workdir, exist_ok=True)
+    dst = os.path.join(workdir, os.path.basename(path)[:-4])
+    if not (os.path.exists(dst) and os.path.getsize(dst) > 0):
+        tmp = dst + ".part"
+        with bz2.open(path, "rb") as src, open(tmp, "wb") as out:
+            shutil.copyfileobj(src, out, 16 * 1024 * 1024)
+        os.replace(tmp, dst)
+    return dst
+
+
+def _approx_geometry(params, shape):
+    """Fallback without MIDAS: beam centre + distance, no tilts or distortion."""
+    bcy, bcz = (float(x) for x in params["BC"][0].split()[:2])
+    nz, ny = shape
+    zz, yy = np.mgrid[0:nz, 0:ny].astype(float)
+    dy, dz = yy - bcy, zz - bcz
+    return np.hypot(dy, dz), np.degrees(np.arctan2(dz, dy))
+
+
+def _read_frames_basic(path, skip, count):
+    p = str(path).lower()
+    if ".ge" in p:
+        raw = np.fromfile(path, dtype="<u2")
+        n = 2048 * 2048
+        frames = (raw.size - 4096) // n
+        data = raw[4096:4096 + frames * n].reshape(frames, 2048, 2048)
+    elif p.endswith((".tif", ".tiff")):
+        import tifffile
+        data = np.asarray(tifffile.imread(path))
+        data = data[None] if data.ndim == 2 else data
+    else:
+        import h5py
+        with h5py.File(path, "r") as f:
+            data = np.asarray(f["exchange/data"])
+    data = data[skip: skip + count] if count else data[skip:]
+    return data.astype(float).mean(axis=0)
+
+
+def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
+                dark_file: str = "", skip_frame: int = 0, frame_count: int = 0,
+                eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
+                omega_range_deg: float = 0.0, data_loc: str = "exchange/data",
+                geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
+    import json
+    import os
+    os.makedirs(out_dir, exist_ok=True)
+    params = _read_params(param_file)
+    image = _decompress(image_file, os.path.join(out_dir, "_input"))
+    dark = _decompress(dark_file, os.path.join(out_dir, "_input")) if dark_file else ""
+    im_trans = (params.get("ImTransOpt") or ["0"])[0]
+    geo = None
+    if geometry_runner is not None:
+        geo = geometry_runner({
+            "refined_param_file": param_file, "image_file": image, "dark_file": dark,
+            "frame_selection": {"data_loc": data_loc, "skip_frame": skip_frame,
+                                "frame_count_requested": frame_count, "frame_reduce": "mean"},
+            "im_trans_applied": im_trans}, os.path.join(out_dir, "_geometry"))
+    geometry_note = ""
+    if geo and geo.get("status") == "success":
+        a = np.load(geo["arrays"])
+        img, R, eta = a["image"].astype(float), a["R_px"].astype(float), a["eta_deg"].astype(float)
+        mask = a["mask"].astype(bool)
+        wl, lsd, px = float(geo["wavelength_A"]), float(geo["Lsd_um"]), float(geo["px_um"])
+        geometry_note = (f"MIDAS forward geometry (tilts, distortion, ImTransOpt {geo.get('im_trans_applied')}) "
+                         f"via {geo.get('interpreter', '')}")
+    else:
+        why = (geo or {}).get("why") or (geo or {}).get("error") or "no MIDAS geometry runner"
+        img = _read_frames_basic(image, skip_frame, frame_count)
+        if dark:
+            img = img - _read_frames_basic(dark, skip_frame, 0)
+        R, eta = _approx_geometry(params, img.shape)
+        mask = np.zeros(img.shape, bool)
+        wl = float(params["Wavelength"][0].split()[0])
+        lsd = float(params["Lsd"][0].split()[0])
+        px = float(params["px"][0].split()[0])
+        geometry_note = (f"APPROXIMATE geometry (beam centre + distance only; no tilts, distortion or "
+                         f"ImTransOpt): {why}")
+    valid = ~mask & (R > 0)
+    res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
+                   phases=parse_phases(phases), eta_bin_deg=eta_bin_deg, beam_um=tuple(beam_um),
+                   thickness_um=thickness_um, omega_range_deg=omega_range_deg)
+    res.update(image_file=image_file, param_file=param_file, geometry=geometry_note,
+               frames={"skip": skip_frame, "count": frame_count or "all"},
+               wavelength_A=wl, lsd_um=lsd, px_um=px)
+    # arrays for the report: preview, cake, radial profile, ring profiles
+    step = max(1, img.shape[0] // 512)
+    r_bins = np.arange(0, int(np.nanmax(R[valid])) + 2)
+    rr, prof, _ = radial_profiles(img, R, valid)
+    e_idx = np.floor((eta[valid] + 180) % 360).astype(int).clip(0, 359)
+    r_idx = np.floor(R[valid]).astype(int).clip(0, len(r_bins) - 1)
+    cake_sum = np.zeros((len(r_bins), 360)); cake_n = np.zeros_like(cake_sum)
+    np.add.at(cake_sum, (r_idx, e_idx), img[valid]); np.add.at(cake_n, (r_idx, e_idx), 1)
+    cake = np.where(cake_n > 0, cake_sum / np.maximum(cake_n, 1), np.nan)
+    ring_arrays = {}
+    for ph in res.get("phases", []):
+        for i, rg in enumerate(ph.get("rings", [])):
+            prof_i = rg.pop("_profile", None)
+            if prof_i is not None:
+                ring_arrays[f"ring_{ph['name']}_{i}"] = np.asarray(prof_i, dtype="float32")
+    np.savez_compressed(os.path.join(out_dir, "pattern_classification.npz"),
+                        preview=img[::step, ::step].astype("float32"),
+                        R_preview=R[::step, ::step].astype("float32"), cake=cake.astype("float32"),
+                        radial_r=rr.astype("float32"), radial=prof.astype("float32"), **ring_arrays)
+    with open(os.path.join(out_dir, "pattern_classification.json"), "w") as f:
+        json.dump(res, f, indent=2, default=float)
+    # Decompressed GE files are ~90 MB each; a beam-size series would fill a quota.
+    if not keep_decompressed:
+        for made, src in ((image, image_file), (dark, dark_file)):
+            if made and made != src and os.path.exists(made):
+                os.remove(made)
+        for d in ("_input", os.path.join("_geometry")):
+            try:
+                os.rmdir(os.path.join(out_dir, d))
+            except OSError:
+                pass
+    res["outputs"] = {"json": os.path.join(out_dir, "pattern_classification.json"),
+                      "arrays": os.path.join(out_dir, "pattern_classification.npz")}
+    return res
+
+
+# ── plate provider for apexa_report.build_report ───────────────────────────
+
+def classification_plates(run_dir: str):
+    import json
+    from pathlib import Path
+    from apexa_report import Plate, Finding, Tile, _png, _mpl
+    jp = Path(run_dir) / "pattern_classification.json"
+    if not jp.is_file():
+        return None
+    res = json.loads(jp.read_text())
+    arr = np.load(Path(run_dir) / "pattern_classification.npz")
+    plt = _mpl()
+    plates, finds = [], []
+    lsd, px = res.get("lsd_um"), res.get("px_um")
+
+    def r_of(tth):
+        return lsd * math.tan(math.radians(tth)) / px
+
+    prev, Rp = arr["preview"], arr["R_preview"]
+    fig, ax = plt.subplots(figsize=(5.2, 4.8))
+    ax.imshow(np.log10(np.clip(prev - np.nanmin(prev) + 1, 1, None)), cmap="gray", origin="upper")
+    scale = Rp.shape[0] / max(prev.shape[0], 1)
+    colors = ["#e4572e", "#29a19c", "#f3a712", "#a8c686"]
+    for k, ph in enumerate(res.get("phases", [])):
+        for rg in ph.get("rings", []):
+            ax.contour(Rp, levels=[rg["r_px"]], colors=[colors[k % 4]], linewidths=0.6)
+    ax.set_title("Raw frame (log), matched rings from the calibrated geometry", fontsize=8)
+    plates.append(Plate(key="cls_raw", title="Raw frame with matched rings",
+                        subtitle=res.get("geometry", ""), png_b64=_png(fig)))
+
+    cake = arr["cake"]
+    fig, ax = plt.subplots(figsize=(5.2, 4.2))
+    finite = cake[np.isfinite(cake)]
+    vmin, vmax = (np.percentile(finite, [1, 99.5]) if finite.size else (0, 1))
+    ax.imshow(cake.T, aspect="auto", origin="lower", extent=[0, cake.shape[0], -180, 180],
+              cmap="viridis", vmin=vmin, vmax=vmax)
+    ax.set_xlabel("R (px)"); ax.set_ylabel("η (deg)")
+    plates.append(Plate(key="cls_cake", title="Cake (R × η)",
+                        subtitle="Mean intensity per 1 px × 1° bin. Spotty rings break into "
+                                 "dots along η; smooth rings are continuous.", png_b64=_png(fig)))
+
+    fig, ax = plt.subplots(figsize=(5.6, 3.2))
+    ax.plot(arr["radial_r"], arr["radial"], lw=0.8, color="#3b5b7a")
+    for k, ph in enumerate(res.get("phases", [])):
+        for rg in ph.get("rings", []):
+            ax.axvline(rg["r_px"], color=colors[k % 4], lw=0.6, alpha=0.8)
+    for pk in res.get("unassigned_peaks", []):
+        ax.axvline(pk["r_px"], color="#888888", lw=0.6, ls=":")
+    ax.set_xlabel("R (px)"); ax.set_ylabel("mean intensity")
+    plates.append(Plate(key="cls_radial", title="Radial profile",
+                        subtitle="Coloured lines: matched rings per phase; dotted: sharp peaks no "
+                                 "candidate phase explains.", png_b64=_png(fig)))
+
+    keys = [k for k in arr.files if k.startswith("ring_")][:6]
+    if keys:
+        fig, axes = plt.subplots(len(keys), 1, figsize=(5.6, 1.1 * len(keys) + 0.6), sharex=True)
+        axes = np.atleast_1d(axes)
+        for a, key in zip(axes, keys):
+            y = arr[key]
+            a.plot(np.linspace(-180, 180, len(y), endpoint=False), y, lw=0.7, color="#2f6f6f")
+            a.set_ylabel(key.split("_", 2)[-1], fontsize=7)
+        axes[-1].set_xlabel("η (deg)")
+        plates.append(Plate(key="cls_rings", title="Azimuthal intensity per ring",
+                            subtitle="Background-subtracted ring intensity against η; these "
+                                     "profiles carry the spotty / smooth / textured decision.",
+                            png_b64=_png(fig)))
+
+    finds.append(Finding(title=f"Category: {res.get('category')}",
+                         body=res.get("recommendation", ""), severity="solid", tag="classify"))
+    for ph in res.get("phases", []):
+        rows = []
+        for rg in ph.get("rings", []):
+            h = "".join(str(x) for x in rg.get("hkl", []))
+            if rg.get("class") == "not measurable":
+                rows.append(f"{h}: not measurable ({rg.get('reason', '')})")
+                continue
+            ge = rg.get("grain_estimate")
+            rows.append(f"{h}: {rg['class']} — CV {rg['cv']:.2f}, median/mean {rg['median_over_mean']:.2f}, "
+                        f"slow-variance share {rg['lowfreq_fraction']:.2f}, spots {rg['n_spots']}"
+                        + (f", grain ≈ {ge['grain_diameter_um']:.0f} µm"
+                           + (" (lower bound: spots overlap)" if ge.get("lower_bound_only") else "")
+                           if ge else ""))
+        finds.append(Finding(title=f"{ph['name']}: {ph['class']} ({ph.get('matched_rings', 0)} rings matched)",
+                             body="; ".join(rows) or "no ring of this phase found",
+                             severity="solid" if not str(ph["class"]).startswith("mixed") else "warn",
+                             tag="classify"))
+    finds.append(Finding(title="Thresholds are provisional",
+                         body="Decision thresholds: " + ", ".join(f"{k} {v}" for k, v in res.get("thresholds", {}).items())
+                              + ". To be calibrated against the 2018 internal_dec18 HEDM answer key.",
+                         severity="roadmap", tag="classify"))
+    tiles = [Tile("Category", str(res.get("category", "—"))),
+             Tile("Sharp peaks", str(len(res.get("peaks", [])))),
+             Tile("Phases", ", ".join(f"{p['name']}: {p['class']}" for p in res.get("phases", [])) or "—")]
+    return plates, finds, tiles, {"json": str(jp)}

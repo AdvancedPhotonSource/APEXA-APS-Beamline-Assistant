@@ -91,6 +91,8 @@ _DOMAIN_HINTS: Dict[str, tuple[str, ...]] = {
     "plot":      ("plot", "visualize", "view", "image", "heatmap", "contour", "render"),
     "pdf":       ("pdf", "pair distribution", "g(r)", "structure factor"),
     "report":    ("report", "summary", "verify", "diagnostics", "html"),
+    "classif":   ("classify", "classification", "powder or hedm", "spotty", "smooth", "textured",
+                  "amorphous", "grain size", "grain statistics", "which analysis", "what kind of data"),
     "export":    ("export", "results", "deliverable"),
     "download":  ("export", "results"),
     "laptop":    ("export", "results"),

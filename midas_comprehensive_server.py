@@ -10219,6 +10219,82 @@ async def run_midas_viewer(
 
 
 @mcp.tool()
+async def classify_diffraction_pattern(
+    image_file: str,
+    param_file: str,
+    out_dir: str,
+    phases: str = "",
+    dark_file: str = "",
+    skip_frame: int = 0,
+    frame_count: int = 0,
+    eta_bin_deg: float = 0.25,
+    beam_h_um: float = 0.0,
+    beam_v_um: float = 0.0,
+    thickness_um: float = 0.0,
+    omega_range_deg: float = 0.0,
+) -> str:
+    """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
+
+    J. Almer's decision tree: below threshold (stop) / amorphous (PDF) /
+    crystalline -> phases from d-spacings -> per phase and per ring, spotty
+    (grain-resolved HEDM) vs smooth (powder/Rietveld) vs textured. For a spotty
+    ring with beam size and thickness given, a rough grain size for a
+    NON-rotating measurement from Poisson spot counting. Rings are located with
+    MIDAS's forward geometry from the calibrated parameter file (tilts,
+    distortion, ImTransOpt); without MIDAS it falls back to beam-centre +
+    distance geometry and says so. Thresholds are provisional (returned).
+
+    Args:
+        image_file: frame file (.ge*, .tif, .h5; .bz2 is decompressed into out_dir/_input).
+        param_file: CALIBRATED MIDAS parameter file (refined geometry).
+        out_dir: new analysis folder (not the raw-data tree); gets
+            pattern_classification.json/.npz. Run generate_run_report on it for figures.
+        phases: candidate phases 'name:spacegroup:lattice', ';'-separated, e.g.
+            'Ni:225:3.524' or 'Ti:194:2.95,4.686'. Empty: d-spacings only.
+        dark_file: dark frames to subtract.
+        skip_frame, frame_count: frames to average (0 = all after skip).
+        eta_bin_deg: azimuthal bin (adaptively widened to ~60 pixels per bin).
+        beam_h_um, beam_v_um, thickness_um: illuminated volume for the grain estimate.
+        omega_range_deg: rotation covered by the averaged frames (0 = still frame).
+    """
+    try:
+        import apexa_pattern_classify as PC
+        from apexa_calib_plates import run_geometry
+        od = Path(out_dir).expanduser()
+        _blocked = _guard_output_dir("classify_diffraction_pattern", od)
+        if _blocked:
+            return _blocked
+        for f, label in ((image_file, "image_file"), (param_file, "param_file")):
+            if not Path(f).expanduser().is_file():
+                return format_result({"tool": "classify_diffraction_pattern", "status": "error",
+                                      "nothing_was_run": True, "error": f"{label} not found: {f}"})
+        res = await asyncio.to_thread(
+            PC.run_on_file, str(Path(image_file).expanduser()), str(Path(param_file).expanduser()),
+            str(od), phases=phases, dark_file=dark_file, skip_frame=int(skip_frame),
+            frame_count=int(frame_count), eta_bin_deg=float(eta_bin_deg),
+            beam_um=(float(beam_h_um), float(beam_v_um)), thickness_um=float(thickness_um),
+            omega_range_deg=float(omega_range_deg), geometry_runner=run_geometry)
+        brief = {k: res.get(k) for k in ("category", "recommendation", "geometry", "outputs",
+                                          "frames", "wavelength_A")}
+        brief["phases"] = [{"name": p["name"], "class": p["class"],
+                            "matched_rings": p.get("matched_rings"),
+                            "grain_diameter_um_median": p.get("grain_diameter_um_median"),
+                            "rings": [{k: r.get(k) for k in ("hkl", "class", "cv", "median_over_mean",
+                                                              "lowfreq_fraction", "n_spots", "coverage")}
+                                      for r in p.get("rings", [])]}
+                           for p in res.get("phases", [])]
+        brief["sharp_peaks_d_A"] = [round(p["d_A"], 4) for p in res.get("peaks", [])][:40]
+        brief["unassigned_peaks"] = len(res.get("unassigned_peaks", []))
+        brief["thresholds"] = res.get("thresholds")
+        return format_result({"tool": "classify_diffraction_pattern", "status": "success", **brief,
+                              "note": "Run generate_run_report on out_dir for the figures "
+                                      "(raw frame, cake, radial profile, per-ring azimuthal profiles)."})
+    except Exception as e:
+        return format_result({"tool": "classify_diffraction_pattern", "status": "error",
+                              "error": f"{type(e).__name__}: {e}"})
+
+
+@mcp.tool()
 async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
                               logbook: str = "", logbook_host: str = "",
                               logbook_entries: int = 8, title: str = "",

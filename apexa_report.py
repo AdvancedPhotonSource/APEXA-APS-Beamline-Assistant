@@ -654,6 +654,11 @@ def _plate_providers():
         out.append(nf_plates)
     except Exception:
         pass
+    try:
+        from apexa_pattern_classify import classification_plates
+        out.append(classification_plates)
+    except Exception:
+        pass
     return out
 
 
