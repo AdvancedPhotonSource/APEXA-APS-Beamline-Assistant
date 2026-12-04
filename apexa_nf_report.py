@@ -376,6 +376,8 @@ def nf_plates(run_dir: str, min_confidence: float = 0.5):
              Tile("Max confidence", f"{np.nanmax(cv):.3f}" if cv.size else "—"),
              Tile("Pixels ≥ 0.7", f"{int((cv >= 0.7).sum()):,}"),
              Tile("Grain labels", str(n_lab) if gid is not None else "—")]
-    meta = {"map_file": str(mp), "param_file": str(pfile) if pfile else "",
+    meta = {"verdict_note": ("reconstruction maps drawn; the checks listed under "
+                             "'did and did not check' are still open"),
+            "map_file": str(mp), "param_file": str(pfile) if pfile else "",
             "neighbour_vs_random": nbr, "space_group": sg}
     return plates, findings, tiles, meta

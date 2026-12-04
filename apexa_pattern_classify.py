@@ -652,4 +652,7 @@ def classification_plates(run_dir: str):
     tiles = [Tile("Category", str(res.get("category", "—"))),
              Tile("Sharp peaks", str(len(res.get("peaks", [])))),
              Tile("Phases", ", ".join(f"{p['name']}: {p['class']}" for p in res.get("phases", [])) or "—")]
-    return plates, finds, tiles, {"json": str(jp)}
+    note = ("classification uses provisional thresholds, not yet calibrated against an "
+            "HEDM answer key" + ("; geometry is APPROXIMATE (no MIDAS forward model)"
+                                 if "APPROXIMATE" in str(res.get("geometry", "")) else ""))
+    return plates, finds, tiles, {"json": str(jp), "verdict_note": note}

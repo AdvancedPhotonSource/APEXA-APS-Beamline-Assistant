@@ -635,8 +635,8 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                     spec.tiles = list(ti)
                 if stage == "run" and spec.verdict in ("unknown", "pass"):
                     spec.verdict = "look"
-                    spec.verdict_note = ("reconstruction maps drawn; the checks listed under "
-                                         "'did and did not check' are still open")
+                    spec.verdict_note = (_meta or {}).get("verdict_note") or (
+                        "figures drawn from the run's own files; see the findings")
         img = manifest.get("image_file") or manifest.get("data_file")
         if img and not drew_overlay:
             det = plate_detector(str(img))
