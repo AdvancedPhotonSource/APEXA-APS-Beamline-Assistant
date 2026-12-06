@@ -14,6 +14,41 @@ export NUMEXPR_MAX_THREADS=10
 # Change to script directory
 cd "$(dirname "$0")"
 
+# ── Screen recording (on by default; opt out with APEXA_NO_SCREENLOG=1) ────────
+# Record the ENTIRE terminal session verbatim — narration, ▸ tool markers,
+# APEXA: replies, and any traceback — to a timestamped file, so there is always a
+# log to attach when something breaks. Done at the terminal level (via `script`)
+# rather than inside Python, so it also captures crashes and output before/after
+# the interpreter. `_APEXA_SCREENLOG_ACTIVE` stops `script` from wrapping twice.
+# Only when attached to a real terminal: `script` needs a TTY, so a piped or
+# harness-driven run skips recording rather than failing to start.
+if [ -z "$_APEXA_SCREENLOG_ACTIVE" ] && [ "$APEXA_NO_SCREENLOG" != "1" ] \
+        && [ -t 0 ] && [ -t 1 ] && command -v script >/dev/null 2>&1; then
+    _logdir="${APEXA_SCREENLOG_DIR:-$HOME/.apexa/screenlogs}"
+    if mkdir -p "$_logdir" 2>/dev/null; then
+        # Bounded retention: keep the N most recent logs (default 50), delete older.
+        # Logs are text-only (no progress-bar redraws), so this is plenty of history
+        # for troubleshooting without unbounded growth on a long beamtime.
+        _keep="${APEXA_SCREENLOG_KEEP:-50}"
+        if [ "$_keep" -gt 0 ] 2>/dev/null; then
+            ls -1t "$_logdir"/apexa_*.log 2>/dev/null | tail -n +"$((_keep+1))" | while IFS= read -r _old; do
+                rm -f "$_old" 2>/dev/null
+            done
+        fi
+        _logfile="$_logdir/apexa_$(date +%Y%m%d-%H%M%S).log"
+        echo "📝 Recording this session to: $_logfile"
+        echo "   (disable with APEXA_NO_SCREENLOG=1)"
+        export _APEXA_SCREENLOG_ACTIVE=1
+        # BSD/macOS: script -q <file> <cmd...>   util-linux/Linux: script -q -c "<cmd>" <file>
+        if script --version 2>&1 | grep -qi "util-linux"; then
+            exec script -q -c "$0 $*" "$_logfile"
+        else
+            exec script -q "$_logfile" "$0" "$@"
+        fi
+        # If exec fails for any reason, fall through and start APEXA unrecorded.
+    fi
+fi
+
 # Check servers.config
 if [ ! -f "servers.config" ]; then
     echo "Error: servers.config not found!"
