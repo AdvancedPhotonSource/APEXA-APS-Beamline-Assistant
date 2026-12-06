@@ -40,6 +40,18 @@ def test_fit_series_builds_his_recipe(captured):
     assert args[args.index("--constraints") + 1] == "cooling"
 
 
+def test_ingest_passes_negative_calibration_safely(captured):
+    out = _run(S.synth_ingest_xy(["/d/sam16_ramp772"], 0.1190806, 0.0264679, -2.00334e-09,
+                                 2.338793, name="Sample16",
+                                 t_calibration=[-2.5085, 0.97155, -7.7603e-05]))
+    assert out["tool"] == "synth_ingest_xy"
+    sub, args, _, engine = captured[0]
+    assert sub == "ingest" and engine is False
+    assert "--p2=-2.00334e-09" in args and "--t-cal=-2.5085,0.97155,-7.7603e-05" in args
+    assert _run(S.synth_ingest_xy([], 1, 1, 1, 1))["status"] == "error"
+    assert _run(S.synth_ingest_xy(["/x"], 1, 1, 1, 1, t_calibration=[1, 2]))["status"] == "error"
+
+
 def test_fit_series_rejects_mismatched_abc(captured):
     out = _run(S.synth_fit_series("/x.h5", ["A", "B"], abc_scale_permil=[1]))
     assert out["status"] == "error" and not captured

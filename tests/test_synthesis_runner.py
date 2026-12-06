@@ -112,6 +112,47 @@ def test_jmak_normalises_by_plateau_not_edge_outlier():
     assert out["normalisation"]["reference"] == pytest.approx(0.17)
 
 
+# The collaborator's published Igor fit (crystals.pxp, Sample16 phase 1): his stored
+# parameters WA and his fitted wave f1 at his temperatures. The recovered form must
+# reproduce his curve — this pins `shkrob_avrami` to his `fit_alpha`.
+_HIS_T = [479.9317, 494.1702, 509.2552, 523.4118, 537.5287, 552.4844, 566.5194, 581.388,
+          595.341, 609.2543, 623.1278, 637.8249, 651.6165, 665.3684, 679.9362, 693.6061,
+          701.278]
+_HIS_F1 = [1.0, 0.9998, 0.9981, 0.9931, 0.9823, 0.9609, 0.9275, 0.8738, 0.8029, 0.7112,
+           0.6008, 0.4698, 0.3445, 0.2296, 0.1313, 0.067, 0.0427]
+
+
+def test_shkrob_form_reproduces_his_igor_curve():
+    # Fitting the recovered form to his own fitted curve must give back his parameters.
+    # (Forward evaluation at his WA agrees only to ~1e-3: his coefficients were single
+    # precision and Igor's R / 0 °C offset live in the unshared .ipf; on his
+    # full-precision wave the inverse fit is exact to rms 3e-7.)
+    out = R.jmak_fit(None, np.array(_HIS_T), np.array(_HIS_F1), model="shkrob",
+                     n_fixed=3.0, n_norm=1)
+    assert out["rms_residual"] < 1e-4                    # his wave is printed to 4 d.p.
+    assert out["Ea_kJ_mol"] == pytest.approx(25.094, rel=1e-2)
+    assert out["A"] == pytest.approx(0.21524, rel=3e-2)
+
+
+def test_shkrob_fit_converges_below_a_stalled_start():
+    T = np.array(_HIS_T)
+    truth = R.shkrob_avrami(T, np.log(1.6), 40.0, 3.0)
+    out = R.jmak_fit(None, T, 0.15 * truth, model="shkrob", n_fixed=3.0, n_norm=1)
+    assert out["status"] == "success" and out["rms_residual"] < 1e-6
+    assert out["Ea_kJ_mol"] == pytest.approx(40.0, rel=1e-2)
+    assert min(p["chi2"] for p in out["chi2_profile_Ea"]) >= out["chi2"] - 1e-12
+
+
+def test_scheme_alpha_matches_his_fraction2alpha():
+    # Avrami kinetics.ipf: alpha2 = x2/(n1+n2-x1) for (1) -> (2) + 2(3)
+    T = np.array(_HIS_T)
+    x1 = np.linspace(4.5e-4, 1e-5, len(T))
+    x2 = np.linspace(5.0e-3, 8e-4, len(T))
+    out = R.jmak_fit(None, T, x2, model="shkrob", n_fixed=1.5, parent=x1)
+    assert np.allclose(out["alpha"], x2 / (x1[0] + x2[0] - x1))
+    assert "scheme" in out["normalisation"]
+
+
 def test_jmak_needs_points():
     assert R.jmak_fit([0, 1, 2], [400, 410, 420], [1, .9, .8])["status"] == "error"
 

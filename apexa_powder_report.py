@@ -59,6 +59,18 @@ def populate(spec, manifest, *, with_plates=True):
                 if values:
                     detail += f" Modeled crystalline mass fractions ({label}): " + ", ".join(values) + "."
         spec.findings.append(Finding(name, detail, "warn", "pattern"))
+        audit = result.get("parameter_audit") or {}
+        if audit.get("parameters"):
+            refined = [p["label"] for p in audit["parameters"] if p.get("status") == "refined"]
+            positions = [p for p in audit["parameters"] if p.get("parameter", "").split(":")[-1]
+                         in ("Shift", "DisplaceX", "DisplaceY", "Zero")]
+            text = f"{audit.get('actual_variable_count')} native variables: " + ", ".join(refined) + "."
+            for p in positions:
+                text += f" {p['label']}: {p['status']}, value={p.get('value')}."
+                if p.get("eligibility_now"):
+                    text += " " + p["eligibility_now"] + "."
+            text += " Fixed terms can still affect the pattern. Cell lengths/angles derive from the reciprocal metric; uncertainties are conditional on the model."
+            spec.findings.append(Finding(name + " — what was refined", text, "solid", "parameter-audit"))
         recipe = result.get("recipe") or {}
         if recipe:
             spec.findings.append(Finding("Scientific recipe " + str(recipe.get("version", "")),

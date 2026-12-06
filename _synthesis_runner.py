@@ -202,18 +202,42 @@ def jmak_model(t: np.ndarray, T_K: np.ndarray, lnk_ref: float, Ea_kJ: float, n: 
     return np.exp(-np.power(np.clip(theta, 0, None), n))
 
 
+def shkrob_avrami(T_C: np.ndarray, lnA: float, Ea_kJ: float, n: float) -> np.ndarray:
+    """The collaborator's Igor `fit_alpha` form, recovered from crystals.pxp.
+
+    α(T) = exp(−[∫_{T₀}^{T} A·exp(−Ea/RT′) dT′]ⁿ), integrated over TEMPERATURE from the
+    first point of the window (constant ramp rate absorbed into A), Ea in kJ/mol.
+    Verified: his stored WA reproduce his fitted waves f1/f2 to rms ≤ 5e-7.
+    """
+    # Exact replica of his `fit_alpha` (Avrami kinetics.ipf): RG = 8.314e-3 kJ/mol/K, a
+    # 273 (not 273.15) offset, and Igor `area()` over a 100-point grid from T0 to T.
+    T_C = np.asarray(T_C, float)
+    T0 = T_C[0]
+    theta = np.empty_like(T_C)
+    for i, t in enumerate(T_C):
+        v = np.linspace(T0, t, 100)
+        theta[i] = np.exp(lnA) * np.trapezoid(np.exp(-Ea_kJ / (8.314e-3 * (273.0 + v))), v)
+    return np.exp(-np.power(np.clip(theta, 0, None), n))
+
+
 def jmak_fit(t: Sequence[float], T_C: Sequence[float], frac: Sequence[float], *,
              direction: str = "decay", n_fixed: Optional[float] = None,
-             n_norm: int = 3) -> Dict[str, Any]:
-    """Fit normalized conversion α to non-isothermal JMAK (replaces his Igor step).
+             n_norm: int = 3, model: str = "time", parent=None,
+             parent_yield: float = 1.0) -> Dict[str, Any]:
+    """Fit normalized conversion α to non-isothermal JMAK.
+
+    model="shkrob": the collaborator's form (`shkrob_avrami`) — integral over T.
+    model="time":   integral over the measured time t, Arrhenius centred at mean T.
 
     decay:  α = f / f₀ — a phase being consumed (his alpha1/alpha2).
     growth: α = 1 − f / f_end.
-    f₀ (f_end) is the MEDIAN of the first (last) `n_norm` points, not the single edge
-    scan: on Sample16 the first fitted scan is an outlier (NFPP 0.235 vs a 0.17
-    plateau), and normalising by it alone distorts α. The exact Igor form behind his
-    Ea/n is unknown, so the result is approximate and the caller must say so.
+    f₀ (f_end) is the MEDIAN of the first (last) `n_norm` points; n_norm=1 is his choice
+    (normalise by the first point). The median guards against an edge-scan outlier
+    (Sample16 scan 28: NFPP 0.235 vs a 0.17 plateau) — his own Avrami table drops it.
     """
+    if model == "shkrob":
+        return _shkrob_fit(T_C, frac, direction=direction, n_fixed=n_fixed, n_norm=n_norm,
+                           parent=parent, parent_yield=parent_yield)
     from scipy.optimize import curve_fit
     t = np.asarray(t, dtype=float)
     T_K = np.asarray(T_C, dtype=float) + 273.15
@@ -268,12 +292,284 @@ def jmak_fit(t: Sequence[float], T_C: Sequence[float], frac: Sequence[float], *,
     return out
 
 
+def _shkrob_fit(T_C, frac, *, direction="decay", n_fixed=None, n_norm=1,
+                parent=None, parent_yield=1.0) -> Dict[str, Any]:
+    """Least-squares fit of `shkrob_avrami`, run to convergence.
+
+    His Igor fits logged "40 iterations with no convergence" (single-precision
+    coefficient wave). This one converges and also reports the χ² profile over Ea,
+    because Ea and A are strongly correlated over one ramp — the profile shows how much
+    the data actually constrain Ea.
+
+    `parent` (molar amounts of the phase this one is produced from, same rows): his
+    scheme-aware α for an intermediate, `Fraction2alpha` in Avrami kinetics.ipf —
+    α = x / (x₀ + ν·(p₀ − p)), i.e. the remaining fraction of ALL of this phase that has
+    existed (initial + made from the parent). His NFPP → Na2FeP2O7 + 2 NaFePO4 gives ν = 1.
+    """
+    from scipy.optimize import least_squares
+    T = np.asarray(T_C, float)
+    f = np.asarray(frac, float)
+    p = np.asarray(parent, float) if parent is not None else None
+    ok = np.isfinite(T) & np.isfinite(f) & (np.isfinite(p) if p is not None else True)
+    T, f = T[ok], f[ok]
+    p = p[ok] if p is not None else None
+    if len(f) < 4:
+        return {"status": "error", "error": f"need ≥4 finite points, have {len(f)}"}
+    m = max(1, min(int(n_norm), len(f) // 2))
+    ref = float(np.median(f[:m] if direction == "decay" else f[-m:]))
+    if not np.isfinite(ref) or ref <= 0:
+        return {"status": "error", "error": "normalisation reference is not positive"}
+    if p is not None:
+        denom = f[0] + parent_yield * (p[0] - p)
+        alpha = f / denom
+    else:
+        alpha = f / ref if direction == "decay" else 1.0 - f / ref
+    free_n = n_fixed is None
+
+    def model(p):
+        return shkrob_avrami(T, p[0], p[1], p[2] if free_n else n_fixed)
+
+    lo = [-80.0, 0.0] + ([0.3] if free_n else [])
+    hi = [80.0, 600.0] + ([8.0] if free_n else [])
+    from scipy.integrate import trapezoid
+
+    def lnA_seed(E):
+        # choose A so the rate integral over the window is ~1: a start where α actually
+        # varies. A fixed lnA start at a very different Ea gives α≡0 or α≡1 — zero
+        # gradient, and the optimiser never moves (seen in the first χ² profile).
+        return -math.log(max(trapezoid(np.exp(-E * 1e3 / (R_GAS * (T + 273.15))), T), 1e-300))
+
+    best = None
+    for E0 in (15.0, 30.0, 60.0, 120.0, 250.0):        # multi-start: the surface is flat in Ea
+        p0 = [lnA_seed(E0), E0] + ([2.0] if free_n else [])
+        r = least_squares(lambda p: model(p) - alpha, p0, bounds=(lo, hi), max_nfev=20000)
+        if best is None or r.cost < best.cost:
+            best = r
+    chi2 = float(np.sum(best.fun ** 2))
+    dof = max(1, len(alpha) - len(best.x))
+    try:
+        cov = np.linalg.inv(best.jac.T @ best.jac) * chi2 / dof
+        err = np.sqrt(np.clip(np.diag(cov), 0, None))
+    except np.linalg.LinAlgError:
+        err = [None] * len(best.x)
+    prof = []
+    for E in (10, 20, 30, 40, 60, 90, 130, 200):
+        rp = least_squares(lambda q: shkrob_avrami(T, q[0], E, best.x[2] if free_n else n_fixed)
+                           - alpha, [lnA_seed(E)], bounds=([-80], [80]))
+        prof.append({"Ea_kJ_mol": E, "chi2": float(np.sum(rp.fun ** 2))})
+    names = ["lnA", "Ea_kJ_mol"] + (["n"] if free_n else [])
+    out: Dict[str, Any] = {k: float(v) for k, v in zip(names, best.x)}
+    out.update({f"{k}_err": (float(e) if e is not None else None) for k, e in zip(names, err)})
+    if not free_n:
+        out["n"], out["n_fixed"] = float(n_fixed), True
+    at_bound = [nm for nm, v, a, b in zip(names, best.x, lo, hi) if min(v - a, b - v) < 1e-3 * (b - a)]
+    fitc = model(best.x)
+    out.update({"status": "success", "model": "shkrob", "A": float(np.exp(best.x[0])),
+                "chi2": chi2, "alpha": alpha, "alpha_fit": fitc, "T_C": T,
+                "normalisation": ({"scheme": "x / (x0 + yield·(parent0 − parent))",
+                                   "parent_yield": parent_yield, "direction": direction}
+                                  if p is not None else
+                                  {"reference": ref, "points": m, "direction": direction}),
+                "rms_residual": float(np.sqrt(np.mean((alpha - fitc) ** 2))),
+                "chi2_profile_Ea": prof, "params_at_bounds": at_bound})
+    return out
+
+
 def residual_metrics(X: np.ndarray, Yc: np.ndarray) -> Dict[str, Any]:
     """Per-scan transparency numbers: Rp = √(Σ(y-yc)²/Σy²) and RMS residual."""
     X, Yc = np.asarray(X, float), np.asarray(Yc, float)
     r = X - Yc
     rp = np.sqrt(np.sum(r ** 2, axis=1) / np.maximum(np.sum(X ** 2, axis=1), 1e-30))
     return {"Rp": rp, "rms": np.sqrt(np.mean(r ** 2, axis=1))}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Raw 6-BM EDXRD .xy ingest  (xy_reader.load_xy_once + h5_loader.load_h5 core)
+# ═════════════════════════════════════════════════════════════════════════════
+HC_KEV_A = 12.398425  # h·c in keV·Å, as in h5_loader.set_xy_scale (:565)
+
+
+def parse_xy(path: str, column: int = 1) -> List[Dict[str, Any]]:
+    """Parse a 6-BM motor_cam .xy file into scans (port of xy_reader.load_xy_once).
+
+    Layout: `#COMMAND: motor_cam <file> <motor> a b <n> <dwell>`, then per scan a
+    `#Scan k <date>` line, `#At end of scan…`, and `#xr yr … tiltx I1 = <values>`,
+    followed by rows `<channel> <det1> <det2>`. `column=1` takes det1 — his runs used
+    `channel = 1` (Sample16.txt). Rows whose index is not the next channel are skipped,
+    as in his reader. A file with no #COMMAND has no headers and no temperature, so it
+    returns [] (his reader aborts the WHOLE directory on such a file — and in sort order
+    the header-less `-001.xy` split files come before the combined file).
+    """
+    scans: List[Dict[str, Any]] = []
+    command = None
+    hdr: List[str] = []
+    rows: List[int] = []
+
+    def flush():
+        if hdr and rows:
+            scans.append({"command": command, "header": "".join(hdr),
+                          "counts": np.asarray(rows, dtype=np.int64), "file": str(path)})
+
+    with open(path, "r", errors="replace") as fin:
+        for line in fin:
+            if line.startswith("#COMMAND"):
+                flush(); hdr, rows = [], []
+                command = line.rstrip()
+                continue
+            if line.startswith("#Scan"):
+                flush(); hdr, rows = [line], []
+                continue
+            if line.startswith("#"):
+                if hdr and not rows:
+                    hdr.append(line)
+                continue
+            if command is None or not hdr:
+                continue
+            w = line.split()
+            if len(w) < 3:
+                continue
+            try:
+                a, v = int(w[0]), int(w[1 + (0 if column == 1 else 1)])
+            except ValueError:
+                continue
+            if a != len(rows) + 1:
+                continue
+            rows.append(v)
+    flush()
+    return scans
+
+
+def _scan_meta(command: str, header: str) -> Dict[str, Any]:
+    """read_motor_command / read_epics_stamp / read_motor_positions (:476-542)."""
+    from datetime import datetime
+    q = (command or "").split()
+    meta: Dict[str, Any] = {"motor_kind": q[3] if len(q) > 3 else "yr",
+                            "file": q[2].strip().lower() if len(q) > 2 else "",
+                            "dwell": float(q[7]) if len(q) > 7 else float("nan")}
+    first = header.splitlines()[0]
+    stamp = " ".join(first.split()[3:7])
+    fmt = "%b %d %H:%M:%S.%f %Y" if "." in stamp else "%b %d %H:%M:%S %Y"
+    meta["tstamp"] = stamp
+    meta["tXRD"] = datetime.strptime(stamp, fmt).timestamp()
+    meta["motor"] = {}
+    for line in header.splitlines():
+        if line.startswith("#xr") and "=" in line:
+            names, values = line.split("=", 1)
+            meta["motor"] = dict(zip(names.replace("#", "").split(), map(float, values.split())))
+            break
+    return meta
+
+
+def edxrd_d_axis(n: int, P0: float, P1: float, P2: float, two_theta_deg: float) -> np.ndarray:
+    """Channel → energy → d (h5_loader.point2E / set_xy_scale :545-566).
+
+    His channel index is 0-based (np.arange(len(ch))), not the 1-based index printed in
+    the file's first column — kept, since his calibration was fitted that way.
+    """
+    p = np.arange(n, dtype=float)
+    E = P0 + P1 * p + P2 * p ** 2
+    return (HC_KEV_A / E) / (2 * np.sin(np.deg2rad(two_theta_deg / 2)))
+
+
+def cmd_ingest(a) -> Dict[str, Any]:
+    import h5py
+    import pandas as pd
+    paths: List[Path] = []
+    for src in a.xy:
+        s = Path(src).expanduser()
+        paths += sorted(s.glob("*.xy")) if s.is_dir() else [s]
+    if not paths:
+        raise FileNotFoundError(f"no .xy files in {a.xy}")
+    raw, skipped = [], []
+    for p in paths:
+        sc = parse_xy(str(p), a.column)
+        (raw.extend(sc) if sc else skipped.append(p.name))
+    if not raw:
+        raise ValueError("no scans with #COMMAND/#Scan headers found; header-less split "
+                         f"files cannot be used (skipped: {skipped[:5]})")
+    n = len(raw[0]["counts"])
+    if any(len(r["counts"]) != n for r in raw):
+        raise ValueError("scans have different channel counts — refusing to mix them")
+
+    P0, P1, P2, tth = a.p0, a.p1, a.p2, a.two_theta
+    d_full = edxrd_d_axis(n, P0, P1, P2, tth)
+    mask = (d_full >= a.d_min) & (d_full <= a.d_max)
+    d = d_full[mask]
+    lam = 1.54059                                   # his pseudo-CuKα1 (h5_loader :49)
+    t2 = np.rad2deg(2 * np.arcsin(0.5 * lam / d))
+    tcal = a.t_cal is not None
+    if tcal and len(a.t_cal) != 3:
+        raise ValueError("t_calibration needs exactly three numbers T0,T1,T2")
+    T0, T1, T2 = (a.t_cal if tcal else (0.0, 1.0, 0.0))
+
+    if a.baseline == "pspline":
+        from pybaselines.spline import pspline_asls
+    seen, rows, Y = set(), [], []
+    for r in raw:
+        m = _scan_meta(r["command"], r["header"])
+        if m["tXRD"] in seen:                      # his de-duplication on the EPICS time
+            continue
+        seen.add(m["tXRD"])
+        y_ = r["counts"][mask].astype(float)
+        bl = pspline_asls(y_, lam=1e4, p=0.005, max_iter=100)[0] if a.baseline == "pspline" \
+            else np.zeros_like(y_)
+        mot = m["motor"]
+        tf = mot.get("tiltx", np.nan)
+        rows.append({"tstamp": m["tstamp"], "t": np.nan, "wt": 1, "file": m["file"],
+                     "dwell": m["dwell"], "z": np.nan, "xr": mot.get("xr", np.nan),
+                     "yr": mot.get("yr", np.nan), "zr": mot.get("zr", np.nan),
+                     "IC": mot.get("I1", np.nan), "TC_in": tf,
+                     "TC": T0 + T1 * tf + T2 * tf ** 2, "tXRD": m["tXRD"], "state": 0,
+                     "IC_equalized": 1, "BL_corr": int(a.baseline == "pspline"),
+                     "_motor": m["motor_kind"]})
+        Y.append(y_ - bl)
+    order = np.argsort([r["tXRD"] for r in rows])
+    rows = [rows[i] for i in order]
+    Y = [Y[i] for i in order]
+    t0 = rows[0]["tXRD"]
+    edge = min(r.get(r["_motor"], np.nan) for r in rows)
+    for r in rows:
+        r["t"] = r["tXRD"] - t0
+        r["z"] = 1e3 * (r.get(r["_motor"], np.nan) - edge)
+        r.pop("_motor")
+    table = pd.DataFrame(rows)
+
+    name = a.name or Path(raw[0]["file"]).stem.split("-")[0]
+    out_dir = Path(a.output_dir).expanduser() if a.output_dir else paths[0].parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"processed_{name}.h5"
+    params = {"lambda": lam, "t2": tth, "channel": a.column, "P0": P0, "P1": P1, "P2": P2,
+              "T0": T0, "T1": T1, "T2": T2, "temperature_calibrated": int(tcal),
+              "source": "APEXA synth_ingest_xy (port of Shkrob xy_reader + h5_loader)"}
+    with h5py.File(out, "w") as g:
+        for k, v in params.items():
+            g.attrs[k] = v
+        g.create_dataset("d", data=d)
+        g.create_dataset("t2", data=t2)
+        g.create_dataset("mask", data=mask)
+        for i, y in enumerate(Y):
+            q = g.create_group(f"scan{i}")
+            q.create_dataset("y", data=y)
+            for k, v in table.iloc[i].items():
+                q.attrs[k] = v if not isinstance(v, float) or np.isfinite(v) else np.nan
+    table.to_hdf(out, key="table", mode="a")
+
+    T = table["TC"].to_numpy(float)
+    notes = []
+    if not tcal:
+        notes.append("NO temperature calibration given: TC is the raw furnace reading "
+                     "(tiltx). Sample temperature differs (Sample16: 44 °C furnace = 40.1 °C "
+                     "sample). Pass t_calibration [T0,T1,T2] to correct it.")
+    return {"status": "success", "tool": "synth_ingest_xy", "processed_h5": str(out),
+            "sample": name, "n_scans": len(Y), "n_points": int(mask.sum()),
+            "n_channels": n, "d_window_A": [round(float(d.min()), 3), round(float(d.max()), 3)],
+            "T_range_C": [round(float(np.nanmin(T)), 1), round(float(np.nanmax(T)), 1)],
+            "temperature": "sample (calibrated)" if tcal else "FURNACE (uncalibrated)",
+            "files_used": sorted({Path(r["file"]).name for r in raw}),
+            "files_skipped_no_headers": skipped, "duplicates_dropped": len(raw) - len(Y),
+            "baseline": a.baseline, "detector_column": a.column, "params": params,
+            "notes": notes,
+            "next": "synth_inspect_series on processed_h5, then synth_fit_series."}
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -369,7 +665,7 @@ def cmd_inspect(a) -> Dict[str, Any]:
     return {
         "status": "success", "tool": "synth_inspect_series", "sample": s["name"],
         "h5": s["path"], "n_scans": int(s["X"].shape[0]), "n_points": int(s["X"].shape[1]),
-        "d_window_A": s["d_window"], "T_range_C": [float(np.nanmin(T)), float(np.nanmax(T))],
+        "d_window_A": [round(v, 3) for v in s["d_window"]], "T_range_C": [round(float(np.nanmin(T)), 1), round(float(np.nanmax(T)), 1)],
         "table_columns": list(map(str, s["table"].columns)), "params": keep_params,
         "TC": T, "total_counts": st["total_counts"], "n_peaks": st["n_peaks"],
         "peak_method": st["peak_method"], "quicklook_csv": str(csv),
@@ -642,6 +938,15 @@ def cmd_recommend(a) -> Dict[str, Any]:
         "note": "Advisory only — nothing was actuated. APEXA has no furnace/gas channel; the "
                 "operator applies the step.",
     }
+    # Saved beside the series so synth_report finds it without being handed a path:
+    # in a conversation nothing else would write it, and the report lost its plate.
+    save_dir = (Path(a.output_dir).expanduser() if a.output_dir else
+                Path(src["h5"]).parent / "apexa_synthesis" if a.signal == "pca" else
+                Path(a.table).expanduser().parent)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    saved = save_dir / f"recommend_{sample}.json"
+    json.dump(_clean(dict(out, replay={"TC": xs, "steps": res["steps"]})), open(saved, "w"))
+    out["saved_json"] = str(saved)
     if a.replay:
         out["replay"] = {"TC": xs, "steps": res["steps"]}
         out["title"] = f"{sample} — recommended ΔT replay"
@@ -669,18 +974,48 @@ def cmd_kinetics(a) -> Dict[str, Any]:
         raise ValueError(f"column {col!r} not in table; weight columns: "
                          f"{[c for c in tab.columns if c.startswith('weight')]}")
     sub = tab.dropna(subset=[col])
-    if a.T_col not in sub.columns or a.t_col not in sub.columns:
-        raise ValueError(f"table needs '{a.T_col}' and '{a.t_col}' columns")
-    res = jmak_fit(sub[a.t_col], sub[a.T_col], sub[col], direction=a.direction,
-                   n_fixed=a.n_fixed)
+    if a.T_col not in sub.columns or (a.model == "time" and a.t_col not in sub.columns):
+        raise ValueError(f"table needs '{a.T_col}'" + (f" and '{a.t_col}'" if a.model == "time" else "")
+                         + " columns")
+    if a.T_min is not None:
+        sub = sub[sub[a.T_col] >= a.T_min]
+    def amount(c):
+        v = sub[c].astype(float)
+        if a.basis == "molar":
+            # his CommonAlpha: x = Z·weight/volume (formula units per unit cell volume)
+            k = c[len("weight"):]
+            need = [f"Z{k}", f"volume{k}"]
+            if not all(n in sub.columns for n in need):
+                raise ValueError(f"basis='molar' needs columns {need}")
+            v = v * sub[f"Z{k}"].astype(float) / sub[f"volume{k}"].astype(float)
+        return v
+
+    y = amount(col)
+    parent = None
+    if a.parent_col:
+        if a.model != "shkrob":
+            raise ValueError("parent_column is only defined for model='shkrob'")
+        if a.parent_col not in sub.columns:
+            raise ValueError(f"parent column {a.parent_col!r} not in table")
+        parent = amount(a.parent_col).to_numpy()
+    n_norm = a.n_norm if a.n_norm is not None else (1 if a.model == "shkrob" else 3)
+    res = jmak_fit(sub[a.t_col] if a.t_col in sub.columns else sub[a.T_col], sub[a.T_col], y,
+                   direction=a.direction, n_fixed=a.n_fixed, n_norm=n_norm, model=a.model,
+                   parent=parent, parent_yield=a.parent_yield)
+    formula = ("α = exp(−[∫ from T₀ to T of A·exp(−Ea/RT′) dT′]ⁿ) — the collaborator's Igor "
+               "form (fit_alpha, recovered from crystals.pxp), fitted to convergence"
+               if a.model == "shkrob" else
+               "α = exp(−Θⁿ), Θ = ∫k(T(t))dt along the measured ramp, "
+               "k = k_ref·exp(−Ea/R·(1/T − 1/T_ref)) (APEXA's time-integral variant)")
     res.update({"tool": "synth_fit_kinetics", "table": a.table, "phase_col": col,
-                "direction": a.direction,
-                "formula": "α = exp(−Θⁿ), Θ = ∫k(T(t))dt along the measured ramp, "
-                           "k = k_ref·exp(−Ea/R·(1/T − 1/T_ref)) (non-isothermal JMAK). "
-                           "APPROXIMATE — confirm against the Igor form in crystals.pxp "
-                           "before comparing Ea/n."})
+                "direction": a.direction, "basis": a.basis, "T_min": a.T_min,
+                "parent_col": a.parent_col,
+                "formula": formula})
     if res.get("status") == "success":
-        res["title"] = f"JMAK fit — {col}"
+        saved = Path(a.table).expanduser().parent / f"kinetics_{col}.json"
+        json.dump(_clean(res), open(saved, "w"))        # synth_report picks this up
+        res["saved_json"] = str(saved)
+        res["title"] = f"Avrami fit — {col}"
         res["plotly"] = {"data": [
             {"type": "scatter", "mode": "markers", "name": "α (data)", "x": res["T_C"], "y": res["alpha"]},
             {"type": "scatter", "mode": "lines", "name": "JMAK fit", "x": res["T_C"], "y": res["alpha_fit"]}],
@@ -725,11 +1060,32 @@ def main(argv=None) -> int:
     p.add_argument("--dmax", type=float, default=20.0)
     p.add_argument("--grid", type=int, default=None)
     p.add_argument("--replay", action="store_true")
+    p = sp.add_parser("ingest")
+    p.add_argument("--xy", nargs="+", required=True, help="files or directories")
+    p.add_argument("--p0", type=float, required=True)
+    p.add_argument("--p1", type=float, required=True)
+    p.add_argument("--p2", type=float, required=True)
+    p.add_argument("--two-theta", type=float, required=True)
+    # comma-separated "T0,T1,T2": negative values (T0 = -2.5085 for 6-BM) must not be
+    # mistaken for flags, so callers also pass scalars as --p2=<value>
+    p.add_argument("--t-cal", type=lambda s: tuple(float(v) for v in s.split(",")), default=None)
+    p.add_argument("--d-min", type=float, default=2.0)
+    p.add_argument("--d-max", type=float, default=6.0)
+    p.add_argument("--column", type=int, choices=[1, 2], default=1)
+    p.add_argument("--baseline", choices=["pspline", "none"], default="pspline")
+    p.add_argument("--name", default=None)
+    p.add_argument("--output-dir", default=None)
     p = sp.add_parser("kinetics")
     p.add_argument("--table", required=True)
     p.add_argument("--phase-col", required=True)
     p.add_argument("--direction", choices=["decay", "growth"], default="decay")
     p.add_argument("--n-fixed", type=float, default=None)
+    p.add_argument("--model", choices=["shkrob", "time"], default="shkrob")
+    p.add_argument("--basis", choices=["molar", "volume"], default="molar")
+    p.add_argument("--n-norm", type=int, default=None)
+    p.add_argument("--T-min", type=float, default=None)
+    p.add_argument("--parent-col", default=None)
+    p.add_argument("--parent-yield", type=float, default=1.0)
     p.add_argument("--T-col", default="TC")
     p.add_argument("--t-col", default="t")
 
@@ -741,7 +1097,7 @@ def main(argv=None) -> int:
                 raise ValueError("signal='pca' needs --h5")
             if a.signal == "fractions" and not a.table:
                 raise ValueError("signal='fractions' needs --table")
-        fn = {"inspect": cmd_inspect, "pca": cmd_pca, "fit": cmd_fit,
+        fn = {"ingest": cmd_ingest, "inspect": cmd_inspect, "pca": cmd_pca, "fit": cmd_fit,
               "recommend": cmd_recommend, "kinetics": cmd_kinetics}[a.cmd]
         _output(fn(a))
         return 0

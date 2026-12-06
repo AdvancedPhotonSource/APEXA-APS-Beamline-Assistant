@@ -4,7 +4,7 @@ description: Powder diffraction refinement through Agentic-GSAS-II, including mu
 compatibility: Requires a GSAS-II interpreter and the Agentic-GSAS-II repository; configure APEXA_GSASII_PYTHON and APEXA_AGENTIC_GSAS2 as needed.
 metadata:
   author: pawan-tripathi
-  version: "3.0"
+  version: "3.1"
   server: gsas2_server.py
   upstream: https://github.com/pawantr/Agentic-GSAS-II
 ---
@@ -21,12 +21,14 @@ do not turn M20 into a calibrated probability or assume the top candidate is cor
 | `refine_pattern` | One pattern with supplied CIFs and calibration |
 | `propose_structures` | Retrieve and rank COD candidates |
 | `powder_refine_submit` | Structured independent, sequential, joint, search or optimize jobs |
+| `powder_review_prepare` | Import without solving; prepare editable range/parameter plans for scientist review |
+| `powder_review_control` | Inspect, revise, or execute exactly one explicitly reviewed Le Bail/Rietveld stage |
 | `refine_series_submit` | Compatibility wrapper for an ordered series |
 | `refinement_status` | Poll a batch group or individual live job |
 | `powder_job_control` | Cancel, retry failed jobs, or resume the broker |
 | `powder_live_ingest` | Submit a completed acquisition frame for tracking/diagnosis |
 | `powder_report` | Shared APEXA report of results and evidence coverage |
-| `powder_evidence` | Full fits, residual windows and phase markers |
+| `powder_evidence` | Inspection-only fits from a bare GPX; use session evidence for trials |
 | `powder_advise` | Configured image-capable provider returns typed proposals |
 | `powder_trial` | Isolated numerical test of an evidence-bound proposal |
 | `powder_session_create` | Start a versioned session from a completed result JSON |
@@ -130,12 +132,42 @@ and panel hashes in every proposal. Trials must reject stale evidence, singular
 covariance, unconverged fits, invalid physical state and unsupported actions.
 Numerical acceptance leaves a separate candidate. To continue autonomously,
 create a session from the completed result JSON, preserving its input identity
-and scientific limitations. Enable atomic proposals only when requested.
-`powder_improve(auto_adopt=True)` regenerates evidence each round, evaluates up to
+and scientific limitations. Results without a full `execution_policy` require a
+fresh refinement before continuation; never reconstruct missing permissions.
+Enable atomic proposals only when requested. Atomic actions require
+`parameters={"atom": atom_index}` from the evidence and preserve existing flags.
+Keep the execution policy SHA256 in advice and every trial/adoption record.
+`powder_improve` now defaults to `auto_adopt=False`: evaluate one round and show
+the candidate for human review. Use `auto_adopt=True` only when the user explicitly
+requests autonomous adoption. That mode regenerates evidence each round, evaluates up to
 three proposals and adopts the accepted candidate with the smallest global Rwp.
 It stops on abstention, no accepted candidate, a budget, cancellation or error.
 `auto_adopt=False` leaves one round for review. Numerical batches need no image
 model; visual diagnosis requires a configured image-capable provider.
+
+## Scientist-reviewed preparation (25 November 2026)
+
+For an interactive refinement, prefer `powder_review_prepare` and show its single
+canvas workspace. Independent X-ray/neutron reviews are selected inside that
+workspace; a shared structure requires explicit joint mode and matching identity.
+Preparation imports observations and proposes a range; it does not run a fit.
+The scientist can edit limits, background order, cell permission and individual
+eligible profile/displacement terms. Save changes with `action=revise`, then show
+the revised plan. `action=advance` executes only the stage the scientist reviewed;
+include its exact revision, plan hash, reviewer and rationale. Never synthesize
+the scientist's decision or approve a vision model's own suggestion.
+
+Stages: range/model review -> Le Bail preparation -> transfer review -> Rietveld
+scale baseline -> residual/parameter review -> explicit session trials/adoption.
+Le Bail extraction is disabled at handoff. Background/profile values survive;
+structural intensities are recalculated. The ledger reports actual varyList,
+held terms, values/conditional uncertainties, physical cells and model settings.
+"Fixed" does not mean absent. A displaced-looking local peak does not by itself
+justify sample displacement: require geometry/radius and check other peaks.
+Reviewer identity is caller-attributed, not authenticated. Stage execution is
+bounded by the bridge timeout; this is not a durable background queue. Native
+end-to-end validation of these new stages remains pending; do not claim the
+new workflow has reproduced any tutorial until it has actually been run.
 
 Manual adoption uses `decision_path` and the evidence's `session_revision`.
 An old revision, changed snapshot, changed trial or changed engine is rejected.
@@ -162,19 +194,19 @@ exclude failed executions and missing/nonfinite values from numerical plots.
 Do not connect unrelated observations into a time series. Joint phase fractions
 retain their histogram scope.
 
-Trial acceptance requires configured structural checks, passed covariance and
-convergence, global Rwp improvement >0.001 percentage points, per-histogram
-worsening <=0.05 points, and lower combined loss over the union of cited windows.
-Individual windows may worsen. Baseline active parameters remain released. The
-legacy `uiso` action releases the existing atomic displacement representation;
-cell actions can couple to HStrain. Accepted artifacts remain provisional and
-need a current-snapshot comparison before adoption, performed by `powder_adopt`
-or the bounded session loop. `atom_coordinates` is also available as an explicit
-phase-scoped coordinate release when session policy permits it.
+Trial acceptance requires configured structural checks, fresh successful solver
+execution, passed covariance and convergence, and the recorded policy's global
+improvement and per-histogram deterioration thresholds (defaults: 0.001 and 0.05
+percentage points). Cited-window union loss must decrease. Individual windows
+may worsen. Actual releases must match the declared scope; baseline variables
+remain active except declared scale/background reparameterization. Atomic actions
+target one atom; anisotropic displacement requires justification. Calibrated
+profiles are protected. Cell trials refuse active reference HStrain. Adoption
+checks policy, revision, snapshot, artifacts and recomputed scientific evidence.
 
 The advisor must cite only images actually transmitted and retain their hashes.
 Model aliases are not immutable model versions; missing version metadata stays
 unavailable. Follow `docs/powder-refinement.md` and its source-hashed audit snapshot:
-1,676 numerical records (1,514 completed blocked, 157 provisional, five errors).
+1,676 numerical records (1,510 completed blocked, 161 provisional, five errors).
 No end-to-end vision advantage or sustained live throughput is established.
 The complete surveyed-source inventory lives in the manuscript supplement.

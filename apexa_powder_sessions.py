@@ -32,6 +32,21 @@ def session_call(python, repo, action, payload, timeout=120):
     return engine_call(python, repo, code, payload, timeout)
 
 
+def current_candidates(trials, bundle):
+    """Filter transport results; the engine revalidates science during adoption."""
+    policy_hash = (bundle.get("execution_policy") or {}).get("sha256")
+    if not policy_hash:
+        raise ValueError("continuation requires a recorded execution policy; run a fresh refinement")
+    return [trial for trial in trials
+            if trial.get("accepted") is True and trial.get("status") == "evaluated"
+            and trial.get("execution_policy_sha256") == policy_hash
+            and trial.get("solver_execution", {}).get("status") == "completed"
+            and trial.get("solver_execution", {}).get("fresh") is True
+            and trial.get("proposal", {}).get("snapshot_sha256") == bundle["snapshot_sha256"]
+            and trial.get("proposal", {}).get("observation_id") == bundle["observation_id"]
+            and type(trial.get("Rwp_after")) in (int, float) and math.isfinite(trial["Rwp_after"])]
+
+
 def improvement_status(session_dir):
     root = Path(session_dir).expanduser().resolve(strict=True)
     pointer = root / "improvement.json"
@@ -61,7 +76,7 @@ def stop_improvement(session_dir):
 
 
 def start_improvement(python, repo, session_dir, *, model, username, max_rounds=3,
-                      max_wall_seconds=900., auto_adopt=True):
+                      max_wall_seconds=900., auto_adopt=False):
     if type(max_rounds) is not int or not 1 <= max_rounds <= 20:
         raise ValueError("max_rounds must be an integer from 1 to 20")
     if type(max_wall_seconds) not in (int, float) or not math.isfinite(max_wall_seconds) or not 30 <= max_wall_seconds <= 86400:
@@ -137,7 +152,8 @@ async def run_improvement(request):
             status["rounds"].append(record)
             checkpoint()
             bundle = await call("evidence", {"session_dir": request["session_dir"]})
-            record.update(evidence_json=bundle["evidence_json"], revision=bundle["session_revision"], state="diagnosing")
+            record.update(evidence_json=bundle["evidence_json"], revision=bundle["session_revision"],
+                          execution_policy_sha256=bundle["execution_policy"]["sha256"], state="diagnosing")
             checkpoint()
             boundary()
             advice = await asyncio.wait_for(advise(provider, bundle), timeout=min(120, deadline-time.monotonic()))
@@ -159,7 +175,7 @@ async def run_improvement(request):
                 record["trials"].append(trial)
                 checkpoint()
             boundary()
-            accepted = [t for t in record["trials"] if t.get("accepted") is True]
+            accepted = current_candidates(record["trials"], bundle)
             if not accepted:
                 record["state"] = "no_accepted_trial"
                 status["stop_reason"] = "no_accepted_trial"

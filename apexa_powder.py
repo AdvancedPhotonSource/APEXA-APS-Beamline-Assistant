@@ -144,13 +144,17 @@ Each proposal must contain exactly snapshot_sha256, observation_id, action, hist
 phase (integer or null), parameters, evidence_ids, rationale, predicted_improvement.
 Copy the observation and snapshot identifiers from the evidence. Cite visible evidence_ids.
 Allowed actions: background with parameters {"terms": integer 3..18}; profile with
-{"terms": [supported instrument parameter names]}; cell, uiso or phase_scales with {}.
-atom_coordinates with {} releases existing atomic coordinates. Cell, uiso and
+{"terms": [supported instrument parameter names]}; cell or phase_scales with {}.
+uiso and atom_coordinates require {"atom": nonnegative atom_index from the evidence}
+and release only that atom's displacement or coordinates, preserving existing flags. Cell, uiso and
 atom_coordinates require phase. When allowed_actions is supplied, use only those actions.
 Distinguish measured residuals from modeled reflection widths.
 The legacy action name uiso releases existing atomic displacement parameters; it does not
 guarantee an isotropic representation. Account for cell/HStrain coupling and preserve
 instrument calibration. Proposed terms are released alongside the baseline active set.
+The recorded execution_policy governs eligibility and acceptance; you cannot override it.
+Inspection-only evidence has no permitted trial actions: return no proposals and explain
+that a session created from a fresh result with a recorded policy is needed.
 State what should improve in the cited windows and what would falsify your diagnosis.
 The trial requires lower combined loss over the union of cited windows; this can mask
 deterioration in individual windows. Inspect each window as well as the combined objective.
@@ -169,6 +173,13 @@ Abstain if phase identity, calibration or overlapping contributions prevent a su
             raise ValueError("advisor changed observation or snapshot identity")
         if 'allowed_actions' in bundle and proposal.get('action') not in bundle['allowed_actions']:
             raise ValueError("advisor requested an action disabled by session policy")
+        if proposal.get('action') in ('uiso', 'atom_coordinates'):
+            params = proposal.get('parameters')
+            if (not isinstance(params, dict) or set(params) != {'atom'}
+                    or type(params['atom']) is not int or params['atom'] < 0
+                    or not any(a.get('phase_index') == proposal.get('phase')
+                               and a.get('atom_index') == params['atom'] for a in bundle.get('atoms', []))):
+                raise ValueError("atomic proposals require an explicit atom index present in the evidence")
         ids = proposal.get("evidence_ids")
         if not isinstance(ids, list) or not ids or any(not isinstance(e, str) or e not in visible for e in ids):
             raise ValueError("advisor must cite only transmitted evidence panels")
@@ -179,6 +190,7 @@ Abstain if phase identity, calibration or overlapping contributions prevent a su
             "observation_id": bundle["observation_id"], "snapshot_sha256": bundle["snapshot_sha256"],
             "advisor_provenance": {
                 "created_utc": datetime.now(timezone.utc).isoformat(),
+                "execution_policy_sha256": (bundle.get("execution_policy") or {}).get("sha256"),
                 "provider": provider.__class__.__name__, "requested_model": getattr(provider, "model", None),
                 "resolved_model_alias": getattr(provider, "_resolved_model", None),
                 "reported_model": getattr(response, "model", None),

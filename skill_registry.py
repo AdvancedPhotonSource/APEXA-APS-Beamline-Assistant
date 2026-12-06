@@ -68,6 +68,7 @@ SKILL_FOR_TOOL = {
     "survey_tomo_stack": "tomo-reconstruct",
     "run_tomo_reconstruction": "tomo-reconstruct",
     # in-situ synthesis XRD (synthesis_server.py) — batch phase evolution vs T
+    "synth_ingest_xy": "insitu-synthesis",
     "synth_inspect_series": "insitu-synthesis",
     "synth_pca_map": "insitu-synthesis",
     "synth_fit_series": "insitu-synthesis",
@@ -98,6 +99,8 @@ SKILL_FOR_TOOL = {
     "powder_session_control": "gsas2-agentic",
     "powder_adopt": "gsas2-agentic",
     "powder_improve": "gsas2-agentic",
+    "powder_review_prepare": "gsas2-agentic",
+    "powder_review_control": "gsas2-agentic",
     "powder_strategy_sweep_submit": "gsas2-agentic",
     "powder_compare": "gsas2-agentic",
     "gsas2_tutorials": "gsas2-agentic",

@@ -1,0 +1,1160 @@
+{
+  "run_id": "20261016T153404Z",
+  "code_fingerprint": "651d117cbd854308",
+  "source_results": {
+    "source": "manuscript/data/current_results.json",
+    "source_sha256": "aa4a115993b99550f6559be9d5d4848be000a6ceb0f7e30bee21430bc645a3bf"
+  },
+  "manifest": {
+    "source": "benchmark_runs/release_20261016T153404Z/manifest.json",
+    "source_sha256": "206314b3999bdb8620f26d06c14725e1a634392cfffe79d5e2de7c1c4a5d3164"
+  },
+  "verification": {
+    "changed_artifact_hashes": 16,
+    "baseline_artifact_hashes": 58,
+    "runner_hashes": 13,
+    "workflow_file_hashes": 155,
+    "raw_records_directly_reconciled": 1676,
+    "log_adjudication_evidence_hashes": 4,
+    "table_aggregates_recomputed": true,
+    "DARA_fraction_errors_recomputed": true,
+    "trial_residuals_recomputed_from_GPX": true
+  },
+  "overall": {
+    "suites_attempted": 13,
+    "suite_execution": {
+      "completed": 11,
+      "failed": 2
+    },
+    "records": 1676,
+    "exclusive_record_outcomes": {
+      "blocked": 1510,
+      "provisional": 161,
+      "execution_error": 5
+    },
+    "raw_scientific_status": {
+      "blocked": 1511,
+      "provisional": 161,
+      "unavailable": 4
+    },
+    "finite_Rwp": 1669
+  },
+  "suites": [
+    {
+      "suite": "PbSO4_independent",
+      "suite_execution": "completed",
+      "records": 2,
+      "execution_error": 0,
+      "blocked_completed": 1,
+      "provisional": 1,
+      "finite_Rwp": 2,
+      "median_Rwp_pct": 12.585851077795933,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/PbSO4_independent/output/run_summary.json"
+      ]
+    },
+    {
+      "suite": "CWCombined",
+      "suite_execution": "completed",
+      "records": 1,
+      "execution_error": 0,
+      "blocked_completed": 0,
+      "provisional": 1,
+      "finite_Rwp": 1,
+      "median_Rwp_pct": 14.773306031734409,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/CWCombined/output/joint_summary.json"
+      ]
+    },
+    {
+      "suite": "LabData_FAP",
+      "suite_execution": "completed",
+      "records": 1,
+      "execution_error": 0,
+      "blocked_completed": 0,
+      "provisional": 1,
+      "finite_Rwp": 1,
+      "median_Rwp_pct": 17.799540599993396,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/LabData_FAP/output/lab_fap_summary.json"
+      ]
+    },
+    {
+      "suite": "TOF_CW_joint",
+      "suite_execution": "failed",
+      "records": 0,
+      "execution_error": 0,
+      "blocked_completed": 0,
+      "provisional": 0,
+      "finite_Rwp": 0,
+      "median_Rwp_pct": null,
+      "missing_Rwp_completed": 0,
+      "sources": []
+    },
+    {
+      "suite": "LeBail_sucrose",
+      "suite_execution": "completed",
+      "records": 1,
+      "execution_error": 1,
+      "blocked_completed": 0,
+      "provisional": 0,
+      "finite_Rwp": 0,
+      "median_Rwp_pct": null,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/LeBail_sucrose/output/lebail_sucrose_summary.json"
+      ]
+    },
+    {
+      "suite": "ParameterLimits",
+      "suite_execution": "completed",
+      "records": 3,
+      "execution_error": 0,
+      "blocked_completed": 3,
+      "provisional": 0,
+      "finite_Rwp": 3,
+      "median_Rwp_pct": 14.225886872200933,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/ParameterLimits/output/parameter_limits_summary.json"
+      ]
+    },
+    {
+      "suite": "SeqRefine",
+      "suite_execution": "completed",
+      "records": 17,
+      "execution_error": 0,
+      "blocked_completed": 17,
+      "provisional": 0,
+      "finite_Rwp": 17,
+      "median_Rwp_pct": 74.09799951421554,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/SeqRefine/output/run_summary.json"
+      ]
+    },
+    {
+      "suite": "sim_powder",
+      "suite_execution": "completed",
+      "records": 2,
+      "execution_error": 0,
+      "blocked_completed": 2,
+      "provisional": 0,
+      "finite_Rwp": 2,
+      "median_Rwp_pct": 20.095236554333713,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "benchmark_runs/sim_powder/run_summary.json"
+      ]
+    },
+    {
+      "suite": "Dara_mixtures",
+      "suite_execution": "completed",
+      "records": 20,
+      "execution_error": 0,
+      "blocked_completed": 20,
+      "provisional": 0,
+      "finite_Rwp": 20,
+      "median_Rwp_pct": 20.70952828626116,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/Dara_mixtures/output/dara_summary.json"
+      ]
+    },
+    {
+      "suite": "opXRD",
+      "suite_execution": "failed",
+      "records": 0,
+      "execution_error": 0,
+      "blocked_completed": 0,
+      "provisional": 0,
+      "finite_Rwp": 0,
+      "median_Rwp_pct": null,
+      "missing_Rwp_completed": 0,
+      "sources": []
+    },
+    {
+      "suite": "RRUFF_cod",
+      "suite_execution": "completed",
+      "records": 234,
+      "execution_error": 2,
+      "blocked_completed": 172,
+      "provisional": 60,
+      "finite_Rwp": 232,
+      "median_Rwp_pct": 63.95301739097914,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/RRUFF/output_cod/rruff_summary.json"
+      ]
+    },
+    {
+      "suite": "RRUFF_fixed",
+      "suite_execution": "completed",
+      "records": 234,
+      "execution_error": 2,
+      "blocked_completed": 199,
+      "provisional": 33,
+      "finite_Rwp": 232,
+      "median_Rwp_pct": 57.88040758817263,
+      "missing_Rwp_completed": 0,
+      "sources": [
+        "tutorials/RRUFF/output_cod_fixed/rruff_summary.json"
+      ]
+    },
+    {
+      "suite": "detectors",
+      "suite_execution": "completed",
+      "records": 1161,
+      "execution_error": 0,
+      "blocked_completed": 1096,
+      "provisional": 65,
+      "finite_Rwp": 1159,
+      "median_Rwp_pct": 19.56364440902903,
+      "missing_Rwp_completed": 2,
+      "sources": [
+        "benchmark_runs/ge/refinement_summary.json",
+        "benchmark_runs/pilatus/refinement_summary.json",
+        "benchmark_runs/varex_aero/refinement_summary.json",
+        "benchmark_runs/varex_distortion/refinement_summary.json"
+      ]
+    }
+  ],
+  "RRUFF": {
+    "available_patterns": 240,
+    "paired_observations": 234,
+    "distinct_mineral_names": 149,
+    "completed_pairs": 232,
+    "paired_execution_errors": 2,
+    "excluded": {
+      "rruff_074": "reflection-starved: only 2 observed lines in the 5-20 deg window",
+      "rruff_075": "reflection-starved: only 2 observed lines in the 5-20 deg window",
+      "rruff_076": "reflection-starved: only 2 observed lines in the 5-20 deg window",
+      "rruff_088": "no COD entry under this mineral name",
+      "rruff_089": "no COD entry under this mineral name",
+      "rruff_137": "reflection-starved: only 4 observed lines in the 5-20 deg window"
+    },
+    "same_starting_cells": true,
+    "same_candidate_records": true,
+    "shared_metadata_and_Nobs_match": true,
+    "intensity_semantics": "Bragg-remapped; Rwp is descriptive nuisance output, not physical fit quality",
+    "paired_input_and_instrument_hashes_match": true,
+    "input_identity_coverage": "All 232 completed record pairs preserve identical input and instrument content hashes across arms. The two CIF import errors have no input-identity record.",
+    "unique_completed_input_hashes": 231,
+    "duplicate_input_groups": [
+      {
+        "data_sha256": "e4da0ff8927e126447ba6817359e9dd7386c1d9931f1660ef6f5d7f7a5d07a4b",
+        "samples": [
+          "rruff_123",
+          "rruff_124"
+        ]
+      }
+    ],
+    "deduplicated_status_matrix": [
+      {
+        "ranked_status": "blocked",
+        "fixed_status": "blocked",
+        "unique_inputs": 154
+      },
+      {
+        "ranked_status": "blocked",
+        "fixed_status": "provisional",
+        "unique_inputs": 17
+      },
+      {
+        "ranked_status": "provisional",
+        "fixed_status": "blocked",
+        "unique_inputs": 44
+      },
+      {
+        "ranked_status": "provisional",
+        "fixed_status": "provisional",
+        "unique_inputs": 16
+      }
+    ],
+    "status_matrix": [
+      {
+        "ranked_status": "blocked",
+        "fixed_status": "blocked",
+        "observations": 155
+      },
+      {
+        "ranked_status": "blocked",
+        "fixed_status": "provisional",
+        "observations": 17
+      },
+      {
+        "ranked_status": "execution_error",
+        "fixed_status": "execution_error",
+        "observations": 2
+      },
+      {
+        "ranked_status": "provisional",
+        "fixed_status": "blocked",
+        "observations": 44
+      },
+      {
+        "ranked_status": "provisional",
+        "fixed_status": "provisional",
+        "observations": 16
+      }
+    ],
+    "ranked_minus_fixed_Rwp_pp": {
+      "n": 232,
+      "min": -39.11365122181722,
+      "median": 0.8522045840412389,
+      "mean": 39481217.093506075,
+      "max": 8491717689.063107,
+      "q25": -2.050584050209391,
+      "q75": 6.863162856758372
+    },
+    "ranked_lower_Rwp": 90,
+    "fixed_lower_Rwp": 140,
+    "equal_Rwp": 2,
+    "Rwp_over_100_by_arm": {
+      "ranked": 7,
+      "fixed": 0
+    },
+    "inference": "Descriptive comparison only; no independent accuracy endpoint or validated false-acceptance rate."
+  },
+  "DARA": {
+    "mixtures": 20,
+    "phase_estimates": 50,
+    "mixture_sizes": {
+      "2": 10,
+      "3": 10
+    },
+    "status": {
+      "blocked": 20
+    },
+    "pooled_phase_absolute_error_pp": {
+      "n": 50,
+      "min": 0.44071176340860774,
+      "median": 24.973891186116898,
+      "mean": 26.68135011976237,
+      "max": 66.62983106276629,
+      "q25": 13.054607598121645,
+      "q75": 37.219077306880266
+    },
+    "equal_mixture_mean_absolute_error_pp": {
+      "n": 20,
+      "min": 3.5246166453605703,
+      "median": 28.369230301189003,
+      "mean": 27.44222021878024,
+      "max": 52.51393697004267,
+      "q25": 15.586317285837213,
+      "q75": 36.778771485431605
+    },
+    "failed_checks_overlapping": {
+      "convergence": 19,
+      "geometry": 9,
+      "covariance": 3
+    },
+    "sampling_unit": "20 mixture observations; 50 phase estimates are compositionally dependent",
+    "nominal_normalization": "Each filename-derived nominal composition is divided by its sum before comparison.",
+    "scope": "Candidate phases supplied; this suite does not evaluate phase identification."
+  },
+  "detectors": {
+    "groups": [
+      {
+        "detector": "ge",
+        "acquisitions": 1,
+        "azimuthal_bins_per_acquisition": 360,
+        "lineouts_included": 81,
+        "lineouts_skipped_too_few_bins": 279,
+        "finite_Rwp": 79,
+        "blocked": 81,
+        "provisional": 0,
+        "median_Rwp_pct": 19.55544344773294,
+        "source": "benchmark_runs/ge/refinement_summary.json",
+        "source_sha256": "8cec295d55ef0b579ce7c55ce682420cd383478a6a74dc0827b7954d617c1943"
+      },
+      {
+        "detector": "pilatus",
+        "acquisitions": 1,
+        "azimuthal_bins_per_acquisition": 360,
+        "lineouts_included": 360,
+        "lineouts_skipped_too_few_bins": 0,
+        "finite_Rwp": 360,
+        "blocked": 318,
+        "provisional": 42,
+        "median_Rwp_pct": 29.312037947348415,
+        "source": "benchmark_runs/pilatus/refinement_summary.json",
+        "source_sha256": "7c258c00bfcdf767d2885495ff6795209d9b3f0db30fb847501aec01f115c486"
+      },
+      {
+        "detector": "varex_aero",
+        "acquisitions": 1,
+        "azimuthal_bins_per_acquisition": 360,
+        "lineouts_included": 360,
+        "lineouts_skipped_too_few_bins": 0,
+        "finite_Rwp": 360,
+        "blocked": 360,
+        "provisional": 0,
+        "median_Rwp_pct": 19.290813520207173,
+        "source": "benchmark_runs/varex_aero/refinement_summary.json",
+        "source_sha256": "7bb0cd41b0babfb3c2067e5f1d82eae61308582eb427ad8934ce7d56e00de43a"
+      },
+      {
+        "detector": "varex_distortion",
+        "acquisitions": 1,
+        "azimuthal_bins_per_acquisition": 360,
+        "lineouts_included": 360,
+        "lineouts_skipped_too_few_bins": 0,
+        "finite_Rwp": 360,
+        "blocked": 337,
+        "provisional": 23,
+        "median_Rwp_pct": 10.545766401152529,
+        "source": "benchmark_runs/varex_distortion/refinement_summary.json",
+        "source_sha256": "6c24b0b9d881acfb6c18afec1e786cc0893321dfb9d0f0925af6db7bd964a65a"
+      }
+    ],
+    "missing_numeric_records": [
+      {
+        "suite": "detectors",
+        "detector": "ge",
+        "record_index": 0,
+        "execution_status": "completed",
+        "scientific_status": "blocked",
+        "stop_reason": "no_candidate",
+        "Nobs": null,
+        "Rwp": null,
+        "history_length": 0,
+        "source": "benchmark_runs/ge/refinement_summary.json",
+        "source_sha256": "8cec295d55ef0b579ce7c55ce682420cd383478a6a74dc0827b7954d617c1943"
+      },
+      {
+        "suite": "detectors",
+        "detector": "ge",
+        "record_index": 1,
+        "execution_status": "completed",
+        "scientific_status": "blocked",
+        "stop_reason": "idle",
+        "Nobs": null,
+        "Rwp": null,
+        "history_length": 0,
+        "source": "benchmark_runs/ge/refinement_summary.json",
+        "source_sha256": "8cec295d55ef0b579ce7c55ce682420cd383478a6a74dc0827b7954d617c1943"
+      }
+    ],
+    "sampling_unit": "Four source acquisitions; sectors from the same image are dependent.",
+    "input_reference": "Certified/reference cell is supplied at initialization; agreement is not displaced-start recovery."
+  },
+  "scientific_status_interpretation": "Operational implementation checks, not adjudicated ground-truth scientific accuracy. The classifier emits blocked or provisional, never qualified.",
+  "workflow_examples": {
+    "trials": [
+      {
+        "action": "background",
+        "accepted": true,
+        "shadow": true,
+        "scientific_status": "provisional",
+        "Rwp_before_pct": 14.732347475826602,
+        "Rwp_after_pct": 14.640636808038671,
+        "Rwp_change_pp": -0.09171066778793069,
+        "covariance": {
+          "status": "passed",
+          "scope": "local conditional least-squares covariance",
+          "correlation_condition": 772.3966016911736
+        },
+        "convergence": {
+          "status": "passed",
+          "scope": "GSAS-II solver convergence criterion",
+          "final_cycle_shift_status": "passed",
+          "max_final_shift_over_sigma": 0.050110904189285994
+        },
+        "window_loss_before": 165027.8668419891,
+        "window_loss_after": 162979.6246517984,
+        "reasons": [],
+        "candidate_sha256": "dd110b03c9757f61dc625d560abf204b0039df40e2dad237c89963ec12ed46ff",
+        "source": "benchmark_runs/workflow_validation_20261014/workflow_results.json",
+        "source_sha256": "45de4ce446917dc700e1c4a7c16e1ddee682e6a324ec8d83857c30b85b9e2016"
+      },
+      {
+        "action": "cell",
+        "accepted": false,
+        "shadow": true,
+        "scientific_status": "blocked",
+        "Rwp_before_pct": 14.732347475826602,
+        "Rwp_after_pct": 12.48997151732713,
+        "Rwp_change_pp": -2.2423759584994727,
+        "covariance": {
+          "status": "failed",
+          "scope": "local conditional least-squares covariance",
+          "reason": "GSAS-II reported a singular Hessian",
+          "singular_directions": 1
+        },
+        "convergence": {
+          "status": "failed",
+          "scope": "GSAS-II solver convergence criterion",
+          "final_cycle_shift_status": "failed",
+          "max_final_shift_over_sigma": 4.153600955071998
+        },
+        "window_loss_before": 32314.811102843032,
+        "window_loss_after": 23475.87834286856,
+        "reasons": [
+          "covariance: GSAS-II reported a singular Hessian",
+          "convergence: failed"
+        ],
+        "candidate_sha256": "b475503e0fac5bc5257cffc7e0359108e3f4436ee4b5a8db20ee72d4aae410b5",
+        "source": "benchmark_runs/workflow_validation_20261014/visual_trial.json",
+        "source_sha256": "65571e504c4398655926a2378303c47db942158b6672672fca2c525e67e06322"
+      }
+    ],
+    "profile_sources": {
+      "baseline": {
+        "source": "benchmark_runs/workflow_validation_20261014/artifacts/evidence/snapshot.gpx",
+        "source_sha256": "e7f6147037241536c9082f0d958321e77d68e0f3f592ee22e0e8eb6193be2aea",
+        "histogram": "PWDR PBSO4.CWN Bank 1",
+        "active_limits_deg": [
+          12.0,
+          150.0
+        ],
+        "active_points": 2761,
+        "recomputed_Rwp_pct": 14.732347475826602,
+        "weighted_residual_sum": 165027.8668419891,
+        "weighted_observed_sum": 7603497.0,
+        "array_order": [
+          "2theta_degree",
+          "observed",
+          "weight",
+          "calculated",
+          "background",
+          "difference"
+        ]
+      },
+      "background": {
+        "source": "benchmark_runs/workflow_validation_20261014/artifacts/trials/55e9e10dd6d2479fa16646b4eaca7955/trial.gpx",
+        "source_sha256": "dd110b03c9757f61dc625d560abf204b0039df40e2dad237c89963ec12ed46ff",
+        "histogram": "PWDR PBSO4.CWN Bank 1",
+        "active_limits_deg": [
+          12.0,
+          150.0
+        ],
+        "active_points": 2761,
+        "recomputed_Rwp_pct": 14.640636808038671,
+        "weighted_residual_sum": 162979.6246517984,
+        "weighted_observed_sum": 7603497.0,
+        "array_order": [
+          "2theta_degree",
+          "observed",
+          "weight",
+          "calculated",
+          "background",
+          "difference"
+        ]
+      },
+      "cell": {
+        "source": "benchmark_runs/session_visual_trial/760b7e95151c41cd9d2828ba4af2be02/trial.gpx",
+        "source_sha256": "b475503e0fac5bc5257cffc7e0359108e3f4436ee4b5a8db20ee72d4aae410b5",
+        "histogram": "PWDR PBSO4.CWN Bank 1",
+        "active_limits_deg": [
+          12.0,
+          150.0
+        ],
+        "active_points": 2761,
+        "recomputed_Rwp_pct": 12.48997151732713,
+        "weighted_residual_sum": 118614.08824892837,
+        "weighted_observed_sum": 7603497.0,
+        "array_order": [
+          "2theta_degree",
+          "observed",
+          "weight",
+          "calculated",
+          "background",
+          "difference"
+        ]
+      }
+    },
+    "peak_windows": [
+      {
+        "id": "hist_0_global",
+        "range": [
+          12.0,
+          150.0
+        ],
+        "axis": "2theta (degree)"
+      },
+      {
+        "id": "hist_0_peak_0",
+        "range": [
+          102.10000000000001,
+          104.0
+        ],
+        "axis": "2theta (degree)"
+      },
+      {
+        "id": "hist_0_peak_1",
+        "range": [
+          54.35,
+          56.25
+        ],
+        "axis": "2theta (degree)"
+      }
+    ],
+    "trial_observations": 1,
+    "automated_model_endpoint_used": false,
+    "vision_model_version": "session model version not exported",
+    "vision_scope": "single illustrative trial; no controlled estimate of vision benefit",
+    "superseded_initial_cell_decision": true,
+    "stale_proposal_accepted": false,
+    "sequential": [
+      {
+        "frame": 0,
+        "state": "completed",
+        "scientific_status": "provisional",
+        "warm_start": {
+          "applied": false,
+          "reason": "not requested"
+        },
+        "data_sha256": "cffd160a07096d5c77f2f6882603d3da391676b0dd81a2cebf5f7651dcec5d2c"
+      },
+      {
+        "frame": 1,
+        "state": "completed",
+        "scientific_status": "provisional",
+        "warm_start": {
+          "applied": true,
+          "source": "/private/tmp/refinement-workflow-smoke/queue/0e1b73f4ec7b0add49aab9ef/a39ad2d7a44a47a8ac001bdc460b36fd/hist.gpx",
+          "observations": "newly loaded",
+          "constraints": "none"
+        },
+        "data_sha256": "92384dea316c3ec4be66223f4ba9dab45e570be665de431c93215f257451efbe"
+      }
+    ]
+  },
+  "verified_sources": [
+    {
+      "kind": "runner",
+      "suite": "PbSO4_independent",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/PbSO4_independent/run.py",
+      "source_sha256": "bd62ebc3f150f292dc635f2ae89ce8fa584e76619bc4beb201a4e31591548c06"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "PbSO4_independent",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/PbSO4_independent/output/run_summary.json",
+      "source_sha256": "8830572cafb3a8881c9dfa931c82fef6d8d29a83085a3d24fce9f5c7656d9837"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "PbSO4_independent",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/PbSO4_independent/tutorials/PbSO4_independent/output/run_summary.json",
+      "source_sha256": "9dbeb44409eb07b068ada400df6956e4019d21ac005ff13c1d604bf4db30770c"
+    },
+    {
+      "kind": "runner",
+      "suite": "CWCombined",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/CWCombined/run.py",
+      "source_sha256": "c9dda98208fc4e878faf48fa2f9e97e65765c6a337c3e345a1113bb857449b5d"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "CWCombined",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/CWCombined/output/joint_summary.json",
+      "source_sha256": "e435a46ffb0326810cf96f82b2dccec9251428fd9395b9abdfe58ad8a3aa772c"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "CWCombined",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/CWCombined/tutorials/CWCombined/output/joint_summary.json",
+      "source_sha256": "37677ab863dd0e8bf50ec2dd5bb5811107988d304dc4c4370a81f749a8361d07"
+    },
+    {
+      "kind": "runner",
+      "suite": "LabData_FAP",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/LabData_FAP/run.py",
+      "source_sha256": "7a834b74178c9df946315c48a5d4d361f8e59ec7b48cea8fb4bf9c993650f650"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "LabData_FAP",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/LabData_FAP/output/lab_fap_summary.json",
+      "source_sha256": "9e834e4897da6b3ece6d84b6ec3ab8f4676b4bd5ad34b266ef9a724217c5d78d"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "LabData_FAP",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/LabData_FAP/tutorials/LabData_FAP/output/lab_fap_summary.json",
+      "source_sha256": "7bf8ffd31ccd41271500c772eef99f2e5241eeadfb679353d1c5478224992151"
+    },
+    {
+      "kind": "runner",
+      "suite": "TOF_CW_joint",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/TOF_CW_joint/run.py",
+      "source_sha256": "cf4dbb8edb62ff6e659c90d0003f999594a896d0632c029bb8a2d63526073572"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "TOF_CW_joint",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/TOF_CW_joint/tutorials/TOF_CW_joint/output/tof_cw_joint_summary.json",
+      "source_sha256": "34a0c761cc93fba327fdfdc82d6cdda6ea2337ccd0e17f673b3a4991df0ec659"
+    },
+    {
+      "kind": "runner",
+      "suite": "LeBail_sucrose",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/LeBail_sucrose/run.py",
+      "source_sha256": "9ec5c7291ee4c41341152b68c6558cc095450898b7189601de291fe6cd48a932"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "LeBail_sucrose",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/LeBail_sucrose/output/lebail_sucrose_summary.json",
+      "source_sha256": "846cfca34c9bbbe77ef67bb663910a3b64f38fe32d3ba6684574b294483f7968"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "LeBail_sucrose",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/LeBail_sucrose/tutorials/LeBail_sucrose/output/lebail_sucrose_summary.json",
+      "source_sha256": "1682e7bc363221daf1a35a3ae33b10cccf054954253327836b7a39d67170563f"
+    },
+    {
+      "kind": "runner",
+      "suite": "ParameterLimits",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/ParameterLimits/run.py",
+      "source_sha256": "6bc68ca796b6f7a04e4436d70856aeba0090d354d469ecb76aa6a63db51c944f"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "ParameterLimits",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/ParameterLimits/output/parameter_limits_summary.json",
+      "source_sha256": "ca834f03c54499f4c76b53e4b984848dcad5c7a543b22244b20c7f882a39be8c"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "ParameterLimits",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/ParameterLimits/tutorials/ParameterLimits/output/parameter_limits_summary.json",
+      "source_sha256": "e6d3d462cf767532e1c5b16e07fd3344bc66c1480f78921e101f34c1596e8bc6"
+    },
+    {
+      "kind": "runner",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/SeqRefine/run.py",
+      "source_sha256": "57044d68564e7c4b63ec327ffc7f4072e01a57b72ed40263c24e81af56bbb0d9"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/SeqRefine/output/run_summary.json",
+      "source_sha256": "135d76493023ff550ead3b293822bf80417d5d99f61aee33bce6f5b652a20369"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_00/refinement_summary.json",
+      "source_sha256": "869455c083b03756398e2619687f942e017bc649eb7d506cb531002da481f122"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_00/summary.json",
+      "source_sha256": "7697fca13fdcaf5214abd49d9641c7e3540631e4b5b8b3342eeaa8d171b7979f"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_04/refinement_summary.json",
+      "source_sha256": "467db052d1e8fa7dbe359e32427ed11e8ad9f6c8d3661d10bf15a7bd9c2f0da1"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_04/summary.json",
+      "source_sha256": "8a9824b1653c602c41f2ef9d88f93cc6dde5f0e367474bad9bd53dbe0ed2d00f"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_09/refinement_summary.json",
+      "source_sha256": "a8beb764e2b86f763a07e19e4c4f0cac1097d710435c458e16e840e9f8fcd050"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_09/summary.json",
+      "source_sha256": "d2c33a8678285aa9878b9eb35d9fd14a274646356dd2b0227f87329fd98dace8"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_14/refinement_summary.json",
+      "source_sha256": "e9459fc13497bd850915639122b6afca08553dea5b62ad45dedc81ad04f15ecd"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_14/summary.json",
+      "source_sha256": "a68377d4e546c56feca0789c0323adcfe525822628b996aa96a85f81150fd622"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_19/refinement_summary.json",
+      "source_sha256": "6384cf0a85791c8e05e51ed62c36cd08689eb781356a2b675d9e7c482b3500ee"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_19/summary.json",
+      "source_sha256": "1519d916490d2717edfb62c2d2040380849dd793d727f46b892330039a92f108"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_22/refinement_summary.json",
+      "source_sha256": "9053ae449ec8b2f3823de1dc62b2ba44e9ef18552d19e7b1aa02634aaffe0617"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_22/summary.json",
+      "source_sha256": "8dbe93ad3ded8fb109f5bc42d61534469c954e7ffcff0395a8902761c39a7824"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_24/refinement_summary.json",
+      "source_sha256": "28f012905be8758b10d161c8eaf6019075aefbe469a755cb536315efef25eed1"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_24/summary.json",
+      "source_sha256": "81d48195a4a37afec2e043dc58b25cd7a61e0333a4004ccd7699bebbee97a9a1"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_26/refinement_summary.json",
+      "source_sha256": "122c1c351d830ca05864c2963df844d7bb5d6fd4e94464d10bb8b3ec1f2c85eb"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_26/summary.json",
+      "source_sha256": "6f52dc09d1a776be93f2edd0992950a2ad7dad34d0bc35392945157517ed5b9e"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_28/refinement_summary.json",
+      "source_sha256": "30b23d3bb156a38fdc7358c99903eb8a2baecd83aee7bf49cbfca732ad53dbad"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_28/summary.json",
+      "source_sha256": "0f0fafc20836aaf6f09cd81f20badb43328489bc95889a77633966aaa2d22e7b"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_30/refinement_summary.json",
+      "source_sha256": "d52a18135cc42688b1f11c0b24828cb3d637457c29155aa9012bb187cd5f75dc"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_30/summary.json",
+      "source_sha256": "5fdb3186f3b8e83231cdc7c3ea64101e1e45fd57330f9f3b7d5d335b9c240bd4"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_32/refinement_summary.json",
+      "source_sha256": "1d0038a74f2ece3bde643a264a3df8c785bdb3c175c325c5a33af01c3eceda00"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_32/summary.json",
+      "source_sha256": "bd8a0bc929d780d220da8751db697c655d8a210b0d6bba756ca6f69f9011f16b"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_35/refinement_summary.json",
+      "source_sha256": "cef7696405c0561f49b29613473c3b281379ebd148a5d43987860a25507031c5"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_35/summary.json",
+      "source_sha256": "e28c81a409cc6fa9deaf304702cefa501f4f9a33688b056903bdd211f226f395"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_38/refinement_summary.json",
+      "source_sha256": "771fadf6aeb02ec8f0b0f0ff244237eb159e977c83ea1327955735b62b1f2a92"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_38/summary.json",
+      "source_sha256": "5c7d0aeb9eefc3170f970d3044c14aabb2d41e08937162062c3157c0223d79eb"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_41/refinement_summary.json",
+      "source_sha256": "b75ba5d0f7115c8e94b6cd09f9662b5f128804f8e7ec680bfa4ca9d3e38ba246"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_41/summary.json",
+      "source_sha256": "21eb9d8a94cf30b82f565cbdb517eff8fae3f1dc5ce20be32111690f46a84399"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_45/refinement_summary.json",
+      "source_sha256": "0ca71160abfafc2d23a7895a24e3987ec1cd92c392ea423f2c040ca646be241b"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_45/summary.json",
+      "source_sha256": "b33ffc8c212a4d0c2a233e144b41319070fd02aa72226990e2fe01754e3a8e4b"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_49/refinement_summary.json",
+      "source_sha256": "4b1b4c2285b1d084870e4f61b264c4fc626653115d5c59c5d108492e552f07a0"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_49/summary.json",
+      "source_sha256": "517aea01009ec045fcfd4356baee24f2e3afc773fec3be23e41bec224ab01ccb"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_53/refinement_summary.json",
+      "source_sha256": "2e9656c87a2215d3b1d41600821396544f397baf656f85ef0c5fd392ace7203e"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/hist_53/summary.json",
+      "source_sha256": "928bb86c68fed3ec70559f553a90c350b7fdee09fe53d5cdfdd42117f5bdc8c1"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "SeqRefine",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/SeqRefine/tutorials/SeqRefine/output/run_summary.json",
+      "source_sha256": "698464a85328d180803990eaf421c8c11e7939b3db46b75546d4c400f759b56b"
+    },
+    {
+      "kind": "runner",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/source/run_sim_refine.py",
+      "source_sha256": "03388cb2abdcf5db663c902ad97cfb7546922f8b4e02df878c4e82f413d7188b"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/sim_powder/run_summary.json",
+      "source_sha256": "2463c5de443a7d9fed8d8d3cdba07143531065c7ac4704a0eab8be25111432d1"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/sim_powder/refine/xray_11BM/summary.json",
+      "source_sha256": "b32d1ec886a74c6e43ac6c542eefcc6ccd896b726001f8dc2e872f7223d8d1e1"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/sim_powder/refine/xray_11BM/refinement_summary.json",
+      "source_sha256": "26fb7e791e45b29cabb8950a1182127e5059d51b9c357d9cc5e7a447b6f6089e"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/sim_powder/refine/neutron_BT1/summary.json",
+      "source_sha256": "bddf5d56ab771338200c84abad5747a0580dd023e6d23d939585126c62483d1b"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/sim_powder/refine/neutron_BT1/refinement_summary.json",
+      "source_sha256": "702d044427dbf3c1c8d0aa5c69a5a37478840ba2c0418ad45a6ffa585e49cfaf"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/sim_powder/benchmark_runs/sim_powder/refine/neutron_BT1/refinement_summary.json",
+      "source_sha256": "ad02971594f189dd4dd4dd4d0c91510f760d33e6e7b75b3e00cf6e16ec99dc0f"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/sim_powder/benchmark_runs/sim_powder/refine/neutron_BT1/summary.json",
+      "source_sha256": "b55b62c91893093681cc60c1a5f63a5d3fcae796ee16e187a71bc55f68c54c70"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/sim_powder/benchmark_runs/sim_powder/refine/xray_11BM/refinement_summary.json",
+      "source_sha256": "2e5ba31472ddcb6ab4f68de389deb4cc146d9cb7d18fb13ffad134ba5485cbc9"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/sim_powder/benchmark_runs/sim_powder/refine/xray_11BM/summary.json",
+      "source_sha256": "b297322271d7c474505aaefb49c7ed3e21641819bfc5858b10721038f4af3331"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "sim_powder",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/sim_powder/benchmark_runs/sim_powder/run_summary.json",
+      "source_sha256": "c5b2c9737a14aafc24f731ba3599a31cd2afdb42fbdace4aa2cc7ab400219147"
+    },
+    {
+      "kind": "runner",
+      "suite": "Dara_mixtures",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/Dara_mixtures/run.py",
+      "source_sha256": "928ee2f5eca88aa2231e246da849ef5a30690a25bf932924d68e0dbf963ce78a"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "Dara_mixtures",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/Dara_mixtures/output/dara_summary.json",
+      "source_sha256": "fec503250535935b25e127de838f7334c79b622c3cef4d2217faab9c6b810bdd"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "Dara_mixtures",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/Dara_mixtures/tutorials/Dara_mixtures/output/dara_summary.json",
+      "source_sha256": "5abc0f5f333f1bef44a5efd49bdd60d498d69d46094269309cc7834bdc0e1c7c"
+    },
+    {
+      "kind": "runner",
+      "suite": "opXRD",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/opXRD/run.py",
+      "source_sha256": "a50793951016fbfe388d14583fae0282c41ac47027561db978d14b2039fa94c6"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "opXRD",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/opXRD/tutorials/opXRD/output/opxrd_summary.json",
+      "source_sha256": "a0d1e4813e521e9e27e6dc27a07dcb9b8566de74e3ee50a5e7ecc9702d6e3b2b"
+    },
+    {
+      "kind": "runner",
+      "suite": "RRUFF_cod",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/RRUFF/run.py",
+      "source_sha256": "ce0c255041357766fc459b767a0d4e12d9239dd8389d4e06a4f80ac58e1b7063"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "RRUFF_cod",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/RRUFF/output_cod/rruff_summary.json",
+      "source_sha256": "90ca9b3d0d6aa60e903c2cdc32bc2a28e72eb4b2874ab0c03ee5e85ea57ab3fb"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "RRUFF_cod",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/RRUFF_cod/tutorials/RRUFF/output_cod/rruff_summary.json",
+      "source_sha256": "d1bbdc166fd39d034e76cb586e9d47cadf2ce1b8ba7c2a3cb7dcc7e4540abd30"
+    },
+    {
+      "kind": "runner",
+      "suite": "RRUFF_fixed",
+      "source": "benchmark_runs/release_20261016T153404Z/source/tutorials/RRUFF/run.py",
+      "source_sha256": "ce0c255041357766fc459b767a0d4e12d9239dd8389d4e06a4f80ac58e1b7063"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "RRUFF_fixed",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/tutorials/RRUFF/output_cod_fixed/rruff_summary.json",
+      "source_sha256": "2895d24c690e86537f08037b9490ca625980a974fb9e36ee7fece6fc4080e9f3"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "RRUFF_fixed",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/RRUFF_fixed/tutorials/RRUFF/output_cod_fixed/rruff_summary.json",
+      "source_sha256": "f1f41d526740aee8896e73821180073e3e3309273107a14416822ad30e28f343"
+    },
+    {
+      "kind": "runner",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/source/run_benchmark.py",
+      "source_sha256": "8ac9ff460b3e3402f808ea977dd8d3bb870f79612a562e62e1f761749f402217"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/ge/summary.json",
+      "source_sha256": "e1d0c9d423f7db37d850ea32fe867f88b7e9137d3d80d1c3e94a13f2a3249a76"
+    },
+    {
+      "kind": "changed_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/artifacts/benchmark_runs/ge/refinement_summary.json",
+      "source_sha256": "8cec295d55ef0b579ce7c55ce682420cd383478a6a74dc0827b7954d617c1943"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/ge/refinement_summary.json",
+      "source_sha256": "cbbadf72600471366cdc8d1e57aea3116127f4870e7d7d2a057696de0a65cacc"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/ge/summary.json",
+      "source_sha256": "fe7788b72c12dad25f2a2e8561862b2fff3de33db3d04ce7dd0b98781534670a"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/pilatus/refinement_summary.json",
+      "source_sha256": "7c258c00bfcdf767d2885495ff6795209d9b3f0db30fb847501aec01f115c486"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/pilatus/summary.json",
+      "source_sha256": "0d88d3feb3308d22c98e89cbbe9034165902131583dfc9cd61be7072f4049908"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/varex_aero/refinement_summary.json",
+      "source_sha256": "7bb0cd41b0babfb3c2067e5f1d82eae61308582eb427ad8934ce7d56e00de43a"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/varex_aero/summary.json",
+      "source_sha256": "b4399e85aaa4206fe99d589e740db7a5fab9639e79cbc4cdc917b09e6b9c5075"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/varex_distortion/refinement_summary.json",
+      "source_sha256": "6c24b0b9d881acfb6c18afec1e786cc0893321dfb9d0f0925af6db7bd964a65a"
+    },
+    {
+      "kind": "baseline_artifact",
+      "suite": "detectors",
+      "source": "benchmark_runs/release_20261016T153404Z/baseline/detectors/benchmark_runs/varex_distortion/summary.json",
+      "source_sha256": "c93a3d36b37bb699c980c7fa59e9a12e8f490cb321537222e541bd4958053fec"
+    }
+  ],
+  "schema_version": "1.0",
+  "synced_date": "2026-11-24",
+  "scope": "Frozen October 16 numerical benchmark; not a benchmark of the November 24 implementation or vision benefit.",
+  "source": {
+    "repository": "https://github.com/pawantr/Agentic-GSAS-II-manuscript",
+    "commit": "59277eb83c381dc5b8f3ccd937ec6fcae54978c2",
+    "path": "data/audits/results_statistics.json",
+    "sha256": "37f11eafc33e052e97d08d98048434dafb0166401270e65d32dc71d2b7bbc86a"
+  }
+}

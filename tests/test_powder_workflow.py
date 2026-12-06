@@ -118,3 +118,74 @@ def test_watcher_dispatches_powder_and_recognizes_submission(monkeypatch):
     assert watcher._accepted_powder_submission(result)
     assert not watcher._successful_result(result)
     assert not watcher._accepted_powder_submission({"status": "submitted"})
+
+
+@pytest.mark.parametrize('parameters', [{}, {'atom': -1}, {'atom': True}, {'atom': 99}])
+def test_advisor_refuses_ambiguous_atomic_scope(tmp_path, parameters):
+    path = tmp_path / 'panel.png'
+    path.write_bytes(b'fixture image')
+    bundle = {'observation_id': 'obs', 'snapshot_sha256': 'snap',
+              'execution_policy': {'sha256': 'policy'}, 'allowed_actions': ['uiso'],
+              'atoms': [{'phase_index': 0, 'atom_index': 2}],
+              'panels': [{'id': 'p', 'histogram': 0, 'image_path': str(path),
+                          'image_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}]}
+    proposal = dict(observation_id='obs', snapshot_sha256='snap', action='uiso',
+                    histogram=0, phase=0, parameters=parameters, evidence_ids=['p'])
+    class Provider:
+        async def chat(self, *args, **kwargs):
+            return SimpleNamespace(content=json.dumps({'proposals': [proposal]}))
+    with pytest.raises(ValueError, match='explicit atom index'):
+        asyncio.run(advise(Provider(), bundle))
+    proposal['parameters'] = {'atom': 2}
+    result = asyncio.run(advise(Provider(), bundle))
+    assert result['advisor_provenance']['execution_policy_sha256'] == 'policy'
+    assert result['proposals'][0]['parameters'] == {'atom': 2}
+
+
+def test_loop_filters_stale_policy_and_solver_results():
+    from copy import deepcopy
+    from apexa_powder_sessions import current_candidates
+    bundle = {'execution_policy': {'sha256': 'policy'}, 'snapshot_sha256': 'snap', 'observation_id': 'obs'}
+    valid = {'accepted': True, 'status': 'evaluated', 'execution_policy_sha256': 'policy',
+             'solver_execution': {'status': 'completed', 'fresh': True}, 'Rwp_after': 12.,
+             'proposal': {'snapshot_sha256': 'snap', 'observation_id': 'obs'}}
+    stale_policy = {**valid, 'execution_policy_sha256': 'old'}
+    stale_solve = {**valid, 'solver_execution': {'status': 'completed', 'fresh': False}}
+    nonfinite = {**valid, 'Rwp_after': float('nan')}
+    stale_snapshot = deepcopy(valid)
+    stale_snapshot['proposal']['snapshot_sha256'] = 'old'
+    assert current_candidates([stale_policy, stale_solve, nonfinite, stale_snapshot, valid], bundle) == [valid]
+    with pytest.raises(ValueError, match='recorded execution policy'):
+        current_candidates([valid], {**bundle, 'execution_policy': None})
+
+
+def test_improvement_defaults_to_manual_adoption():
+    import inspect
+    from apexa_powder_sessions import start_improvement
+    assert inspect.signature(start_improvement).parameters['auto_adopt'].default is False
+    assert inspect.signature(gsas.powder_improve).parameters['auto_adopt'].default is False
+
+
+def test_review_bridge_prepares_without_refinement(monkeypatch):
+    import apexa_powder_review as bridge
+    captured = {}
+    def call(python, repo, code, payload, timeout):
+        captured.update(code=code, payload=payload)
+        return {'status': 'awaiting_review', 'refinement_executed': False}
+    monkeypatch.setattr(bridge, 'engine_call', call)
+    result = bridge.review_call('python', 'repo', 'prepare', dict(
+        mode='independent', observations=[{}], refine_atoms=False, bkg_terms=6, recipe={}, output_dir='out'))
+    assert result['refinement_executed'] is False
+    assert 'ReviewWorkflow.prepare' in captured['code'] and '.advance(' not in captured['code']
+
+
+def test_parameter_report_preserves_held_displacement_reason():
+    from apexa_report import build_report, render_html
+    result = {'Rwp': 11., 'scientific_status': 'provisional', 'parameter_audit': {
+        'actual_variable_count': 1, 'parameters': [
+            {'parameter': ':0:Scale', 'label': 'Scale', 'status': 'refined', 'value': 2.},
+            {'parameter': ':0:Shift', 'label': 'Sample displacement', 'status': 'fixed',
+             'value': 0., 'eligibility_now': 'verified radius unavailable'}]}}
+    spec = build_report({'tool':'refinement_status','jobs':[{'id':'xray','state':'completed','result':result}]},with_plates=False)
+    text = render_html(spec)
+    assert 'what was refined' in text and 'verified radius unavailable' in text

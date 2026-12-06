@@ -778,8 +778,8 @@ async def powder_trial(evidence_json: str, proposal: Dict[str, Any], output_dir:
     """Evaluate a proposal in an isolated copy of its immutable evidence snapshot.
 
     Acceptance requires configured structural checks, passed covariance and
-    convergence, global Rwp improvement >0.001 percentage points, each histogram
-    worsening <=0.05 points, and lower combined loss over the cited window union.
+    convergence, fresh solver evidence, and the session's recorded global and
+    per-histogram improvement thresholds, plus lower loss over cited windows.
     Individual windows may worsen. Shadow is the default; even accepted artifacts
     remain provisional and are not automatically adopted into the active project.
     """
@@ -795,7 +795,11 @@ async def powder_trial(evidence_json: str, proposal: Dict[str, Any], output_dir:
 
 @mcp.tool()
 async def powder_evidence(gpx_path: str, observation_id: str, output_dir: str) -> str:
-    """Create immutable global/peak-window evidence for numerical or image-based diagnosis."""
+    """Create immutable inspection-only global/peak-window evidence from a GPX.
+
+    For actionable proposals use powder_session_create with a fresh result JSON,
+    then powder_session_evidence; a bare GPX cannot establish the submitted policy.
+    """
     from apexa_powder import engine_call
     code = "from agentic_gsas2.project import Project\nfrom agentic_gsas2.core import import_gsasii\nfrom agentic_gsas2.trials import evidence_bundle\nfrom pathlib import Path\np=Project(import_gsasii().G2Project(gpxfile=payload['gpx']),Path(payload['gpx']),[],[])\nprint(json.dumps(evidence_bundle(p,payload['observation_id'],payload['output'])))"
     try:
@@ -901,13 +905,14 @@ async def powder_adopt(session_dir: str, decision_json: str, expected_revision: 
 
 @mcp.tool()
 async def powder_improve(session_dir: str, max_rounds: int = 3, max_wall_seconds: float = 900.0,
-                         auto_adopt: bool = True, model: Optional[str] = None,
+                         auto_adopt: bool = False, model: Optional[str] = None,
                          username: Optional[str] = None) -> str:
     """Start/resume a bounded background diagnose, trial, adopt and reassess loop.
 
     Poll powder_session_status. Each round regenerates evidence, evaluates up to
     three proposals and adopts the accepted candidate with the lowest global Rwp.
-    auto_adopt=False evaluates one round and leaves candidates for review.
+    Default auto_adopt=False evaluates one round and leaves candidates for human
+    review. Set True only when the user explicitly requests autonomous adoption.
     Stops on abstention, no accepted trial, cancellation, error or its budget.
     Requires an image-capable provider; no scientific qualification is inferred.
     """
@@ -944,6 +949,58 @@ async def powder_session_control(session_dir: str, action: str, revision: Option
         return format_result({"tool": "powder_session_control", "status": "success", "session_dir": session_dir, **result})
     except Exception as exc:
         return format_result({"tool": "powder_session_control", "status": "error", "error": str(exc)})
+
+
+@mcp.tool()
+async def powder_review_prepare(observations: List[Dict[str, Any]], output_dir: str,
+                                mode: str = "independent", refine_atoms: bool = False,
+                                bkg_terms: int = 6, recipe: Optional[Dict[str, Any]] = None) -> str:
+    """Prepare human-reviewed range -> Le Bail -> Rietveld stages; runs NO fit.
+
+    Observation fields match powder_refine_submit. Independent mode creates one
+    review per pattern (e.g. PbSO4 X-ray and neutron). Joint mode requires explicit
+    matching sample/conditions/CIFs. Inspect parameter_audit, range_advice, held
+    terms and missing metadata. Review proposed bounds using the full measured
+    pattern. Use powder_review_control to inspect/revise; do not automatically
+    approve the scientist's checkpoints. Legacy powder_refine_submit remains
+    the explicitly autonomous numerical path.
+    """
+    from apexa_powder_review import review_call
+    try:
+        result = await asyncio.to_thread(review_call, DEFAULT_GSASII_PYTHON, DEFAULT_AGENTIC_REPO,
+            "prepare", dict(observations=observations, output_dir=output_dir, mode=mode,
+                            refine_atoms=refine_atoms, bkg_terms=bkg_terms, recipe=recipe or {}))
+        return format_result({"tool": "powder_review_prepare", **result})
+    except Exception as exc:
+        return format_result({"tool": "powder_review_prepare", "status": "error", "error": str(exc)})
+
+
+@mcp.tool()
+async def powder_review_control(review_dir: str, action: str = "status",
+                                expected_revision: Optional[int] = None,
+                                expected_plan_sha256: Optional[str] = None,
+                                plan: Optional[Dict[str, Any]] = None,
+                                reviewer: Optional[str] = None, review_note: Optional[str] = None) -> str:
+    """Inspect/revise a plan, or execute ONE explicitly human-reviewed stage.
+
+    action: status, revise, advance. Revise/advance require the displayed revision
+    and plan SHA256. Revise creates a new plan that must be shown before advance.
+    Advance requires an actual scientist decision, reviewer and review_note;
+    the assistant/vision model must not approve its own proposal. Identity is
+    caller-attributed, not authenticated. A stage can take minutes (600s cap).
+    After Le Bail, review profiles/background and then explicitly advance the
+    Rietveld handoff. After that, use manual session trial/adoption tools. Failed
+    stages retain the prior state. This tool does not launch a benchmark.
+    """
+    from apexa_powder_review import review_call
+    try:
+        result = await asyncio.to_thread(review_call, DEFAULT_GSASII_PYTHON, DEFAULT_AGENTIC_REPO,
+            action, dict(review_dir=review_dir, expected_revision=expected_revision,
+                         expected_plan_sha256=expected_plan_sha256, plan=plan,
+                         reviewer=reviewer, review_note=review_note))
+        return format_result({"tool": "powder_review_control", **result})
+    except Exception as exc:
+        return format_result({"tool": "powder_review_control", "status": "error", "error": str(exc)})
 
 
 @mcp.tool()

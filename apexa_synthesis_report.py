@@ -75,6 +75,22 @@ def _load(fit_dir: str) -> Dict[str, Any]:
     return man
 
 
+def _latest(globs) -> Optional[str]:
+    """Newest file among glob iterators, or None. synth_recommend_step and
+    synth_fit_kinetics save their results beside the series; the report finds them."""
+    files = [p for g in globs for p in g if p.is_file()]
+    return str(max(files, key=lambda p: p.stat().st_mtime)) if files else None
+
+
+def _rec_candidates(man: Dict[str, Any]):
+    sample = man.get("sample", "*")
+    d = Path(man["_dir"])
+    dirs = {d, d.parent}
+    if man.get("h5"):
+        dirs.add(Path(man["h5"]).parent / "apexa_synthesis")
+    return [x.glob(f"recommend_{sample}.json") for x in dirs]
+
+
 def _read_json(p: Optional[str]) -> Optional[Dict[str, Any]]:
     if not p:
         return None
@@ -86,6 +102,32 @@ def _read_json(p: Optional[str]) -> Optional[Dict[str, Any]]:
         return out if isinstance(out, dict) and out.get("status") == "success" else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def _kin_phase(man: Dict[str, Any], kin: Optional[dict]) -> str:
+    """Phase name behind a kinetics fit: `weightN` is the N-th phase of the fit recipe."""
+    col = str((kin or {}).get("phase_col", ""))
+    phases = (man.get("recipe") or {}).get("phases") or []
+    if col.startswith("weight") and col[6:].isdigit() and 0 < int(col[6:]) <= len(phases):
+        return phases[int(col[6:]) - 1]
+    return col or "?"
+
+
+def _kin_label(kin: Optional[dict]) -> str:
+    """The collaborator's recovered Igor form vs APEXA's time-integral variant."""
+    return ("Avrami fit (Shkrob's Igor form)" if (kin or {}).get("model") == "shkrob"
+            else "Avrami fit (time-integral, approx.)")
+
+
+def _furnace_range(man: Dict[str, Any]):
+    """Furnace-reading (TC_in) range over the fit window, if the table carries it."""
+    import csv
+    p = Path((man.get("outputs") or {}).get("table_csv", ""))
+    if not p.is_file():
+        return None
+    v = [float(r["TC_in"]) for r in csv.DictReader(open(p))
+         if r.get("weight1") not in (None, "") and r.get("TC_in") not in (None, "")]
+    return (min(v), max(v)) if v else None
 
 
 def _interior_dropouts(scans, zero_scans):
@@ -189,18 +231,21 @@ def findings(man: Dict[str, Any]):
     if frozen:
         c = (recipe.get("constraints") or {}).get("file", "")
         F.append(Finding("Lattices fixed by constraints",
-                         f"{', '.join(frozen)}: thermal-lattice coefficients taken from "
-                         f"{Path(c).name or 'the constraints file'}, renormalised to "
-                         f"<T> = {man.get('T_mean_C', float('nan')):.1f} °C and NOT refined.",
+                         f"{', '.join(frozen)}: cell parameters vs T are not refined here — "
+                         "they follow the thermal expansion fitted on a separate cooling run "
+                         f"({Path(c).name or 'constraints file'}), re-centred on this "
+                         f"window's mean T of {man.get('T_mean_C', float('nan')):.1f} °C.",
                          "solid", "constraints"))
 
     seed = tr.get("pc1_seed_fit") or {}
     if seed:
-        w = ", ".join(f"{k} {v:.2f}" for k, v in (seed.get("weights") or {}).items()
-                      if isinstance(v, (int, float)))
-        F.append(Finding("Starting cells", f"Seeded by fitting the first SVD loading "
-                         f"(reduced χ² {seed.get('reduced_chi2', float('nan')):.4g}; PC1 "
-                         f"fractions {w}). abc_scale = {recipe.get('abc_scale_permil')} ‰.",
+        # the seed fit's χ² is on a unit-norm SVD loading, so it has no meaning to a
+        # reader next to the series χ²; only the starting cells matter
+        abc = recipe.get("abc_scale_permil")
+        abc_s = (", ".join(f"{p} {v:+g}‰" for p, v in zip(phases, abc)) if abc else "none")
+        F.append(Finding("Starting cells", "Cells were seeded by fitting the first SVD "
+                         "component of the series (the average pattern), after inflating "
+                         f"the CIF cells by {abc_s} as a thermal-expansion head start.",
                          "solid", "seed"))
 
     F.append(Finding("Model and scope", f"{man.get('model', '')}. Fractions are of the "
@@ -259,7 +304,7 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
     lim = np.nanpercentile(np.abs(R), 99) or 1.0
     fig, ax = plt.subplots(figsize=(9.5, 3.6))
     im = ax.pcolormesh(d, T, R, cmap="RdBu_r", vmin=-lim, vmax=lim, shading="nearest")
-    ax.set_xlabel("d (Å)"); ax.set_ylabel("T (°C)")
+    ax.set_xlabel("d (Å)"); ax.set_ylabel("sample T (°C)")
     fig.colorbar(im, ax=ax, label="obs − calc (counts)")
     out.append(Plate("synth_residual_map", "Residual map — every scan, every d",
                      _png(fig), "Vertical streaks = a reflection the model misplaces at all T "
@@ -275,14 +320,24 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
             ax.plot(T, y, "o-", ms=3.5, lw=1.6, color=_PHASE_COLORS[j % 6], label=n)
     if kin and kin.get("alpha_fit"):
         ax2 = ax.twinx()
+        kp = _kin_phase(man, kin)
+        basis = "molar" if kin.get("basis") == "molar" else "volume"
+        what = ("remaining of all formed (scheme α)"
+                if "scheme" in (kin.get("normalisation") or {}) else
+                f"normalized {basis} amount (α)")
         ax2.plot(kin["T_C"], kin["alpha"], "s", ms=3, color=MUTED, alpha=0.7,
-                 label=f"α ({kin.get('phase_col')})")
+                 label=f"{kp}, {what}")
         ax2.plot(kin["T_C"], kin["alpha_fit"], "--", color=MUTED,
-                 label=f"JMAK Ea={kin.get('Ea_kJ_mol', float('nan')):.1f} kJ/mol, "
+                 label=f"{_kin_label(kin)}: Ea={kin.get('Ea_kJ_mol', float('nan')):.0f} "
+                       f"± {kin.get('Ea_kJ_mol_err') or float('nan'):.0f} kJ/mol, "
                        f"n={kin.get('n', float('nan')):.2g}")
-        ax2.set_ylabel("normalized α"); ax2.set_ylim(0, 1.1)
-        ax2.legend(fontsize=7, loc="center right", frameon=False)
-    ax.set_xlabel("T (°C)"); ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
+        # never clip a data point: an edge scan above the normalisation reference has
+        # α > 1 (Sample14 scan 28: 1.31) and must stay visible
+        amax = max([1.0] + [a for a in kin["alpha"] if a is not None])
+        ax2.set_ylabel("normalized α"); ax2.set_ylim(0, 1.05 * amax)
+        ax2.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.16),
+                   ncol=2, frameon=False)
+    ax.set_xlabel("sample T (°C)"); ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
     ax.legend(fontsize=8, frameon=False)
     out.append(Plate("synth_fractions", "Phase fractions vs temperature",
                      _png(fig), "Volume fractions from the per-scan NNLS scales."))
@@ -299,11 +354,13 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
             if pts:
                 tt, vv = map(np.asarray, zip(*pts))
                 ax.plot(tt, 100 * (vv / vv[0] - 1), "o-", ms=3, color=_PHASE_COLORS[j % 6], label=n)
-        ax.set_xlabel("T (°C)"); ax.set_ylabel("ΔV/V₀ (%)")
+        ax.set_xlabel("sample T (°C)"); ax.set_ylabel("ΔV/V₀ (%)")
         ax.legend(fontsize=8, frameon=False)
         out.append(Plate("synth_volume", "Unit-cell volume vs T",
-                         _png(fig), "From the fitted p0 + p1·z + p2·z² lattice model. A flat "
-                         "line for a constrained phase is expected (its lattice is frozen)."))
+                         _png(fig), "From the p0 + p1·z + p2·z² lattice model. Constrained "
+                         "phases follow the expansion fitted on the cooling run; refined "
+                         "phases are free, so a steep or curved line there is a property of "
+                         "this fit, not an imposed one."))
 
     # 5 — the recommender
     if rec and rec.get("replay"):
@@ -313,7 +370,7 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
         ax.plot(rt, st, "^", color="#c07a3e", ms=5)
         ax.axhline(rec["params"]["dmin"], color=MUTED, lw=0.6, ls=":")
         ax.axhline(rec["params"]["dmax"], color=MUTED, lw=0.6, ls=":")
-        ax.set_xlabel("T (°C)"); ax.set_ylabel("suggested ΔT (°C)")
+        ax.set_xlabel("sample T (°C)"); ax.set_ylabel("suggested ΔT (°C)")
         ax.set_title(f"next: {rec['current_T_C']:.0f} → {rec['recommended_next_T_C']:.0f} °C "
                      f"(ΔT = {rec['recommended_dT_C']:.1f})", fontsize=9, loc="left")
         out.append(Plate("synth_control", "Recommended temperature step (replay)",
@@ -340,7 +397,7 @@ def export_figure(man: Dict[str, Any], out_base: Path) -> Dict[str, str]:
         for j, (n, y) in enumerate((man.get("weights") or {}).items()):
             y = np.asarray([np.nan if v is None else v for v in y], float)
             ax.plot(T, y, "o-", ms=3, lw=1.4, color=_PHASE_COLORS[j % 6], label=n)
-        ax.set_xlabel("T (°C)"); ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
+        ax.set_xlabel("sample T (°C)"); ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
         ax.legend(frameon=False, fontsize=8)
         fig.tight_layout()
         paths = {}
@@ -358,21 +415,35 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True)
     recipe = man.get("recipe") or {}
     spec.title = f"In-situ synthesis fit — {man.get('sample', '')}"
     spec.eyebrow = "APEXA · Synthesis Report"
-    spec.subtitle = (f"{', '.join(recipe.get('phases') or [])} · scans "
-                     f"{recipe.get('window')} · d {recipe.get('d_window_A')} Å")
+    scans = man.get("scans") or []
+    dw = recipe.get("d_window_A") or []
+    spec.subtitle = " · ".join(b for b in (
+        ", ".join(recipe.get("phases") or []),
+        f"scans {scans[0]}–{scans[-1]}" if scans else "",
+        f"d {dw[0]:.2f}–{dw[1]:.2f} Å" if len(dw) == 2 else "") if b)
     spec.verdict, spec.verdict_note = verdict, note
     T = man.get("TC") or [0]
+    fur = _furnace_range(man)
+    # Replaces the generic "no ESAF found" box with what this run actually knows.
+    spec.header_pairs = [("Data", Path(str(man.get("h5", ""))).name),
+                         ("Temperature", "sample T, calibrated from the furnace reading"
+                          + (f" (furnace {fur[0]:.0f}–{fur[1]:.0f} °C over this window)"
+                             if fur else ""))]
     rp = [v for v in (man.get("transparency") or {}).get("per_scan_Rp") or [] if v is not None]
-    spec.tiles = [Tile("Scans", str(len(man.get("scans") or []))),
-                  Tile("T range", f"{min(T):.0f}–{max(T):.0f} °C"),
+    spec.tiles = [Tile("Scans", str(len(scans))),
+                  Tile("Sample T range", f"{min(T):.0f}–{max(T):.0f} °C",
+                       f"furnace {fur[0]:.0f}–{fur[1]:.0f} °C" if fur else ""),
                   Tile("Median Rp", f"{100*np.median(rp):.1f}%" if rp else "—"),
                   Tile("Railed params", str(len((man.get("transparency") or {}).get("params_at_bounds") or [])))]
     if rec:
         spec.tiles.append(Tile("Next ΔT (advisory)", f"{rec['recommended_dT_C']:.1f} °C",
-                               f"→ {rec['recommended_next_T_C']:.0f} °C"))
+                               f"→ {rec['recommended_next_T_C']:.0f} °C sample T"))
     if kin:
-        spec.tiles.append(Tile("JMAK Ea (approx.)", f"{kin.get('Ea_kJ_mol', float('nan')):.1f} kJ/mol",
-                               f"n = {kin.get('n', float('nan')):.2g}"))
+        spec.tiles.append(Tile(f"Avrami Ea, {_kin_phase(man, kin)}",
+                               f"{kin.get('Ea_kJ_mol', float('nan')):.0f} ± "
+                               f"{kin.get('Ea_kJ_mol_err') or float('nan'):.0f} kJ/mol",
+                               f"n = {kin.get('n', float('nan')):.2g} fixed"
+                               if kin.get("n_fixed") else f"n = {kin.get('n', float('nan')):.2g}"))
     spec.findings = F
     spec.actions = A
     spec.provenance.append({"name": "synth_fit_series", "status": man.get("status", ""),
@@ -386,7 +457,8 @@ def write_report(fit_dir: str, output_path: Optional[str] = None,
                  kinetics_json: Optional[str] = None) -> Dict[str, Any]:
     from apexa_report import build_report, render_html
     man = _load(fit_dir)
-    rec, kin = _read_json(recommend_json), _read_json(kinetics_json)
+    rec = _read_json(recommend_json or _latest(_rec_candidates(man)))
+    kin = _read_json(kinetics_json or _latest([Path(man["_dir"]).glob("kinetics_*.json")]))
     spec = build_report(man, technique="insitu-synthesis",
                         source_path=str(Path(man["_dir"]) / MANIFEST), with_plates=False)
     populate(spec, man, rec, kin)

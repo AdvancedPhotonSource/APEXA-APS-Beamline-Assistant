@@ -5,7 +5,7 @@ compatibility: Routes to its own Python 3.12 env via APEXA_SYNTH_PYTHON (gemmi, 
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: synth_inspect_series, synth_pca_map, synth_fit_series, synth_recommend_step, synth_fit_kinetics, synth_report
+  tools: synth_ingest_xy, synth_inspect_series, synth_pca_map, synth_fit_series, synth_recommend_step, synth_fit_kinetics, synth_report
   backend: gemmi + lmfit (I. A. Shkrob's XRD_gemmi engine)
 ---
 
@@ -18,6 +18,10 @@ trust a fit you cannot see into** — read the transparency block and the report
 the fractions.
 
 ### THE ORDER
+0. **`synth_ingest_xy`** (raw 6-BM `.xy` only) — needs the energy calibration p0/p1/p2,
+   the fixed 2θ and the furnace→sample T calibration from the user. 6-BM April 2026:
+   p0 0.1190806, p1 0.0264679, p2 −2.00334e-9, 2θ 2.338793°, T_cal [−2.5085, 0.97155,
+   −7.7603e-5]. Never guess these.
 1. **`synth_inspect_series`** — scan count, T/d ranges, and the model-free quick look
    (Σ counts + peak count vs T). Counts falling with few peaks = amorphous/transforming;
    peak count rising = crystallisation. Choose the fit window (`begin`) here: fit only
@@ -52,6 +56,12 @@ the fractions.
 
 ### Honesty contract
 - Report fractions as **modelled crystalline** fractions; amorphous content is invisible.
-- Kinetics are **approximate** (his Igor form is unknown). On Sample16, Na2FeP2O7
-  (n = 2) gives Ea ≈ 33 ± 6 kJ/mol vs his 30.5; NFPP does not reproduce his 25.5.
+- Kinetics default to **his** Igor method, recovered from crystals.pxp: molar amount
+  weight·Z/V, normalised by the first point, α = exp(−[∫A·e^(−Ea/RT)dT]ⁿ) integrated over
+  T. His own fits stopped unconverged ("40 iterations with no convergence"), so his quoted
+  Ea are NOT the optimum of his model — refitted to convergence his own α give e.g.
+  Na2FeP2O7 (Sample16, n=1.5) 61 kJ/mol, not 42. Use his window (`start_temperature`,
+  one scan after the fit window) and his n. Over one ramp Ea and A are strongly
+  correlated: read `chi2_profile_Ea` and quote Ea only where the profile has a clear
+  minimum (Sample16 NFPP does not).
 - The recommender reproduces his `SVD_control_table` exactly; it is still advisory.

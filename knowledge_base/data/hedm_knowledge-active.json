@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "collection_name": "hedm_knowledge-0bc6e3b948464e279fa6f0b532efaf96",
+  "corpus_revision": "cce509eb6bc98d92b5a06bd2f3d1108c52b604dd9f5ec9559446d4388b0739ca",
+  "embedding": {
+    "model": "nomic-ai/nomic-embed-text-v1.5",
+    "revision": "e9b6763023c676ca8431644204f50c2b100d9aab",
+    "trust_remote_code": true,
+    "code_revision": "7710840340a098cfb869c4f65e87cf2b1b70caca",
+    "loader": "apexa-pinned-text-pipeline-v1",
+    "sdk_versions": {
+      "sentence-transformers": "5.7.0",
+      "transformers": "4.57.6"
+    },
+    "config_sha256": {
+      "modules.json": "f93c503b32fa7bc2e186843f0add961caa14eb68f7be516e327df3cadbcd541a",
+      "config_sentence_transformers.json": "482f42ca954f5a8d55bccbb437b8d6eb721ce19059c78330c815045ddd1a87eb",
+      "sentence_bert_config.json": "9ee3935137f87c9ce6662ae17fe7afb7c9c64744a41247359fd228dc37e627b3",
+      "1_Pooling/config.json": "3d6180f7233df2f529d65ea60c8db4af614fb78cbe99fd81103dcfeb9f8166a5",
+      "config.json": "9ab00bd92cee80a569f708140b7b6c1661a65891ff3765b1519e181ba2f2c92b",
+      "tokenizer_config.json": "d7e0000bcc80134debd2222220427e6bf5fa20a669f40a0d0d1409cc18e0a9bc"
+    },
+    "processor_trust_remote_code": false
+  },
+  "chunks": 1580,
+  "stats": {
+    "papers": 10,
+    "logbooks": 15,
+    "books": 0,
+    "capsules": 16,
+    "total_chunks": 1580,
+    "papers_with_bib": 10,
+    "source_manifest_sha256": "aaef9e54389873908c11b8379f3677c1353d07b72a5cc9255338006edaaa5ba6"
+  }
+}

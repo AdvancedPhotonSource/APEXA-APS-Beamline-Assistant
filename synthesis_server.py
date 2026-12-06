@@ -166,6 +166,53 @@ def _tag(tool: str, out: Dict[str, Any]) -> Dict[str, Any]:
 # Tools
 # ---------------------------------------------------------------------------
 @mcp.tool()
+async def synth_ingest_xy(xy_paths: List[str], p0: float, p1: float, p2: float,
+                          two_theta_deg: float, name: str = "",
+                          t_calibration: Optional[List[float]] = None,
+                          d_min: float = 2.0, d_max: float = 6.0,
+                          output_dir: str = "") -> str:
+    """Convert raw 6-BM EDXRD .xy scan files into a processed_<sample>.h5 series. Run FIRST.
+
+    Reads motor_cam .xy files (headers: #COMMAND, #Scan, and the motor line carrying the
+    furnace reading `tiltx`), converts channel → energy (E = p0 + p1·ch + p2·ch²) → d at
+    the fixed 2θ, subtracts a p-spline baseline per scan, orders scans by time, and
+    writes the HDF5 layout every other synth_* tool reads. Port of the collaborator's
+    xy_reader + h5_loader (reproduces his processed_Sample16.h5 to 2e-10).
+
+    Pass several files for a run split by a beam interruption — they are merged and
+    time-ordered. Header-less per-scan split files (`*-001.xy`) are skipped (no
+    temperature); point at the combined file or the folder.
+
+    Args:
+        xy_paths: .xy files and/or folders.
+        p0, p1, p2: energy calibration, E(keV) = p0 + p1·channel + p2·channel².
+        two_theta_deg: the fixed scattering angle (degrees).
+        name: sample name for processed_<name>.h5 (default from the file name).
+        t_calibration: [T0, T1, T2] for T_sample = T0 + T1·T_furnace + T2·T_furnace².
+            Omit only if none is known — TC is then the RAW FURNACE reading, flagged.
+        d_min, d_max: d window to keep (Å).
+        output_dir: where processed_<name>.h5 goes (default: beside the first file).
+    """
+    if not xy_paths:
+        return format_result({"tool": "synth_ingest_xy", "status": "error",
+                              "error": "xy_paths is required."})
+    # '=' form: negative calibration values must not parse as flags
+    args = ["--xy", *xy_paths, f"--p0={p0}", f"--p1={p1}", f"--p2={p2}",
+            f"--two-theta={two_theta_deg}", f"--d-min={d_min}", f"--d-max={d_max}"]
+    if name:
+        args += ["--name", name]
+    if t_calibration:
+        if len(t_calibration) != 3:
+            return format_result({"tool": "synth_ingest_xy", "status": "error",
+                                  "error": "t_calibration needs exactly [T0, T1, T2]."})
+        args += ["--t-cal=" + ",".join(str(v) for v in t_calibration)]
+    if output_dir:
+        args += ["--output-dir", output_dir]
+    out = await asyncio.to_thread(_run_runner, "ingest", args, 900)
+    return format_result(_tag("synth_ingest_xy", out))
+
+
+@mcp.tool()
 async def synth_inspect_series(h5_path: str, d_min: float = 0.0,
                                d_max: Optional[float] = None,
                                output_dir: str = "") -> str:
@@ -331,27 +378,55 @@ async def synth_recommend_step(signal: str = "pca", h5_path: str = "", table_csv
 
 @mcp.tool()
 async def synth_fit_kinetics(table_csv: str, phase_column: str, direction: str = "decay",
-                             avrami_n: Optional[float] = None, temperature_column: str = "TC",
-                             time_column: str = "t") -> str:
-    """Fit Avrami/JMAK kinetics to a phase fraction vs temperature (replaces the Igor step).
+                             avrami_n: Optional[float] = None, model: str = "shkrob",
+                             basis: str = "molar", start_temperature: Optional[float] = None,
+                             normalize_points: Optional[int] = None,
+                             parent_column: str = "", parent_yield: float = 1.0,
+                             temperature_column: str = "TC", time_column: str = "t") -> str:
+    """Fit Avrami kinetics to a phase's evolution over a heating ramp (replaces the Igor step).
 
-    Normalises the fraction to α (decay: f/f_first — a phase being consumed), then fits
-    α = exp(−(k·t)^n) with k = A·exp(−Ea/RT), evaluating T per scan (non-isothermal).
-    Returns Ea (kJ/mol), n, their errors, the fitted curve and residual. The form is
-    APPROXIMATE: the collaborator's exact Igor model is not known, so compare Ea/n with
-    his values only with that caveat.
+    Default = the collaborator's own method, recovered from his Igor experiment:
+    molar amount x = weight·Z/V, α = x/x(first point), fitted to
+    α = exp(−[∫ from T₀ to T of A·exp(−Ea/RT′) dT′]ⁿ), integrated over temperature
+    (constant ramp rate absorbed into A). His stored parameters reproduce his curves
+    with this form to 1e-6. Fitted to convergence (his Igor fits had stopped
+    unconverged), with a χ² profile over Ea — over a single ramp Ea and A are strongly
+    correlated, so read the profile before quoting Ea.
 
     Args:
         table_csv: a synth_fit_series table (fit_series_table_<sample>.csv).
         phase_column: the fraction column, e.g. "weight1" (phase order = fit order).
         direction: "decay" (reactant consumed — usual) or "growth".
-        avrami_n: fix n (e.g. 2 or 3) instead of fitting it.
+        avrami_n: fix n (his runs: e.g. 3 for NFPP, 1.5 for Na2FeP2O7) instead of fitting it.
+        model: "shkrob" (his temperature-integral form, default) or "time" (integral over
+            the measured time with a centred Arrhenius term).
+        basis: "molar" (his: weight·Z/V) or "volume" (the raw volume fraction).
+        start_temperature: drop scans below this sample T (°C). His Avrami window started
+            one scan after the fit window (e.g. 480 °C for Sample16).
+        normalize_points: median of the first N points as the α reference
+            (default 1 for "shkrob" — his choice; 3 for "time").
+        parent_column: for a phase that is also PRODUCED during the window, the phase it
+            is made from (e.g. "weight1" for Na2FeP2O7 made from NFPP). Uses his
+            scheme-aware α = x / (x0 + parent_yield·(p0 − p)) from Avrami kinetics.ipf —
+            the remaining fraction of all of this phase that has existed. Without it,
+            α = x/x0 understates consumption of an intermediate.
+        parent_yield: moles of this phase per mole of parent (1 for NFPP → Na2FeP2O7).
         temperature_column, time_column: column names (°C, seconds).
     """
+    if model not in ("shkrob", "time") or basis not in ("molar", "volume"):
+        return format_result({"tool": "synth_fit_kinetics", "status": "error",
+                              "error": "model must be 'shkrob'|'time'; basis 'molar'|'volume'."})
     args = ["--table", table_csv, "--phase-col", phase_column, "--direction", direction,
-            "--T-col", temperature_column, "--t-col", time_column]
+            "--T-col", temperature_column, "--t-col", time_column,
+            "--model", model, "--basis", basis]
     if avrami_n is not None:
         args += ["--n-fixed", str(avrami_n)]
+    if start_temperature is not None:
+        args += ["--T-min", str(start_temperature)]
+    if normalize_points is not None:
+        args += ["--n-norm", str(normalize_points)]
+    if parent_column:
+        args += ["--parent-col", parent_column, f"--parent-yield={parent_yield}"]
     out = await asyncio.to_thread(_run_runner, "kinetics", args, 120)
     return format_result(_tag("synth_fit_kinetics", out))
 
@@ -371,8 +446,10 @@ async def synth_report(fit_dir: str, output_path: str = "",
     Args:
         fit_dir: the synth_fit_series output directory (holds apexa_synthesis_manifest.json).
         output_path: HTML path (default <fit_dir>/synthesis_report_<sample>.html).
-        recommend_json, kinetics_json: optional saved results of synth_recommend_step /
-            synth_fit_kinetics to include.
+        recommend_json, kinetics_json: usually leave empty — synth_recommend_step and
+            synth_fit_kinetics save their results beside the series and the newest ones
+            are included automatically. Pass a path only to pick a specific result.
+            Run kinetics and the recommendation BEFORE the report so they appear in it.
     """
     try:
         from apexa_synthesis_report import write_report

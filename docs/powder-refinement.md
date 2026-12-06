@@ -118,8 +118,11 @@ QPA or atomic displacement accuracy claims.
 
 ## Image-guided proposals and isolated trials
 
-`powder_evidence` writes an immutable GPX snapshot, global and peak-window PNGs,
-hashes and an `evidence.json` bundle. `powder_advise` sends real images through the
+`powder_evidence` writes inspection-only evidence from a bare GPX. For actionable
+proposals, create a session from a fresh result JSON and call
+`powder_session_evidence`. This preserves the complete versioned execution policy
+and its SHA256. Older results without that record need a fresh refinement.
+Bundles include global/peak PNGs, background, atom indices and current X/U flags. `powder_advise` sends real images through the
 configured structured provider and returns at most three typed proposals. The
 bridge checks that observation/snapshot identity and cited panels match the images
 actually transmitted. It records panel hashes, prompt/evidence hashes and available
@@ -127,32 +130,38 @@ model identifiers; an alias alone does not establish a reproducible model versio
 
 `powder_trial` evaluates a proposal in a separate snapshot copy. It retains the
 baseline active parameter set while releasing the proposed terms. The legacy
-`uiso` action releases the existing atomic displacement representation, which may
-be anisotropic. Cell proposals must account for coupling to HStrain.
+`uiso` action releases the existing displacement representation of one explicit
+atom using `parameters={"atom": atom_index}`; `atom_coordinates` uses the same
+scope. Existing flags are preserved. Anisotropic ADPs require the recorded
+justification. Cell proposals are refused while reference HStrain is active.
+Calibrated profile terms remain protected by the same recipe as numerical trials.
 
 Current acceptance requires all of the following:
 
 - Configured structural checks and explicitly passed covariance and convergence.
-- Global Rwp reduction greater than **0.001 percentage points**.
-- No individual histogram worsens by more than **0.05 percentage points**.
+- A fresh successful solve and exact agreement with the recorded policy.
+- Positive global Rwp reduction meeting `min_improvement_pct` (default 0.001 points).
+- Per-histogram worsening within `max_histogram_worsening_pct` (default 0.05 points).
+- No releases outside the proposal scope or unexplained removal of active variables.
 - Strict reduction in weighted residual loss over the **union of cited windows**.
 
 Individual windows can worsen even if their combined loss decreases. Inspect them.
 Standalone trials leave separate candidates. Versioned sessions can adopt them
 through `powder_adopt` or `powder_improve`, which compare the current revision and
-snapshot with the proposal's baseline and check the recorded artifact hashes.
+snapshot with the proposal's baseline, verify policy and artifact hashes, and
+recompute scientific checks and objectives from the saved projects.
 The bounded loop regenerates evidence after each adoption. Scientific limitations
 from the source result remain visible; numerical acceptance does not qualify a result.
 
 ## Audited evidence snapshot
 
-The manuscript's frozen numerical run is `release_20261014T224410Z`, scientific
-fingerprint `651d117cbd854308`. [Machine-readable snapshot and source hash](data/powder-benchmark-20261015.json).
+The manuscript's frozen numerical run is `release_20261016T153404Z`, scientific
+fingerprint `651d117cbd854308`. [Machine-readable snapshot and source hash](data/powder-benchmark-20261124.json).
 
 | Scope | Audited result |
 |---|---|
 | Execution | 13 suites attempted; 11 runner completions; two failed suites produced no records |
-| Records | 1,676: 1,514 completed blocked, 157 provisional, five execution errors |
+| Records | 1,676: 1,510 completed blocked, 161 provisional, five execution errors |
 | Numeric residuals | 1,669 finite values; two completed records lack a numeric fit |
 | RRUFF comparison | 234 paired IDs, 232 completed pairs, 231 unique prepared input hashes, 149 mineral names |
 | Supplied-phase mixtures | 20 DARA mixtures, 50 dependent estimates; pooled median absolute error 24.97 percentage points; all 20 blocked |
@@ -219,3 +228,44 @@ review archives describe their original engine fingerprint.
 After active work finishes, reload APEXA's tool service to expose the changed
 schemas and refresh the WebUI for the new decision display. Existing processes
 are not restarted as part of source editing.
+
+## Stabilization verification (24 November 2026)
+
+The engine strategy is maintained in `Agentic-GSAS-II/REFINEMENT_STRATEGY.md`.
+New engine tests cover silent native failure, policy roundtrips, exact atomic
+scope and adoption thresholds. A real PbSO4 neutron contract test exercises
+fresh solving, evidence, trial, adoption, stale-revision refusal and restoration.
+APEXA bridge tests use a fake provider; they establish image transport and scope
+validation, not vision quality. Production services have not been restarted.
+# Scientist-reviewed preparation and parameter ledger (2026-11-25)
+
+Interactive refinement now has a separate reviewed route:
+`powder_review_prepare` imports data without solving; `powder_review_control`
+supports status, revision-bound plan edits and execution of one reviewed stage.
+The canvas keeps independent X-ray/neutron reviews in one workspace, with Fit
+and review, Parameter ledger and Decisions views. Directory listings remain
+available in chat/history without opening extra canvas tabs.
+
+The plan exposes fit limits, background order, cell permission and individual
+eligible profile/displacement terms. Review the full observed pattern, including
+unexplained peaks; range suggestions are heuristic and never silently applied.
+Explicit advancement first performs Le Bail background/profile preparation.
+Another review is required before transfer to a Rietveld scale baseline with
+Le Bail mode off and the prepared background/profile held. Subsequent parameter
+changes use session trials and explicit adoption. `powder_improve` and the canvas
+trial button default to `auto_adopt=False`.
+
+Every new numerical result and decision snapshot includes `parameter_audit`:
+actual solver variables, values/conditional uncertainties, held terms and flags,
+physical cell values, atom/model settings, fit domains and measurement metadata.
+A stored default radius is distinguished from a verified radius. Fixed model
+terms may contribute to the calculated pattern. Old results require read-only
+inspection to add an audit; they are not silently rewritten or reclassified.
+
+The reviewed route preserves earlier stage artifacts on failure and rejects
+stale revisions/plan hashes. Reviewer attribution comes from the caller; it is
+not an authenticated signature. The current bridge runs one stage synchronously
+with a 600-second process-group timeout; durable scheduling of these stages is
+still future work. Interface/unit checks do not establish native numerical
+accuracy. Tutorial/benchmark reruns are deferred pending the planned pilot.
+

@@ -62,7 +62,23 @@ The fit runs the same code on the same input; residual differences are the optim
 path (library versions — scipy rewrote `nnls` in 1.12). The report flags the
 non-thermal NFPP lattice motion that appears in **both** his fit and ours.
 
-## 6. Tests
+## 6. Where things live (this deployment)
+
+The interpreter stays on local disk, because a Box-synced, evictable venv breaks. Data and
+results live in Box, beside each other:
+
+| what | where |
+|---|---|
+| synthesis venv | `~/.apexa/envs/synth` (local) |
+| collaborator code (`APEXA_SYNTH_CODE`) | `Box/01-Research/04-Ilya-Shkorab/pre-package 5-1-2026` |
+| 6-BM raw data (J. Lee) | `Box/042226_6BM/` |
+| Eli's shared data + reference analyses | `Box/01-Research/04-Ilya-Shkorab/apexa_synthesis/data/` |
+| APEXA outputs | `Box/01-Research/04-Ilya-Shkorab/apexa_synthesis/outputs/` |
+
+By default the tools write next to the input (`<data>/apexa_synthesis/…`). For Box-held
+data, the outputs therefore stay in Box unless `output_dir` points elsewhere.
+
+## 7. Tests
 
 ```bash
 uv run pytest tests/test_synthesis_runner.py tests/test_synthesis_server.py -q
