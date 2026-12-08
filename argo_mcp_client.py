@@ -484,6 +484,16 @@ class ExperimentContext:
         self._remember_active()
         return name
 
+    def rename(self, old, new):
+        """Rename a session slot; if it was the active one, keep it active under
+        the new name. Delegates to the store so CLI and web share one code path."""
+        from apexa_sessions import valid_name
+        record = self.store.rename_slot(old, new)
+        if getattr(self, "active_session", None) == valid_name(old):
+            self._apply(record)
+            self._remember_active()
+        return record["id"]
+
     def append_message(self, role, content):
         import uuid
         with self.store.turn(self.active_session):
@@ -2564,6 +2574,23 @@ class APEXAClient:
             'history', 'status', 'verbose', 'session',
         } | _SHELL_COMMANDS)
 
+        # Fast editing of large pastes: by default a multi-line paste is one logical
+        # line and clearing it char-by-char is painful. Bind the standard kill keys
+        # so the whole input clears instantly regardless of how many lines were pasted.
+        from prompt_toolkit.key_binding import KeyBindings as _KB
+        _kb = _KB()
+
+        @_kb.add("c-u")        # Ctrl-U: clear the ENTIRE buffer (not just to line start)
+        def _(event):
+            event.current_buffer.text = ""
+            event.current_buffer.cursor_position = 0
+
+        @_kb.add("c-k")        # Ctrl-K: kill from cursor to end of the whole buffer
+        def _(event):
+            buf = event.current_buffer
+            buf.text = buf.text[:buf.cursor_position]
+        # (Ctrl-W word-delete and the other emacs editing keys keep their defaults.)
+
         pt_session = PromptSession(
             history=InMemoryHistory(),
             completer=_APEXACompleter(
@@ -2573,6 +2600,7 @@ class APEXAClient:
             ),
             complete_style=CompleteStyle.MULTI_COLUMN,   # TAB shows all names in a grid
             enable_history_search=True,
+            key_bindings=_kb,
         )
 
         async def _cli_permission(tool_name: str, arguments: dict, command: str) -> bool:
@@ -2753,7 +2781,7 @@ class APEXAClient:
                     session_cmd = user_input[8:].strip().split()
 
                     if not session_cmd:
-                        print("Usage: session <new|save|load|switch|append|resume|list|summary> [name]")
+                        print("Usage: session <new|save|rename|load|switch|append|resume|list|summary> [name]")
                         continue
 
                     action = session_cmd[0]
@@ -2791,6 +2819,38 @@ class APEXAClient:
                         extra = f", +summary" if summ else ""
                         print(f"  {C.GREEN}✓{C.RESET} Session saved: {C.CYAN}{saved_file}{C.RESET} "
                               f"{C.DIM}({len(convo)} messages{extra}){C.RESET}")
+
+                    elif action == 'rename':
+                        # session rename <new>            → rename the ACTIVE session
+                        # session rename <old> <new>      → rename a specific session
+                        if len(session_cmd) == 2:
+                            old_name = getattr(self.context, "active_session", None)
+                            new_name = session_cmd[1]
+                            if not old_name or old_name == "_autosave":
+                                print(f"  {C.YELLOW}⚠{C.RESET} No named active session to rename. "
+                                      f"Use 'session save {new_name}' to name the current scratch, "
+                                      f"or 'session rename <old> <new>'.")
+                                continue
+                        elif len(session_cmd) >= 3:
+                            old_name, new_name = session_cmd[1], session_cmd[2]
+                        else:
+                            print("Usage: session rename <new>   (renames active)   "
+                                  "OR   session rename <old> <new>")
+                            continue
+                        try:
+                            final = self.context.rename(old_name, new_name)
+                        except FileExistsError as e:
+                            print(f"  {C.RED}✗{C.RESET} {e} — pick another name.")
+                            continue
+                        except FileNotFoundError:
+                            print(f"  {C.RED}✗{C.RESET} No session named '{old_name}'. "
+                                  f"'session list' shows what exists.")
+                            continue
+                        except Exception as e:
+                            print(f"  {C.RED}✗{C.RESET} Rename failed: {e}")
+                            continue
+                        print(f"  {C.GREEN}✓{C.RESET} Renamed {C.CYAN}{old_name}{C.RESET} → "
+                              f"{C.CYAN}{final}{C.RESET}")
 
                     elif action in ('load', 'resume', 'switch'):
                         # load/switch <name>: resume a session AND make it active,

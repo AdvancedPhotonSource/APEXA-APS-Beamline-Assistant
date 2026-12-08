@@ -507,6 +507,33 @@ class SessionStore:
             raise ValueError("A session title is required")
         return self.change(name, lambda r: r.update(title=title.strip()[:160]))
 
+    def rename_slot(self, old, new):
+        """Rename a session's SLOT (its id/name) — moves the record + transcript so
+        both the CLI (keyed by stem) and the web UI (keyed by id) see the new name.
+        Payloads are content-addressed (not name-keyed), so they need no move.
+        Refuses if the target exists. Returns the new record."""
+        old_n, new_n = valid_name(old), valid_name(new)
+        if new_n == old_n:
+            return self.get(old_n)
+        if self.path(new_n).exists():
+            raise FileExistsError(f"A session named '{new_n}' already exists")
+        # Lock both slots (ordered) so no turn writes either mid-rename.
+        a, b = sorted((old_n, new_n))
+        with self._lock(a), self._lock(b):
+            previous = self._load(old_n, packed=True)        # raises if old is absent
+            record = self._unpack(previous, lazy_artifacts=True)
+            record["id"] = new_n
+            if not record.get("title"):
+                record["title"] = new
+            self._write(record)                               # writes <new>.json
+            old_json = self.root / f"{old_n}.json"
+            old_jsonl = old_json.with_suffix(".jsonl")
+            if old_jsonl.exists():
+                os.replace(old_jsonl, self.path(new_n).with_suffix(".jsonl"))
+            if old_json.exists():
+                os.unlink(old_json)
+            return copy.deepcopy(record)
+
     def archive(self, name):
         with self.turn(name):
             return self.change(name, lambda r: r.update(archived=True))
