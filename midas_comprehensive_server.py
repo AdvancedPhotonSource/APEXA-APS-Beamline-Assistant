@@ -4327,6 +4327,23 @@ def _resolve_image_transform(image_path: Path, user_arg: str,
                 print(f"  ImTransOpt={v} (auto-detected from {sibling.name})", file=sys.stderr)
                 return v, "sibling"
 
+    # Capsule-sourced station proposal from the data path (e.g. '…/data/varexE/…'
+    # → 20-ID-E s20varex2 → ImTransOpt 1, cited to the capsule). This is a PROPOSAL,
+    # not an auto-apply: the orientation can differ from the hutch (a 20-ID-E Varex in
+    # the D-hutch orientation needs 2; bucsek_dec26, Peter 2026-12-08), so we surface
+    # the cited value + warning and let the operator confirm — never silently default.
+    try:
+        import apexa_station as _station
+        prop = _station.resolve_station(str(image_path))
+    except Exception:  # noqa: BLE001 — fail open to the old default-0 behaviour
+        prop = None
+    if prop and prop.get("im_trans") is not None:
+        print(f"  ⚠ ImTransOpt not in params/siblings. Capsule PROPOSES "
+              f"{prop['im_trans']} for {prop['station']} ({prop['citation']}).", file=sys.stderr)
+        print(f"    {prop['warning']}", file=sys.stderr)
+        print(f"    CONFIRM the orientation before trusting the fit (pass im_trans= to override).", file=sys.stderr)
+        return str(prop["im_trans"]), "capsule-proposed-confirm"
+
     print("  ⚠ ImTransOpt not specified and not found in params/siblings — defaulting to 0 (no transform).", file=sys.stderr)
     print("    If calibration fails or geometry looks wrong, verify ImTransOpt against a", file=sys.stderr)
     print("    physical fiducial (beam-stop wire, fiducial marker). See MIDAS manuals/README.md.", file=sys.stderr)

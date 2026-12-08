@@ -39,6 +39,15 @@ measurement — Lab Notebook §12), except where marked.
 | **20-ID-D HT-HEDM**, `aero`, Varex | **negated** (`OmegaStart 180`, `OmegaStep −0.25`) | **2** (flip-Z) | ω established 2026-08-28; `ImTransOpt` measured on bt_20id_jul26b (§2b arg. 2) |
 | **20-ID-E HEXM**, `s20varex2` | **positive, as logged** (CCW, right-handed; `OmegaStart −180`, `OmegaStep +`, *measured* 0.25058, §5h) | **1** (flip-Y only; **z not flipped**) | ω established 2026-09-27 (HS); y-handedness **ESTABLISHED** by §2b argument 3 on `PUP_AML_bt_20id_sep26b` ss_cal (46743 within-grain pairs, 99.88 %; verified incl. raw-pixel reproduction); z not flipped per HS 2026-09-27 ("+samE.y moves the sample up, I think"), consistent with adjacent-layer grain shifts |
 
+**`ImTransOpt` follows the detector's MOUNT ORIENTATION, not the hutch label.** A
+20-ID-E Varex can be mounted in the **D-hutch orientation**, in which case it takes the
+D value **`ImTransOpt 2`**, not the E default 1 — observed on `bucsek_dec26` (CeO₂ 42 keV
+1000 mm, files under `…/data/varexE/…`), confirmed by Peter 2026-12-08: *"This is
+20-ID-E Varex, but the same orientation as in D-hutch."* So a path token like `varexE`
+is a **hint to the station, never proof of the transform** (cf. rule 13: confirm the
+branch, never infer it from "20-ID"). Always confirm the physical orientation with the
+beamline scientist; a wrong `ImTransOpt` mirrors the beam centre silently.
+
 **20-ID-E (HEXM) is a different station with a different detector.** Its Varex is
 `s20varex2` (files still `.vrx.h5`, 2880² @ 150 µm), not the 20-ID-D HT-HEDM Varex, and
 the D column above does not carry over:

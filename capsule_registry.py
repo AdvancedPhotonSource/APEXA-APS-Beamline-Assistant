@@ -408,6 +408,37 @@ def hard_rules(technique: str) -> List[Dict]:
     return _numbered_items(_section(doc, "hard rules") or doc)
 
 
+def station_conventions(technique: str) -> List[Dict]:
+    """The 'Station conventions' table a capsule declares -> [{station, omega,
+    im_trans, status}]. These are per-station/stage/detector facts (ω sign and
+    ImTransOpt) that do NOT transfer across stations; a capsule ships them so APEXA
+    can PROPOSE (never silently apply) the right transform for a given data path.
+    Columns are matched by position after the station column. Fail-open []."""
+    md = spine(technique)
+    # The table may sit under a '## Station conventions' heading OR under bold prose
+    # (ff-hedm ships it as '**Station conventions — the single table.**'). So prefer
+    # the section, but fall back to whichever pipe table in the spine has an
+    # 'ImTransOpt' column — robust to heading style and column renames.
+    table = _first_table(_section(md, "station conventions"))
+    if not table:
+        for t in _pipe_tables(md):
+            if any("imtrans" in (h or "").lower() for h in t.get("header", [])):
+                table = t
+                break
+    out = []
+    for r in _rows_as_dicts(table):
+        vals = list(r.values())
+        if not vals or not vals[0] or set(vals[0].strip()) <= {"-", ":", " "}:
+            continue  # skip separator/empty rows
+        out.append({
+            "station": vals[0],
+            "omega": vals[1] if len(vals) > 1 else "",
+            "im_trans": vals[2] if len(vals) > 2 else "",
+            "status": vals[3] if len(vals) > 3 else "",
+        })
+    return out
+
+
 def traps(technique: str) -> List[Dict]:
     """The 'Traps that silently corrupt results' table -> [{trap, symptom, where}]."""
     sec = _section(spine(technique), "traps")
