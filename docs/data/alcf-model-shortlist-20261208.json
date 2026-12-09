@@ -1,0 +1,412 @@
+{
+  "checked_date": "2026-12-08",
+  "scope": "Synthetic tool-call, returned-result and dependent-tool chaining checks; no scientific reconstruction",
+  "documentation_url": "https://docs.alcf.anl.gov/services/inference-endpoints/",
+  "probe_source": "scripts/alcf_qualify_models.py",
+  "probe_source_sha256_at_run": "91e7650f40fda1f904b98c9531502c91d3fa2860325041d6ce69fae67a65a30b",
+  "probe_source_git_revision": "7078a062f6fd8da4212b7889cc834bcd1f8a609b",
+  "probe_settings": {
+    "max_tokens": 4096,
+    "timeout_seconds": 90,
+    "max_retries": 0,
+    "max_requests_per_model": 8
+  },
+  "synthetic_fixture": {
+    "get_tool_count": 61,
+    "find_analysis_tool": "midas_auto_calibrate",
+    "run_analysis": 907.42,
+    "note": "Artificial tool results only. No calibration or reconstruction was executed."
+  },
+  "limitations": [
+    "One synthetic exchange per model; no task accuracy or latency ranking.",
+    "Image inputs, long-context operation and scientific error recovery were not tested.",
+    "Summaries preserve response content and calls; intermediate provider reasoning and credentials are omitted."
+  ],
+  "models": [
+    {
+      "model": "inkling-2-small",
+      "preset": "alcf-minerva",
+      "metadata_url": "https://inference-api.alcf.anl.gov/resource_server/minerva/models",
+      "metadata_http_status": 200,
+      "metadata": {
+        "id": "inkling-2-small",
+        "object": "model",
+        "cluster": "minerva",
+        "framework": "api",
+        "display_name": "Inkling 2 Small NVFP4",
+        "description": "Thinking Machines Inkling 2 Small native NVFP4/MXFP8 served through ALCF Minerva.",
+        "capabilities": {
+          "schema_version": 1,
+          "api_protocols": [
+            "chat_completions",
+            "responses",
+            "messages"
+          ],
+          "context_window_tokens": 1048576,
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "streaming": true,
+          "reasoning": {
+            "supported": true,
+            "effort_levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "high",
+            "separate_output": true
+          },
+          "tool_calling": {
+            "supported": true
+          }
+        }
+      },
+      "passed_interface_checks": true,
+      "checks": {
+        "reachable": true,
+        "tool_call": true,
+        "multiturn": true,
+        "chaining": true
+      },
+      "request_count": 5,
+      "probe_exchange_seconds": 1.3,
+      "responses": [
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "get_tool_count",
+              "arguments": {
+                "instrument": "APEXA"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "APEXA has 61 analysis tools registered.",
+          "tool_calls": []
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "find_analysis_tool",
+              "arguments": {
+                "task": "detector calibration analysis"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "run_analysis",
+              "arguments": {
+                "tool_name": "midas_auto_calibrate"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "The detector calibration analysis completed with numeric result: **907.42**.",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "model": "muse-spark-bf16",
+      "preset": "alcf-minerva",
+      "metadata_url": "https://inference-api.alcf.anl.gov/resource_server/minerva/models",
+      "metadata_http_status": 200,
+      "metadata": {
+        "id": "muse-spark-bf16",
+        "object": "model",
+        "cluster": "minerva",
+        "framework": "api",
+        "display_name": "Muse Spark Open BF16",
+        "description": "Built with Muse Spark Open. BF16 served through ALCF Minerva.",
+        "capabilities": {
+          "schema_version": 1,
+          "api_protocols": [
+            "chat_completions",
+            "responses",
+            "messages"
+          ],
+          "context_window_tokens": 1048576,
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "streaming": true,
+          "reasoning": {
+            "supported": true,
+            "effort_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default_effort": "xhigh",
+            "separate_output": true
+          },
+          "tool_calling": {
+            "supported": true
+          }
+        }
+      },
+      "passed_interface_checks": true,
+      "checks": {
+        "reachable": true,
+        "tool_call": true,
+        "multiturn": true,
+        "chaining": true
+      },
+      "request_count": 5,
+      "probe_exchange_seconds": 3.9,
+      "responses": [
+        {
+          "finish_reason": "tool_calls",
+          "content": "I'll look up the tool count for APEXA.",
+          "tool_calls": [
+            {
+              "name": "get_tool_count",
+              "arguments": {
+                "instrument": "APEXA"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "APEXA has 61 analysis tools registered.",
+          "tool_calls": []
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": "I'll run the detector calibration and pull the numeric result.",
+          "tool_calls": [
+            {
+              "name": "find_analysis_tool",
+              "arguments": {
+                "task": "detector calibration analysis"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "run_analysis",
+              "arguments": {
+                "tool_name": "midas_auto_calibrate"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "Detector calibration analysis completed.\n\n**Numeric result: `907.42`** (via `midas_auto_calibrate`).",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "model": "nemotron-35-super-vl",
+      "preset": "alcf-tara",
+      "metadata_url": "https://inference-api.alcf.anl.gov/resource_server/tara/models",
+      "metadata_http_status": 200,
+      "metadata": {
+        "id": "nemotron-35-super-vl",
+        "object": "model",
+        "cluster": "tara",
+        "framework": "api",
+        "capabilities": {
+          "schema_version": 1,
+          "api_protocols": [
+            "chat_completions",
+            "responses",
+            "messages"
+          ],
+          "context_window_tokens": 1048576,
+          "reasoning": {
+            "supported": true
+          },
+          "streaming": true,
+          "tool_calling": {
+            "supported": true
+          },
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "display_name": "NVIDIA Nemotron 3.5 Super VL 120B-A12B BF16"
+      },
+      "passed_interface_checks": true,
+      "checks": {
+        "reachable": true,
+        "tool_call": true,
+        "multiturn": true,
+        "chaining": true
+      },
+      "request_count": 5,
+      "probe_exchange_seconds": 1.7,
+      "responses": [
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "get_tool_count",
+              "arguments": {
+                "instrument": "APEXA"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "APEXA has 61 analysis tools registered.",
+          "tool_calls": []
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "find_analysis_tool",
+              "arguments": {
+                "task": "detector calibration"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "run_analysis",
+              "arguments": {
+                "tool_name": "midas_auto_calibrate"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "The detector calibration analysis has been run. The numeric result is:\n\n**907.42**",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "model": "google/gemma-4-31B-it",
+      "preset": "alcf-sophia",
+      "metadata_url": "https://inference-api.alcf.anl.gov/resource_server/sophia/models",
+      "metadata_http_status": 200,
+      "metadata": {
+        "id": "google/gemma-4-31B-it",
+        "object": "model",
+        "cluster": "sophia",
+        "framework": "vllm",
+        "capabilities": {
+          "schema_version": 1,
+          "api_protocols": [
+            "chat_completions"
+          ],
+          "context_window_tokens": 128000,
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "streaming": true,
+          "reasoning": {
+            "supported": true,
+            "separate_output": true
+          },
+          "tool_calling": {
+            "supported": true
+          }
+        },
+        "max_model_len": 128000,
+        "enable_auto_tool_choice": true,
+        "tool_call_parser": "gemma4",
+        "reasoning_parser": "gemma4"
+      },
+      "passed_interface_checks": true,
+      "checks": {
+        "reachable": true,
+        "tool_call": true,
+        "multiturn": true,
+        "chaining": true
+      },
+      "request_count": 5,
+      "probe_exchange_seconds": 8.6,
+      "responses": [
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "get_tool_count",
+              "arguments": {
+                "instrument": "APEXA"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "APEXA has 61 registered analysis tools.",
+          "tool_calls": []
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "find_analysis_tool",
+              "arguments": {
+                "task": "detector calibration analysis"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "tool_calls",
+          "content": null,
+          "tool_calls": [
+            {
+              "name": "run_analysis",
+              "arguments": {
+                "tool_name": "midas_auto_calibrate"
+              }
+            }
+          ]
+        },
+        {
+          "finish_reason": "stop",
+          "content": "The detector calibration analysis result is 907.42.",
+          "tool_calls": []
+        }
+      ]
+    }
+  ]
+}

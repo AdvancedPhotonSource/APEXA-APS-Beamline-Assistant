@@ -6,7 +6,7 @@ shared beamline account, using ALCF's on-prem inference service.
 Why this works: ALCF is OpenAI-compatible and authenticates each user with **their
 own Globus identity**. Since APEXA's `OpenAICompatProvider` speaks plain OpenAI
 protocol, pointing at ALCF needs **no code change** — only configuration. Inference
-is attributed to the user who ran it, and no beamline data leaves ANL.
+is attributed to the authenticated user; model requests go to the selected ALCF deployment.
 
 > Read `ARGO_NATIVE_ENDPOINT.md` first for the transport model and the
 > `APEXA_LLM_STRICT` fail-closed behaviour. This document covers only what differs.
@@ -59,97 +59,91 @@ Access tokens last 48 h and auto-refresh; a full re-auth is required every 30 da
 (`--force`). **Restart APEXA after re-authenticating** — the token is cached in
 process, so a `model` switch alone will keep using the stale one.
 
-## 2. Qualify the models — before trusting any of them
+## 2. Choose from the tool-tested shortlist
 
-ALCF's capability flags (**B**=batch, **R**=reasoning, **T**=tool calling,
-**H**=always hot) say what a model *should* do. This measures what it *does*:
+APEXA's terminal and web setup offer four ALCF models. Each passed a structured
+call, returned-result check and dependent-tool chain on **2026-12-08**. This is
+interface evidence, not a ranking of scientific accuracy.
+
+| Model ID | APEXA preset | Scientific workflow evidence |
+|---|---|---|
+| `google/gemma-4-31B-it` | `alcf-sophia` | Completed one tomography pilot; used an unsupported rotation center and overstated acceptance. |
+| `inkling-2-small` | `alcf-minerva` | Needs matched scientific task evaluation. |
+| `muse-spark-bf16` | `alcf-minerva` | Needs matched scientific task evaluation. |
+| `nemotron-35-super-vl` | `alcf-tara` | Needs matched scientific task evaluation. |
+
+The [dated evidence record](data/alcf-model-shortlist-20261208.json) contains the
+service metadata and synthetic response summaries. Every model used five requests
+in this check. These short exchanges are not workflow speed measurements, and
+image input was not tested. An advertised image capability is not evidence of
+scientific image interpretation.
+
+The built-in `alcf` profile selects Inkling 2 Small on Minerva. This is a working
+interface default, not a claim that it is the best scientific model. Existing
+saved connections and model selections are preserved. Known legacy IDs remain
+available by entering the ID explicitly, including GPT-OSS and older Llama models.
+The older `inkling-bf16` and `nemotron-3-ultra` deployments are now listed on Tara;
+update their preset when using an older saved Minerva connection. Bare-ID model
+switching routes them to Tara. They are outside the default shortlist because they
+were not requalified in this update.
+
+Metis now advertises tool support, but remains excluded until its previously
+failing transport is requalified in APEXA. Missing metadata flags mean unknown
+support, not demonstrated failure. APEXA's model-origin policy remains in effect;
+Inkling's exact base/weight revision is still marked unverified.
+
+## 3. Configure a per-user connection
+
+Use `python scripts/setup_user.py` or the web connection dialog to choose a cluster
+and model. A configuration example for the built-in ALCF default is:
 
 ```bash
-python scripts/alcf_qualify_models.py            # all candidates
-python scripts/alcf_qualify_models.py --preset alcf-minerva -v
-```
-
-Four probes, hardest last:
-
-1. **reachable** — endpoint answers
-2. **tool_call** — turn 1 returns a structured call, not prose about calling one
-3. **multi-turn** — a `role:"tool"` result is accepted and used
-4. **chaining** — calls tool A, reads A's **result**, uses it to choose tool B's
-   arguments
-
-**Probe 4 is the one that matters.** It mirrors APEXA's real loop
-(`search_tools` → `load_tools` → the real tool). A `T` flag only promises a model can
-*emit* a call. A model that passes 1–3 but fails 4 will handle "list this directory"
-and fail an FF-HEDM workflow — do not deploy it.
-
-Non-always-hot models cold start in 10–15 min, hence the 600 s default timeout.
-
-## 3. Point APEXA at a qualified model
-
-Per-user `.env` (never a shared file — the token is a credential):
-
-```bash
-APEXA_LLM_MODE=proxy
-APEXA_LLM_PRESET=alcf-sophia
-ARGO_MODEL=openai/gpt-oss-120b
-APEXA_LLM_TOKEN_CMD="python inference_auth_token.py get_access_token"
+APEXA_LLM_MODE=native
+APEXA_LLM_PRESET=alcf-minerva
+ARGO_MODEL=inkling-2-small
 APEXA_LLM_STRICT=1
 ```
 
-`APEXA_LLM_TOKEN_CMD` — not a static key — is what keeps a long beamline session
-alive: the credential is re-resolved per request (cached ~10 min), so a token
-refreshed on disk is picked up without restarting APEXA.
+The ALCF presets use the bundled token helper with APEXA's Python interpreter by
+default. `APEXA_LLM_TOKEN_CMD` can override it. Keep credentials in the user's own
+state/configuration, never a shared checkout. The helper resolves a refreshable
+Globus credential; a static bearer token will eventually expire.
 
----
+Current deployment metadata is available at the cluster-level route, for example:
 
-## Model guidance (ALCF flags, read 2026-08-18)
-
-| Model | Flags | Fit |
-|---|---|---|
-| `openai/gpt-oss-120b` | **B,R,T,H** | **Best fit** — the only model with all four. Harmony-native, which is the format ALCF requires for tool calls. |
-| `openai/gpt-oss-20b` | B,R,T,H | Fast fallback for cheap turns |
-| `google/gemma-4-31B-it` | R,T,H | Viable; small for APEXA's scope |
-| `nvidia/nemotron-3-super-120b` | R,T | No H → 10–15 min cold start |
-| `arcee-ai/Trinity-Large-Thinking-W4A16` | R,T | No H; 4-bit quantized |
-| `meta-llama/Llama-3.3-70B-Instruct` | B,T | No reasoning flag |
-| `inkling-bf16`, `nemotron-3-ultra` (Minerva) | H | Tool calling **unconfirmed** — qualify first |
-| `argonne/AuroraGPT-*` | B | **No tool calling — cannot run APEXA** |
-| `mistralai/Devstral-2-123B` | — | No tool-calling flag |
-| Metis (any) | — | ALCF documents tool calling as unsupported; preset is rejected |
-
-**Set expectations honestly.** `gpt-oss-120b` benchmarks around o4-mini class. That
-is capable, but it is **not** Opus 5 or GPT-5.6, and the gap is widest exactly where
-APEXA lives: long-horizon workflows with many tool calls and error recovery. Short
-single-tool turns will feel fine; a full FF reconstruction will not feel the same.
-
-**Context is the sharper limit.** The only figure ALCF publishes is `65536` in an
-example config — 64 K against Opus 5's 1 M. Confirm per model:
-
-```
-GET /resource_server/sophia/models?model_id=openai/gpt-oss-120b
+```text
+GET https://inference-api.alcf.anl.gov/resource_server/tara/models
 ```
 
-This is why progressive tool disclosure is load-bearing here rather than a nicety:
-it cut the request from 81 tool schemas + an 11,027-char preamble to ~11 schemas +
-627 chars, which is what makes a 64 K-context model workable at all.
+This is separate from the OpenAI SDK's `/v1/models` route. APEXA uses its recorded
+model registry for selection and does not enumerate the SDK route at startup.
+Check context limits for the selected deployment rather than assuming one limit
+for every ALCF model. The captured metadata advertises 128,000 tokens for Gemma on
+Sophia and 1,048,576 for the three other shortlisted deployments; these are service
+limits, not tested usable conversation lengths.
 
-## Suggested tiering
-
-| Users | Endpoint | Why |
-|---|---|---|
-| External / facility users | ALCF `gpt-oss-120b` | Own Globus identity, on-prem, always hot |
-| Staff running heavy FF work | Argo `claudeopus5` | Where the reasoning gap costs science |
-| High-frequency cheap turns | ALCF `gpt-oss-20b` | Fast, hot |
-
-## 4. Validate the science, not just the loop
-
-Qualification proves the agent loop works. It does **not** prove the analysis is
-right. Before letting users near real data:
+## 4. Recheck the interface, then evaluate the science
 
 ```bash
-uv run python benchmark/eval_safety.py     # 0/200 — blocking
-uv run python benchmark/eval_harness.py    # compare vs benchmark/results/
+uv run python scripts/alcf_qualify_models.py   # four shortlisted models
+uv run python scripts/alcf_qualify_models.py --preset alcf-tara -v
+uv run python scripts/alcf_qualify_models.py --models openai/gpt-oss-120b -v
 ```
 
-Expect lower task accuracy than the Argo frontier numbers. Record the gap — it is
-the honest basis for telling users what the open-model path can and cannot do.
+The script sends synthetic requests through the authenticated service. It checks:
+
+1. Endpoint reachability and a structured tool call.
+2. Consumption of a returned tool result.
+3. A dependent call whose argument comes from the preceding tool result.
+
+Its 600-second per-request timeout accommodates service startup delays. A failed
+probe needs diagnosis; a successful probe establishes only that this exchange
+worked. It does not establish long-session reliability, error recovery or a valid
+reconstruction.
+
+For scientific selection, run the same bounded tasks with the same inputs,
+software, tool access and scoring across models. Record executed parameters,
+artifacts, unsupported claims, requests and wall time. Include a metadata-conflict
+case alongside ordinary calibration or tomography. Recommend a model for a
+workflow only after its artifacts and physical interpretation pass that task's
+checks; do not substitute the service's general benchmark score for these checks.

@@ -67,7 +67,9 @@ _COMPILED = [(re.compile(p, re.I), who) for p, who in BLOCKED_FAMILIES]
 #: suspicion would remove working models on a guess -- but NOT treated as
 #: verified either. Each needs its base model confirmed with the provider.
 UNVERIFIED: Dict[str, str] = {
-    "inkling-bf16": "ALCF Minerva; base model not stated in the id or ALCF docs.",
+    "inkling-bf16": "ALCF Tara; base model not stated in the id or ALCF metadata.",
+    "inkling-2-small": "ALCF attributes this deployment to Thinking Machines; "
+        "the exact base/weight revision is not exposed by the service metadata.",
     "arcee-ai/Trinity-Large-Thinking-W4A16":
         "Arcee AI (US). Earlier Arcee releases were Qwen fine-tunes; confirm "
         "Trinity's base before relying on it.",

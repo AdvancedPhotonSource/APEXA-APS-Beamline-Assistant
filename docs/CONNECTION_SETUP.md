@@ -254,7 +254,7 @@ private state directory and reopen settings; the original file is not discarded.
 | Anthropic API | `anthropic` | API key; native Messages protocol |
 | Gemini API | `gemini` | API key; OpenAI-compatible transport |
 | University/lab gateway | `custom` | Gateway key and HTTPS base URL |
-| ALCF | `alcf-sophia`, `alcf-minerva` | Authorized Globus token/helper |
+| ALCF | `alcf-sophia`, `alcf-minerva`, `alcf-tara` | Authorized Globus token/helper; curated tool-tested shortlist |
 | AmSC | `mag` | Project token |
 | Local Ollama | `ollama` | Installed model with tool support; no key |
 

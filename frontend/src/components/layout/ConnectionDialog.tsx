@@ -4,14 +4,14 @@ import { getConnection, saveConnection, verifyConnection, type ConnectionConfig,
 const labels: Record<string, string> = {
   argo: 'ANL Argo', openai: 'OpenAI API', anthropic: 'Anthropic API', gemini: 'Gemini API',
   custom: 'Other compatible endpoint', ollama: 'Ollama on this machine', mag: 'AmSC gateway',
-  'alcf-minerva': 'ALCF Minerva', 'alcf-sophia': 'ALCF Sophia',
+  'alcf-minerva': 'ALCF Minerva', 'alcf-sophia': 'ALCF Sophia', 'alcf-tara': 'ALCF Tara',
 }
 const CUSTOM_MODEL = '__custom_model__'
 const accessGroups = [
   { id: 'argo', label: 'ANL Argo (ANL network / VPN)', presets: ['argo'] },
   { id: 'api', label: 'Personal API key', presets: ['openai', 'anthropic', 'gemini'] },
   { id: 'local', label: 'Local / self-hosted models', presets: ['ollama', 'custom'] },
-  { id: 'facility', label: 'Other university / facility access', presets: ['alcf-sophia', 'alcf-minerva', 'mag', 'custom'] },
+  { id: 'facility', label: 'Other university / facility access', presets: ['alcf-sophia', 'alcf-minerva', 'alcf-tara', 'mag', 'custom'] },
 ]
 function accessFor(preset: string) {
   // A custom URL does not record whether it is a campus or self-hosted service.
@@ -134,7 +134,7 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
       {modelChoices.length > 0 && <p className="text-xs text-[var(--apexa-text-muted)]">Choose a model by name. APEXA fills in its ID. Verify connection checks access for your account.</p>}
       {modelSuggestions.length > 0 && <datalist id={modelList}>{modelSuggestions.map(model => <option key={model} value={model} />)}</datalist>}
       {config.preset === 'ollama' && <p className="text-xs text-[var(--apexa-text-muted)]">Use the exact installed tag from <code>ollama list</code>, for example a Gemma or GPT-OSS model with tool support. Setup does not download models.</p>}
-      {config.preset.startsWith('alcf-') && <p className="text-xs text-[var(--apexa-text-muted)]">ALCF runs the selected model on facility servers. Use Verify connection to check your access.</p>}
+      {config.preset.startsWith('alcf-') && <p className="text-xs text-[var(--apexa-text-muted)]">This shortlist has passed APEXA tool-use checks; scientific workflow evaluation is separate. ALCF runs the model on facility servers. Use Verify connection to check your access.</p>}
       <p className="text-xs text-[var(--apexa-text-muted)]">Verify sends two small synthetic requests to the endpoint above and may use API credits. No conversation or experimental data is sent.</p>
       <div className="flex flex-wrap justify-end gap-2"><button type="button" className="apexa-dialog-button" disabled={busy || needsModelMenu || !config.model} onClick={() => void act(false)}>Verify connection</button>
         <button type="submit" className="apexa-dialog-button" disabled={busy || needsModelMenu}>Save for restart</button></div>

@@ -1606,14 +1606,15 @@ class APEXAClient:
 
         # ALCF Inference Service — open models on ANL hardware, authenticated with
         # the USER'S OWN Globus identity. Listed from the single candidate table in
-        # apexa_llm_endpoints so the CLI can never drift from what's qualified.
+        # apexa_llm_endpoints, restricted to the task-oriented shortlist.
         # `model <id>` switches cluster + credential too (see the handler).
         try:
             from apexa_llm_endpoints import ALCF_CANDIDATES as _ALCF
             for _cluster, _label in (("alcf-sophia",  "ALCF Sophia (open, per-user Globus)"),
-                                     ("alcf-minerva", "ALCF Minerva (open, per-user Globus)")):
+                                     ("alcf-minerva", "ALCF Minerva (open, per-user Globus)"),
+                                     ("alcf-tara", "ALCF Tara (open, per-user Globus)")):
                 _group = {c["model"]: f"[{c['flags']}] {c['note']}"
-                          for c in _ALCF if c["preset"] == _cluster}
+                          for c in _ALCF if c["preset"] == _cluster and c.get("shortlist")}
                 if _group:
                     self.available_models[_label] = _group
         except Exception as _e:      # never let the model list break startup

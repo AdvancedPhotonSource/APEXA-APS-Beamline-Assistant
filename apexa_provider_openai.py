@@ -369,10 +369,9 @@ class OpenAICompatProvider:
         """
         if self._resolved_model:
             return self._resolved_model
-        # ALCF serves chat but 404s every /models route, so probing one costs a
-        # wasted round trip and prints a warning for an expected condition. Use the
-        # curated candidate table as the validator there — which also restores the
-        # "did you typo the id?" check that a listing would normally give us.
+        # ALCF's metadata is at cluster-level /models, not the SDK /v1/models.
+        # Use the offline known-ID registry, including explicit legacy choices;
+        # the smaller setup shortlist must not invalidate saved configurations.
         try:
             from apexa_llm_endpoints import (ALCF_CANDIDATES, active_endpoint,
                                              canonical_model_id, suggest_models)

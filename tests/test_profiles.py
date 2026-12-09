@@ -205,7 +205,7 @@ def test_gemini_rides_the_openai_compat_layer():
 
 def test_facility_presets_never_read_the_keyring():
     """A stray stored secret must not shadow the ANL-username convention."""
-    for name in ("argo", "alcf-sophia", "alcf-minerva", "ollama"):
+    for name in ("argo", "alcf-sophia", "alcf-minerva", "alcf-tara", "ollama"):
         assert E.PRESETS[name]().uses_keyring is False
 
 

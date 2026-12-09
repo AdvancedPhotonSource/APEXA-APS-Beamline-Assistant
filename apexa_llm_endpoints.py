@@ -26,7 +26,9 @@ Selected with ``APEXA_LLM_PRESET``:
 
     argo          Argo Gateway native /v1 (default)       ANL username as key
     alcf-sophia   ALCF Inference Service, Sophia cluster  Globus token, per-user
-    alcf-metis    ALCF Metis cluster                      REJECTED: no tool calling
+    alcf-minerva  ALCF Minerva cluster                    Globus token, per-user
+    alcf-tara     ALCF Tara cluster                       Globus token, per-user
+    alcf-metis    ALCF Metis cluster                      not qualified in APEXA
     openai        api.openai.com                          personal key (keyring)
     openai-responses  api.openai.com /v1/responses        REJECTED: no provider yet
     anthropic     api.anthropic.com (NATIVE wire)         personal key (keyring)
@@ -186,9 +188,8 @@ class OpenAIEndpoint:
     token_cmd: Optional[str] = None
     #: False ⇒ APEXA refuses the endpoint: structured tool calling is mandatory.
     tool_calling: bool = True
-    #: False ⇒ no working GET /models. ALCF serves chat but 404s every listing
-    #: route, so probing one just wastes a round trip and emits a scary warning
-    #: for an entirely expected condition. Validate against ALCF_CANDIDATES instead.
+    #: False ⇒ no SDK-compatible GET /v1/models. ALCF has separate cluster-level
+    #: /models metadata routes; the offline registry avoids an SDK listing probe.
     lists_models: bool = True
     #: Which HTTP protocol the endpoint speaks. ``openai`` is the OpenAI
     #: ``/v1/chat/completions`` shape (also what Google's compatibility layer and
@@ -352,12 +353,8 @@ class ALCFSophiaEndpoint(OpenAIEndpoint):
     authenticated per user via Globus, so each beamline user runs under their own
     identity instead of a shared beamline account.
 
-    Only models flagged **T** in the ALCF docs support tool calling — Llama 3.1/3.3/4,
-    ``openai/gpt-oss-20b``/``-120b``, Gemma 3/4, Trinity, nemotron-3-super. APEXA is
-    non-functional on a model without it.
-
-    Cold starts run 10–15 min: only some nodes keep models hot and they unload after
-    ~2 h idle. Prefer an always-hot (**H**) model for interactive beamline use.
+    APEXA requires structured tool use. The default menu contains only models
+    with a recorded passing exchange; metadata flags alone do not qualify one.
     """
 
     name: str = "alcf-sophia"
@@ -368,19 +365,18 @@ class ALCFSophiaEndpoint(OpenAIEndpoint):
     token_file_glob: str = "~/.globus/app/*/*/tokens.json"
     lists_models: bool = False
     tool_calling: bool = True
-    notes: str = ("ALCF Inference Service (Sophia). Per-user Globus identity; tokens "
-                  "expire after 48h and are refreshed by the token command. Use only "
-                  "T-flagged (tool-calling) models. Cold start can be 10-15 min.")
+    notes: str = ("ALCF Sophia. Per-user Globus identity. Gemma 4 31B passed "
+                  "tool-result and chaining checks on 2026-12-08. Scientific "
+                  "workflow evaluation remains separate.")
 
 
 @dataclass
 class ALCFMetisEndpoint(OpenAIEndpoint):
-    """ALCF Metis (SambaNova SN40L) — **unusable by APEXA**.
+    """ALCF Metis (SambaNova SN40L) — not yet qualified in APEXA.
 
-    ALCF documents that tool calling is not supported on Metis, with a known
-    SambaNova sanitization bug producing ``Invalid function calling output.``
-    Every APEXA capability is a tool call, so this is rejected up front rather
-    than failing confusingly at the first query.
+    Current service metadata advertises tool calling. The earlier deployment
+    failed it, and no fresh APEXA probe has qualified this transport, so it stays
+    outside the admitted presets pending a measured tool exchange.
     """
 
     name: str = "alcf-metis"
@@ -391,21 +387,15 @@ class ALCFMetisEndpoint(OpenAIEndpoint):
     token_file_glob: str = "~/.globus/app/*/*/tokens.json"
     lists_models: bool = False
     tool_calling: bool = False
-    notes: str = "Metis does not support tool calling — use alcf-sophia instead."
+    notes: str = "Metis tool calling is not yet qualified in APEXA — use alcf-sophia, alcf-minerva or alcf-tara."
 
 
 @dataclass
 class ALCFMinervaEndpoint(OpenAIEndpoint):
-    """ALCF Minerva cluster (NVIDIA B200) — ``nemotron-3-ultra``, ``inkling-bf16``.
+    """ALCF Minerva; Inkling 2 Small and Muse Spark passed tool chaining.
 
-    Tool-calling status is **unconfirmed**, not denied: ALCF flags both models
-    ``H`` (always hot) with no ``T``, but — unlike Metis, where the docs state
-    outright that tool calling is unsupported — Minerva carries no such statement.
-    So this preset is allowed through and left to be settled empirically by
-    ``scripts/alcf_qualify_models.py``; if the probe fails, APEXA cannot use it.
-
-    Both models being always-hot is attractive for interactive beamline use (no
-    10-15 min cold start), which is exactly why it's worth actually measuring.
+    Metadata and synthetic exchanges checked 2026-12-08. Interface qualification
+    does not establish scientific workflow accuracy or availability guarantees.
     """
 
     name: str = "alcf-minerva"
@@ -415,12 +405,21 @@ class ALCFMinervaEndpoint(OpenAIEndpoint):
     # Globbed rather than imported so this stays free of the optional globus-sdk.
     token_file_glob: str = "~/.globus/app/*/*/tokens.json"
     lists_models: bool = False
-    tool_calling: bool = True   # CONFIRMED by measurement (see notes)
-    notes: str = ("ALCF Minerva (B200). Always-hot. ALCF publishes no T flag for "
-                  "these models, but both inkling-bf16 and nemotron-3-ultra passed "
-                  "full multi-turn tool CHAINING on 2026-08-18 (3.8-3.9 s) — the "
-                  "docs' flags are incomplete here, not authoritative. Fastest "
-                  "qualified endpoint measured so far.")
+    tool_calling: bool = True
+    notes: str = ("ALCF Minerva. Per-user Globus identity. Inkling 2 Small and Muse "
+                  "Spark passed tool-result and chaining checks on 2026-12-08. "
+                  "Scientific workflow evaluation remains separate.")
+
+
+@dataclass
+class ALCFTaraEndpoint(ALCFSophiaEndpoint):
+    """ALCF Tara; shares the per-user refreshing Globus credential helper."""
+
+    name: str = "alcf-tara"
+    base_url: str = "https://inference-api.alcf.anl.gov/resource_server/tara/api/v1"
+    notes: str = ("ALCF Tara. Per-user Globus identity. Nemotron 3.5 Super VL passed "
+                  "tool-result and chaining checks on 2026-12-08. Scientific "
+                  "workflow evaluation remains separate.")
 
 
 @dataclass
@@ -572,6 +571,7 @@ PRESETS: dict[str, type[OpenAIEndpoint]] = {
     "argo":             ArgoNativeEndpoint,
     "alcf-sophia":      ALCFSophiaEndpoint,
     "alcf-minerva":     ALCFMinervaEndpoint,
+    "alcf-tara":        ALCFTaraEndpoint,
     "alcf-metis":       ALCFMetisEndpoint,
     "openai":           OpenAIAPIEndpoint,
     "openai-responses": OpenAIResponsesEndpoint,
@@ -643,15 +643,15 @@ _RETIRED_SIDECAR = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\]):44497
 
 
 # ── ALCF candidate models for APEXA ──────────────────────────────────────────
-# Flags from docs.alcf.anl.gov/services/inference-endpoints (read 2026-08-18):
+# Curated registry, not the entire ALCF catalogue. Cluster metadata and the four
+# shortlisted tool interfaces were checked on 2026-12-08; see
+# docs/data/alcf-model-shortlist-20261208.json. Menus and default probes offer only
+# shortlist=True entries. Other known IDs remain usable by explicit selection.
+# Historical flags on compatibility entries are not current live/hot status:
 #   B = batch   R = reasoning   T = tool calling   H = always hot
 #
-# APEXA needs T (every capability is a tool call). R matters for multi-step FF
-# workflows. H matters a lot operationally: without it, a cold model costs 10-15
-# minutes before the first query — painful mid-experiment.
-#
-# Models with only B (AuroraGPT) or no flags (Devstral) have no tool calling and
-# are excluded. This table drives scripts/alcf_qualify_models.py.
+# APEXA needs structured tool use. A missing capability flag is unknown, not a
+# failed probe, and a passing synthetic probe is not a scientific accuracy score.
 ALCF_CANDIDATES: list[dict] = [
     # preset          model id                                    flags     note
     {"preset": "alcf-sophia",  "model": "openai/gpt-oss-120b",
@@ -662,7 +662,8 @@ ALCF_CANDIDATES: list[dict] = [
      "flags": "B,R,T,H", "note": "same flags, smaller/faster — cheap-turn fallback"},
     {"preset": "alcf-sophia",  "model": "google/gemma-4-31B-it",
      "label": "Gemma 4 31B",
-     "flags": "R,T,H",   "note": "reasoning + tools + hot; small for APEXA's scope"},
+     "flags": "R,T", "shortlist": True,
+     "note": "tool checks passed 2026-12-08; tomography pilot completed with geometry/claim errors"},
     {"preset": "alcf-sophia",  "model": "google/gemma-4-E4B-it",
      "label": "Gemma 4 E4B",
      "flags": "R,T,H",   "note": "smallest hot Gemma 4"},
@@ -681,13 +682,22 @@ ALCF_CANDIDATES: list[dict] = [
     {"preset": "alcf-sophia",  "model": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
      "label": "Llama 4 Scout 17B Instruct",
      "flags": "B,T",     "note": "long context MoE"},
-    # Minerva: always-hot, tool calling UNCONFIRMED — the reason to measure.
-    {"preset": "alcf-minerva", "model": "inkling-bf16",
+    # These older IDs are now served on Tara, not Minerva (metadata 2026-12-08).
+    {"preset": "alcf-tara", "model": "inkling-bf16",
      "label": "Inkling (BF16)",
-     "flags": "H(+T*)",  "note": "no T flag in docs, but CHAINS — measured 3.8s, fastest"},
-    {"preset": "alcf-minerva", "model": "nemotron-3-ultra",
+     "flags": "R,T", "note": "explicit selection only; now listed on Tara; not requalified"},
+    {"preset": "alcf-tara", "model": "nemotron-3-ultra",
      "label": "Nemotron 3 Ultra",
-     "flags": "H(+T*)",  "note": "no T flag in docs, but CHAINS — measured 3.9s"},
+     "flags": "R,T", "note": "explicit selection only; now listed on Tara; not requalified"},
+    {"preset": "alcf-minerva", "model": "inkling-2-small",
+     "label": "Inkling 2 Small (NVFP4)", "flags": "R,T", "shortlist": True,
+     "note": "tool checks passed 2026-12-08; scientific workflow trials pending"},
+    {"preset": "alcf-minerva", "model": "muse-spark-bf16",
+     "label": "Muse Spark Open (BF16)", "flags": "R,T", "shortlist": True,
+     "note": "tool checks passed 2026-12-08; scientific workflow trials pending"},
+    {"preset": "alcf-tara", "model": "nemotron-35-super-vl",
+     "label": "Nemotron 3.5 Super VL", "flags": "R,T", "shortlist": True,
+     "note": "tool checks passed 2026-12-08; scientific workflow trials pending"},
 ]
 
 
@@ -703,7 +713,7 @@ def setup_model_choices(preset: str) -> tuple[tuple[str, str], ...]:
         return API_SETUP_MODELS[preset]
     if preset.startswith("alcf-"):
         return tuple((item["model"], item["label"]) for item in ALCF_CANDIDATES
-                     if item["preset"] == preset)
+                     if item["preset"] == preset and item.get("shortlist"))
     if preset == "mag":
         return (("claude-sonnet", "Claude Sonnet"), ("claude-opus", "Claude Opus"),
                 ("claude-haiku", "Claude Haiku"))

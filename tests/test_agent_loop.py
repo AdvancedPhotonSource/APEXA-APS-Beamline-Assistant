@@ -661,21 +661,14 @@ def test_all_presets_resolve_or_reject_explicitly(monkeypatch):
         except EndpointRejected as e:
             # Two legitimate reasons to refuse a preset at configuration time,
             # both "APEXA structurally cannot drive this", not "it might fail":
-            #   - the endpoint does no tool calling (alcf-metis)
+            #   - tool calling is not yet qualified (alcf-metis)
             #   - APEXA ships no provider for its wire (openai-responses)
             # Anything else means a preset is broken rather than unsupported.
             assert ("tool calling" in str(e)) or ("wire" in str(e)), str(e)
 
 
-def test_minerva_usable_despite_missing_T_flag(monkeypatch):
-    """Metis is DOCUMENTED as no-tool-calling; Minerva merely lacked a T flag.
-
-    Those are different epistemic states, and treating them the same would have
-    wrongly excluded Minerva. Measured 2026-08-18: both ``inkling-bf16`` and
-    ``nemotron-3-ultra`` passed full multi-turn tool CHAINING in ~3.8 s — the
-    fastest qualified endpoint. ALCF's flag table is incomplete for this cluster,
-    so the preset must stay enabled even though the docs show no T.
-    """
+def test_minerva_usable_with_measured_tool_chaining(monkeypatch):
+    """The admitted preset documents the tool exchange, not a science ranking."""
     from apexa_llm_endpoints import active_endpoint
     monkeypatch.delenv("APEXA_LLM_BASE_URL", raising=False)
     monkeypatch.setenv("APEXA_LLM_PRESET", "alcf-minerva")
@@ -693,15 +686,21 @@ def test_alcf_candidate_table_is_coherent():
         assert c["model"] and c["flags"]
     models = [c["model"] for c in ALCF_CANDIDATES]
     assert len(models) == len(set(models)), "duplicate model in candidate table"
-    # The models the flags say are the best fit must actually be present.
-    assert "openai/gpt-oss-120b" in models          # only B,R,T,H model
-    assert "inkling-bf16" in models                 # the unconfirmed one worth probing
-    # Anything with no tool calling at all must NOT be offered as a candidate.
-    assert not any("AuroraGPT" in m or "Devstral" in m for m in models)
+    # A shorter menu must not invalidate explicitly selected, previously known IDs.
+    assert "openai/gpt-oss-120b" in models
+    assert "inkling-bf16" in models
+    from apexa_llm_endpoints import canonical_model_id, preset_for_model, setup_model_choices
+    assert canonical_model_id("gpt-oss-120b") == "openai/gpt-oss-120b"
+    assert preset_for_model("gpt-oss-120b") == "alcf-sophia"
+    assert preset_for_model("inkling-bf16") == "alcf-tara"
+    assert preset_for_model("nemotron-35-super-vl") == "alcf-tara"
+    shown = {model for p in PRESETS for model, _ in setup_model_choices(p) if p.startswith("alcf-")}
+    assert "openai/gpt-oss-120b" not in shown
+    assert shown == {c["model"] for c in ALCF_CANDIDATES if c.get("shortlist")}
 
 
-def test_metis_rejected_because_no_tool_calling(monkeypatch):
-    """APEXA has no non-tool mode; Metis must fail at config time, not first query."""
+def test_metis_stays_out_until_apexa_qualification(monkeypatch):
+    """Advertised tool support alone does not admit a previously failed transport."""
     from apexa_llm_endpoints import active_endpoint, EndpointRejected
     monkeypatch.setenv("APEXA_LLM_PRESET", "alcf-metis")
     with pytest.raises(EndpointRejected) as e:

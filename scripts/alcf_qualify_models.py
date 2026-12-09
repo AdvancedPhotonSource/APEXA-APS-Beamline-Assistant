@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Qualify ALCF Inference Service models for APEXA — run this on the beamline server.
 
-Answers one question per model: **can this model actually drive APEXA?**
-
-ALCF's capability flags say what a model is *supposed* to do; this measures what it
-*does*. That distinction matters twice over here: Minerva's models (``inkling-bf16``,
-``nemotron-3-ultra``) carry no ``T`` flag but ALCF never states tool calling is
-unsupported there — unlike Metis, where they do — so it is genuinely unknown until
-probed. And a ``T`` flag only promises the model can emit a tool call; it says
-nothing about whether it can chain them, which is what APEXA needs.
+Checks the model's tool interface with synthetic results. It does not evaluate
+scientific accuracy, image understanding or full workflow completion. A capability
+flag is neither a passing exchange nor evidence of scientific reliability.
 
 Four probes, in increasing order of what APEXA demands:
 
@@ -18,10 +13,9 @@ Four probes, in increasing order of what APEXA demands:
   4. **chaining** the model calls tool A, reads A's RESULT, and uses it to choose the
                   arguments for tool B, then reports a value only reachable that way
 
-Probe 4 is the discriminator. It mirrors APEXA's actual loop — `search_tools` →
-`load_tools` → the real tool — and it is where models with a ``T`` flag commonly
-fall over. A model that passes 1-3 but fails 4 will handle "list this directory" and
-fail an FF-HEDM workflow.
+Probe 4 exercises the dependency pattern in APEXA's discovery and execution loop.
+Failure is a reason to investigate before starting a long scientific run; passing
+does not establish that a reconstruction or its interpretation will be correct.
 
 Prerequisites (on the beamline server, ANL network):
 
@@ -31,12 +25,12 @@ Prerequisites (on the beamline server, ANL network):
 
 Then:
 
-    python scripts/alcf_qualify_models.py                  # all candidates
-    python scripts/alcf_qualify_models.py --preset alcf-minerva     # just inkling etc.
+    python scripts/alcf_qualify_models.py                  # default shortlist
+    python scripts/alcf_qualify_models.py --preset alcf-minerva
     python scripts/alcf_qualify_models.py --models openai/gpt-oss-120b -v
 
-Non-always-hot models can take 10-15 minutes to cold start; --timeout defaults to
-600 s for that reason. Exit code 0 if at least one model fully qualifies.
+--timeout defaults to 600 s per request to allow for service startup delays.
+Exit code 0 if at least one model passes all interface probes.
 """
 from __future__ import annotations
 
@@ -223,16 +217,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--preset", default=None,
-                    help="Restrict to one preset (alcf-sophia / alcf-minerva).")
+                    help="Restrict to one preset (alcf-sophia / alcf-minerva / alcf-tara).")
     ap.add_argument("--models", nargs="+", default=None,
                     help="Explicit model ids (overrides the candidate table).")
     ap.add_argument("--api-key", default=None, help="Bearer token; else resolved per preset.")
     ap.add_argument("--timeout", type=float, default=600.0,
-                    help="Per-request timeout. Non-always-hot models cold start in 10-15 min.")
+                    help="Per-request timeout in seconds, including service startup delays.")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
-    cands = list(ALCF_CANDIDATES)
+    cands = [c for c in ALCF_CANDIDATES if c.get("shortlist")]
     if args.preset:
         cands = [c for c in cands if c["preset"] == args.preset]
     if args.models:
@@ -257,7 +251,7 @@ def main() -> int:
         clients[preset] = OpenAI(base_url=ep.base_url, api_key=key,
                                  timeout=args.timeout, max_retries=0)
         print(f"{preset:<14} {ep.base_url}")
-    print(f"\nProbing {len(cands)} model(s). Cold (non-H) models may take 10-15 min each.\n")
+    print(f"\nProbing {len(cands)} model(s). Service startup can add latency.\n")
 
     rows = []
     for c in cands:
@@ -268,7 +262,7 @@ def main() -> int:
         rows.append(row)
         marks = "".join("✓" if row[k] else "·"
                         for k in ("reachable", "tool_call", "multiturn", "chaining"))
-        verdict = "QUALIFIED" if row["chaining"] else "unusable"
+        verdict = "INTERFACE PASSED" if row["chaining"] else "not qualified by this run"
         print(f"    {marks}  {verdict}  ({row['latency_s']}s)"
               f"{'  — ' + row['detail'] if row['detail'] and not row['chaining'] else ''}\n")
 
@@ -283,23 +277,20 @@ def main() -> int:
 
     good = [r for r in rows if r["chaining"]]
     if good:
-        fastest = min(good, key=lambda r: r["latency_s"] or 1e9)
-        print(f"\n{len(good)}/{len(rows)} models can drive APEXA.")
-        print(f"Fastest qualified: {fastest['model']} ({fastest['latency_s']}s)")
+        print(f"\n{len(good)}/{len(rows)} models passed the synthetic interface probes.")
+        print("Probe times are single exchanges, not a scientific workflow speed ranking.")
         print("\nTo use one:")
         print(f"  APEXA_LLM_MODE=native")
         print(f"  APEXA_LLM_PRESET={good[0]['preset']}")
         print(f"  ARGO_MODEL={good[0]['model']}")
         from apexa_llm_endpoints import _default_token_cmd
         print(f'  APEXA_LLM_TOKEN_CMD="{_default_token_cmd()}"')
-        print("\nNext: run benchmark/eval_harness.py against a qualified model to compare "
-              "task accuracy with your existing Argo numbers — qualification only proves "
-              "the loop works, not that the science is right.")
+        print("\nNext: evaluate matched scientific tasks with fixed inputs and independent "
+              "scoring. These probes check the interface, not scientific correctness.")
         return 0
 
-    print("\nNo model completed the chaining probe. APEXA cannot run on these endpoints.")
-    print("Models that passed multi-turn but failed chaining will handle single-tool "
-          "requests and fail real workflows — do not deploy them.")
+    print("\nNo model completed the chaining probe in this run.")
+    print("Inspect the errors and service availability before attempting scientific workflows.")
     return 1
 
 

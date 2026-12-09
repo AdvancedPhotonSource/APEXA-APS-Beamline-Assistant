@@ -352,7 +352,7 @@ def test_setup_and_webui_share_recorded_argo_model_suggestions(monkeypatch):
 
 def test_webui_and_terminal_share_named_model_choices():
     presets = {preset["id"]: preset for preset in C.describe()["presets"]}
-    for provider in ("argo", "openai", "anthropic", "gemini", "alcf-sophia", "alcf-minerva", "mag"):
+    for provider in ("argo", "openai", "anthropic", "gemini", "alcf-sophia", "alcf-minerva", "alcf-tara", "mag"):
         choices = E.setup_model_choices(provider)
         assert presets[provider]["model_choices"] == [{"id": model, "label": label} for model, label in choices]
         assert all(model != label for model, label in choices)
@@ -367,8 +367,9 @@ def test_webui_and_terminal_share_named_model_choices():
 @pytest.mark.parametrize("provider,number,label,model", [
     ("argo", "1", "GPT-5.6 Sol", "gpt56sol"),
     ("argo", "6", "Claude Sonnet 5.5", "claudesonnet55"),
-    ("alcf-sophia", "3", "Gemma 4 31B", "google/gemma-4-31B-it"),
-    ("alcf-minerva", "1", "Inkling (BF16)", "inkling-bf16"),
+    ("alcf-sophia", "1", "Gemma 4 31B", "google/gemma-4-31B-it"),
+    ("alcf-minerva", "1", "Inkling 2 Small (NVFP4)", "inkling-2-small"),
+    ("alcf-tara", "1", "Nemotron 3.5 Super VL", "nemotron-35-super-vl"),
     ("mag", "2", "Claude Opus", "claude-opus"),
 ])
 def test_named_facility_selection_stores_the_hosts_model_id(tmp_path, capsys, provider, number, label, model):
@@ -392,12 +393,13 @@ def test_wizard_full_setup_keeps_paths_and_writes_network_tier(tmp_path):
     from dotenv import dotenv_values
     path = tmp_path / ".env"
     path.write_text("APEXA_MIDAS_BIN='/existing/native/bin'\nAPEXA_ANALYSIS_HOST=worker\n")
-    # Same three optional prompts on Windows (host/roots) and POSIX (bin/clone).
-    wizard(tmp_path, ["openai", "fixture-model", "", "", "", "y"], "fixture-key")
+    # Network, two runtime paths, and the existing analysis-shell setting.
+    wizard(tmp_path, ["openai", "fixture-model", "", "", "", "", "y"], "fixture-key")
     data = dotenv_values(path)
     assert data["APEXA_NETWORK"] == "web"
     assert data["APEXA_MIDAS_BIN"] == "/existing/native/bin"
     assert data["APEXA_ANALYSIS_HOST"] == "worker"
+    assert data["APEXA_ALLOW_UNSANDBOXED_COMMANDS"] == "0"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Native MIDAS paths are configured on POSIX analysis hosts")
@@ -415,7 +417,7 @@ def test_stale_clone_is_explained_and_never_changes_native_routing(tmp_path, mon
     path = tmp_path / ".env"
     path.write_text(f"APEXA_MIDAS_BIN='{native}'\nMIDAS_PATH='{stale}'\nAPEXA_NETWORK=internal\nSITE_LABEL='keep me'\n")
     answer = {"keep": "", "clear": "-", "replace": str(clone)}[action]
-    wizard(tmp_path, ["1", "operator", "gpt56sol", "", "", answer, ""])
+    wizard(tmp_path, ["1", "operator", "gpt56sol", "", "", answer, "", ""])
     data = dotenv_values(path)
     assert data["APEXA_MIDAS_BIN"] == str(native)
     assert data["SITE_LABEL"] == "keep me" and data["APEXA_NETWORK"] == "internal"
@@ -446,7 +448,7 @@ def test_native_discovery_excludes_bundled_env_and_preserves_entrypoint_environm
     entry.symlink_to(native / "midas-pipeline")
     monkeypatch.setenv("PATH", os.pathsep.join((str(bundled), str(entry.parent))))
     assert setup.native_midas_candidates(repo) == [native, entry.parent]
-    _, prompts = wizard(repo, ["argo", "operator", "gpt56sol", "", "", "", "no"])
+    _, prompts = wizard(repo, ["argo", "operator", "gpt56sol", "", "", "", "", "no"])
     assert "directory [" not in next(prompt for prompt in prompts if "Native MIDAS" in prompt)
     assert not (repo / ".env").exists()  # Neither environment was silently selected.
 
@@ -498,10 +500,11 @@ def test_subscription_menu_is_preview_only(tmp_path, capsys, client, choice, acc
 
 
 @pytest.mark.parametrize("cluster,model,preset,expected", [
-    ("1", "1", "alcf-sophia", "openai/gpt-oss-120b"),
-    ("1", "3", "alcf-sophia", "google/gemma-4-31B-it"),
-    ("2", "1", "alcf-minerva", "inkling-bf16"),
+    ("1", "openai/gpt-oss-120b", "alcf-sophia", "openai/gpt-oss-120b"),
+    ("1", "1", "alcf-sophia", "google/gemma-4-31B-it"),
+    ("2", "1", "alcf-minerva", "inkling-2-small"),
     ("2", "new-deployment", "alcf-minerva", "new-deployment"),
+    ("3", "1", "alcf-tara", "nemotron-35-super-vl"),
 ])
 def test_grouped_alcf_selects_cluster_and_its_model(tmp_path, cluster, model, preset, expected):
     wizard(tmp_path, ["4", "1", cluster, model, "y"], connection_only=True)

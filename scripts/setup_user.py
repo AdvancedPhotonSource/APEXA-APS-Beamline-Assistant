@@ -37,7 +37,8 @@ PROVIDERS = {
     "local": (("ollama", "Ollama on this machine"), ("custom", "Other OpenAI-compatible model server")),
     "tools": (("codex", "Codex (ChatGPT subscription)"), ("claude", "Claude Code (Claude subscription)")),
 }
-ALCF_CLUSTERS = (("alcf-sophia", "Sophia"), ("alcf-minerva", "Minerva"))
+ALCF_CLUSTERS = (("alcf-sophia", "Sophia"), ("alcf-minerva", "Minerva"),
+                 ("alcf-tara", "Tara"))
 # Keep named preset shortcuts for experienced users; numbers belong to each menu.
 PRESET_SHORTCUTS = {name for group in PROVIDERS.values() for name, _ in group} - {"alcf"}
 PRESET_SHORTCUTS.update(name for name, _ in ALCF_CLUSTERS)
@@ -103,8 +104,9 @@ def show_options() -> None:
               "     " + " | ".join(label for _, label in PROVIDERS[group]))
     print("\nArgo: choose a model by name/number; APEXA fills in its ID.")
     print("  Existing connections and model selections remain the defaults.")
-    print("\nALCF: choose Sophia or Minerva, then a model available on that cluster.")
-    print("  Recorded options include GPT-OSS/Gemma on Sophia and Inkling on Minerva.")
+    print("\nALCF: choose Sophia, Minerva or Tara, then a shortlisted model.")
+    print("  Gemma 31B, Inkling 2 Small, Muse Spark and Nemotron 3.5 passed tool checks.")
+    print("  Tool checks do not establish scientific accuracy; other IDs can be entered explicitly.")
     print("Ollama: choose Gemma, GPT-OSS or another family, then its installed model tag.")
     print("  Setup does not install models or check current model availability.")
     print("\nExternal app integration (option 5; the tools shortcut also works):")
@@ -175,7 +177,8 @@ def choose_model(prompt, preset: str, default: str) -> str:
     candidates = setup_model_choices(preset)
     if candidates:
         provider = {**dict(PROVIDERS["api"]), "argo": "ANL Argo", "mag": "AmSC gateway",
-                    "alcf-sophia": "ALCF Sophia", "alcf-minerva": "ALCF Minerva"}[preset]
+                    "alcf-sophia": "ALCF Sophia", "alcf-minerva": "ALCF Minerva",
+                    "alcf-tara": "ALCF Tara"}[preset]
         choices = (*candidates, ("custom", "Other model (advanced)"))
         print(f"\n{provider} models:")
         for index, (_, label) in enumerate(choices, 1):

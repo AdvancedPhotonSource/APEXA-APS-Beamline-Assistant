@@ -105,7 +105,7 @@ BUILTIN_PROFILES: List[Profile] = [
     # accepted as a back-compat alias — see native_mode_enabled.)
     Profile("anl", "argo", requires=ANL, llm_mode="native",
             notes="Beamline default. Argo's native OpenAI endpoint — no sidecar."),
-    Profile("alcf", "alcf-minerva", model="inkling-bf16", requires=ALCF,
+    Profile("alcf", "alcf-minerva", model="inkling-2-small", requires=ALCF,
             llm_mode="native",
             notes="ALCF Inference Service, per-user Globus identity. On-prem DOE hardware."),
     Profile("mag", "mag", requires=WEB, external=True,
