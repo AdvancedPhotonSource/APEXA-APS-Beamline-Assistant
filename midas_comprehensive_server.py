@@ -4497,6 +4497,7 @@ async def midas_integrate_2d_to_1d(
     eta_min: float = None,
     eta_max: float = None,
     eta_bin_size: float = None,
+    force_native: bool = False,
 ) -> str:
     """Integrate a single 2D diffraction image to a 1D lineout using MIDAS integrator.py (v11).
 
@@ -4526,6 +4527,10 @@ async def midas_integrate_2d_to_1d(
         short_names: Use short v11 output naming (<stem>.zarr.zip). False = legacy suffix-stacking
         r_min, r_max, r_bin_size: Radial integration range overrides (pixels). Defaults: from params file.
         eta_min, eta_max, eta_bin_size: Azimuthal range overrides (degrees). Defaults: from params file.
+        force_native: Explicitly allow native integration above the default CPU
+            pixel budget. Useful on CPU hosts with midas-suite but no legacy
+            integrator.py. Can be slower; retain a bounded CPU/thread budget.
+            Native errors are returned without switching engines in this mode.
 
     The agent SHOULD prompt the user to confirm R/eta ranges and result_folder before
     invoking this tool — those values control what 2θ window and azimuthal slice get
@@ -4533,6 +4538,9 @@ async def midas_integrate_2d_to_1d(
     sub-sector, etc.). See midas-integrate SKILL.md for the recommended prompting flow.
     """
     n_cpus, _cpu_note = _auto_cpus(n_cpus)
+    if force_native and (bright_file or csv_output or os.environ.get("APEXA_USE_NATIVE_MIDAS") == "0"):
+        return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
+                              "error": "force_native conflicts with disabled native integration or legacy-only bright/CSV options"})
     print(f"[midas_integrate_2d_to_1d] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     # Binning is not APEXA's to choose either. r_bin_size / eta_bin_size and the
     # ranges set what the 1-D pattern IS; left unset they fall through to MIDAS
@@ -4650,18 +4658,25 @@ async def midas_integrate_2d_to_1d(
                     out_name=out_name,
                     r_min=r_min, r_max=r_max, r_bin_size=r_bin_size,
                     eta_min=eta_min, eta_max=eta_max, eta_bin_size=eta_bin_size,
+                    force_native=force_native,
                 )
                 result_dict = _apply_calibrant_postcondition(
                     result_dict, image_path, param_path)
                 return format_result(result_dict)
             except MidasEngineUnavailable as e:
                 _native_fallback_reason = e.install_hint
+                if force_native:
+                    return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
+                                          "error": _native_fallback_reason, "engine": "native"})
                 print(f"[engine] native unavailable: {e.install_hint}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
                       file=sys.stderr)
             except Exception as e:
                 _native_fallback_reason = f"native call raised {type(e).__name__}: {e}"
+                if force_native:
+                    return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
+                                          "error": _native_fallback_reason, "engine": "native"})
                 print(f"[engine] native call raised {type(e).__name__}: {e}",
                       file=sys.stderr)
                 print("[engine] falling back to subprocess (integrator.py)",
@@ -4671,7 +4686,9 @@ async def midas_integrate_2d_to_1d(
         integrator_script = MIDAS_ROOT / "FF_HEDM" / "workflows" / "integrator.py"
         if not integrator_script.exists():
             return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
-                                  "error": f"integrator.py not found at {integrator_script}"})
+                                  "error": f"integrator.py not found at {integrator_script}",
+                                  "native_fallback_reason": _native_fallback_reason,
+                                  "hint": "If native integration was refused only for CPU image size, retry with force_native=True and a bounded CPU budget."})
         _warn_deprecated_cpp("integration: integrator.py")
 
         out_dir = Path(result_folder).expanduser().absolute() if result_folder \

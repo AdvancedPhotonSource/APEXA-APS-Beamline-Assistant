@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import inspect
 import json
+import math
 import os
 import sys
 import warnings
@@ -67,6 +68,36 @@ def phase_provenance(path):
         lines = [line.split("#", 1)[0].strip() for line in stream]
     return [line for line in lines if line and line.split()[0] in {
         "SpaceGroup", "LatticeConstant", "PhaseNr", "NumPhases", "Phase"}]
+
+
+def calibration_sampling_defaults(params, template_path, defaults):
+    """Restore omitted calibration sampling defaults lost by the v1 parser.
+
+    CalibrationParams.from_file can copy RBinSize=0 from the integration
+    parser, although CalibrationParams() specifies a positive calibration bin.
+    Never replace an explicitly supplied invalid value with a default.
+    """
+    supplied = {}
+    with open(template_path) as stream:
+        for line in stream:
+            words = line.split("#", 1)[0].split()
+            if words and words[0] in {"RBinSize", "EtaBinSize"}:
+                try:
+                    value = float(words[1])
+                except (IndexError, ValueError):
+                    raise ValueError(f"{words[0]} must be a finite positive number")
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError(f"{words[0]} must be a finite positive number")
+                supplied[words[0]] = value
+    notes = []
+    for key in ("RBinSize", "EtaBinSize"):
+        value = supplied.get(key, float(getattr(defaults, key)))
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"Calibration default {key} must be finite and positive")
+        setattr(params, key, value)
+        if key not in supplied:
+            notes.append(f"{key} omitted: using MIDAS calibration default {value:g}")
+    return notes
 
 
 def verify_frozen_distortion(unpacked, frozen):
@@ -301,6 +332,7 @@ def main(argv=None):
         _fail(f"template parameter file not found: {args.template}", capabilities=caps)
     try:
         v1 = CalibrationParams.from_file(args.template)
+        notes.extend(calibration_sampling_defaults(v1, args.template, CalibrationParams()))
     except Exception as e:
         _fail(f"could not parse the template parameter file: {e}",
               template=args.template, capabilities=caps)

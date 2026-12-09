@@ -156,6 +156,35 @@ def _integrate(M, tmp_path, params, image_name):
         result_folder=str(tmp_path / "integration"))))
 
 
+def test_explicit_native_override_reaches_engine(M, monkeypatch, tmp_path, params):
+    import apexa_midas_native as native
+    seen = {}
+    def run(**kwargs):
+        seen.update(kwargs)
+        return {"status": "success", "engine": "native"}
+    monkeypatch.delenv("APEXA_USE_NATIVE_MIDAS", raising=False)
+    monkeypatch.setattr(native, "native_integrate_2d_to_1d", run)
+    image = tmp_path / "image.tif"
+    image.write_bytes(b"fixture")
+    result = json.loads(asyncio.run(M.midas_integrate_2d_to_1d(
+        str(image), str(params), result_folder=str(tmp_path / "out"), force_native=True)))
+    assert result["status"] == "success" and seen["force_native"] is True
+
+
+def test_explicit_native_failure_does_not_switch_engines(M, monkeypatch, tmp_path, params):
+    import apexa_midas_native as native
+    def run(**kwargs):
+        raise ValueError("invalid geometry fixture")
+    monkeypatch.delenv("APEXA_USE_NATIVE_MIDAS", raising=False)
+    monkeypatch.setattr(native, "native_integrate_2d_to_1d", run)
+    image = tmp_path / "image.tif"
+    image.write_bytes(b"fixture")
+    result = json.loads(asyncio.run(M.midas_integrate_2d_to_1d(
+        str(image), str(params), result_folder=str(tmp_path / "out"), force_native=True)))
+    assert result["status"] == "error" and result["engine"] == "native"
+    assert "invalid geometry fixture" in result["error"]
+
+
 def test_flat_calibrant_integration_payload_is_warning(M, monkeypatch, tmp_path, params):
     _patch_native(monkeypatch, tmp_path, _lineout(tmp_path, peaks=False, name="src.xy"))
     d = _integrate(M, tmp_path, params, "LaB6_000001.ge5")
