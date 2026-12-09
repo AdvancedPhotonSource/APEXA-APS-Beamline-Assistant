@@ -4650,7 +4650,7 @@ async def midas_integrate_2d_to_1d(
                 # scans) AND matches the engine human pipelines use, keeping an
                 # APEXA-vs-expert benchmark apples-to-apples. (Calibration, which
                 # runs once, does force-pip; integration does not.)
-                result_dict = native_integrate_2d_to_1d(
+                _native_request = dict(
                     image_file=str(image_path),
                     calibration_file=str(param_path),
                     dark_file=dark_file or "",
@@ -4660,11 +4660,36 @@ async def midas_integrate_2d_to_1d(
                     eta_min=eta_min, eta_max=eta_max, eta_bin_size=eta_bin_size,
                     force_native=force_native,
                 )
+                result_dict = native_integrate_2d_to_1d(**_native_request)
                 result_dict = _apply_calibrant_postcondition(
                     result_dict, image_path, param_path)
                 return format_result(result_dict)
             except MidasEngineUnavailable as e:
                 _native_fallback_reason = e.install_hint
+                # MCP and scientific packages can live in different Python
+                # environments. Use the configured MIDAS environment before
+                # looking for legacy source-tree scripts.
+                _solver_python = os.environ.get("APEXA_MIDAS_PYTHON") or midas_bin_python()
+                if _solver_python and Path(_solver_python).resolve() != Path(sys.executable).resolve():
+                    _env = dict(os.environ)
+                    for _key in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"):
+                        _env.pop(_key, None)
+                    _env.update(OMP_NUM_THREADS=str(n_cpus), MKL_NUM_THREADS=str(n_cpus),
+                                OPENBLAS_NUM_THREADS=str(n_cpus))
+                    try:
+                        _worker = await run_subprocess(
+                            [str(_solver_python), str(Path(__file__).with_name("_native_integration_runner.py"))],
+                            input=json.dumps(_native_request), env=_env,
+                            timeout=int(os.environ.get("APEXA_INTEGRATE_TIMEOUT", "1800")))
+                        _result = json.loads(_worker.stdout)
+                        if _worker.returncode == 0:
+                            return format_result(_apply_calibrant_postcondition(_result, image_path, param_path))
+                        _native_fallback_reason = _result.get("error", "Native integration worker failed")
+                    except subprocess.TimeoutExpired:
+                        return format_result({"tool": "midas_integrate_2d_to_1d", "status": "timeout",
+                                              "error": "Configured native integration worker timed out and was stopped"})
+                    except Exception as _exc:
+                        _native_fallback_reason = f"Configured native integration failed: {type(_exc).__name__}: {_exc}"
                 if force_native:
                     return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
                                           "error": _native_fallback_reason, "engine": "native"})

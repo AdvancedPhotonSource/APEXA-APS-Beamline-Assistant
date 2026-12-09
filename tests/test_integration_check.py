@@ -185,6 +185,31 @@ def test_explicit_native_failure_does_not_switch_engines(M, monkeypatch, tmp_pat
     assert "invalid geometry fixture" in result["error"]
 
 
+def test_native_package_in_separate_solver_environment(M, monkeypatch, tmp_path, params):
+    import apexa_midas_native as native
+    from types import SimpleNamespace
+    seen = {}
+    def missing(**kwargs):
+        raise native.MidasEngineUnavailable("midas_integrate", "missing in MCP environment")
+    async def worker(command, **kwargs):
+        seen.update(command=command, **kwargs)
+        return SimpleNamespace(returncode=0, stdout=json.dumps(
+            {"status": "success", "engine": "native", "interpreter": "/solver/bin/python"}))
+    monkeypatch.delenv("APEXA_USE_NATIVE_MIDAS", raising=False)
+    monkeypatch.setenv("APEXA_MIDAS_PYTHON", "/solver/bin/python")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/incompatible/native/libraries")
+    monkeypatch.setattr(native, "native_integrate_2d_to_1d", missing)
+    monkeypatch.setattr(M, "run_subprocess", worker)
+    image = tmp_path / "image.tif"
+    image.write_bytes(b"fixture")
+    result = json.loads(asyncio.run(M.midas_integrate_2d_to_1d(
+        str(image), str(params), result_folder=str(tmp_path / "out"), n_cpus=3, force_native=True)))
+    assert result["interpreter"] == seen["command"][0] == "/solver/bin/python"
+    request = json.loads(seen["input"])
+    assert request["force_native"] is True and request["calibration_file"] == str(params)
+    assert seen["env"]["OMP_NUM_THREADS"] == "3" and "LD_LIBRARY_PATH" not in seen["env"]
+
+
 def test_flat_calibrant_integration_payload_is_warning(M, monkeypatch, tmp_path, params):
     _patch_native(monkeypatch, tmp_path, _lineout(tmp_path, peaks=False, name="src.xy"))
     d = _integrate(M, tmp_path, params, "LaB6_000001.ge5")
