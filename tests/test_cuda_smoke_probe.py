@@ -134,3 +134,37 @@ def test_nvml_probe_healthy_or_absent(monkeypatch, tmp_path):
     exe.write_text("#!/bin/sh\necho 'GPU 0: A100'\nexit 0\n")
     exe.chmod(0o755)
     assert _REAL_NVML() is None
+
+
+def _fake_midas_integrate(monkeypatch, built):
+    from types import ModuleType, SimpleNamespace
+    pkg = ModuleType("midas_integrate"); pkg.__version__ = "0.4.2"
+    params = SimpleNamespace(RMin=0.0, RMax=1151.0, RBinSize=0.25, EtaMin=-180.0,
+                             EtaMax=180.0, EtaBinSize=5.0, NrPixelsY=1475,
+                             NrPixelsZ=1679, n_r_bins=4606, n_eta_bins=72,
+                             validate=lambda: None)
+    mods = {
+        "midas_integrate": pkg,
+        "midas_integrate.params": SimpleNamespace(parse_params=lambda p: params),
+        "midas_integrate.detector_mapper": SimpleNamespace(
+            build_map=lambda *a, **k: built.append(1)),
+        "midas_integrate.bin_io": SimpleNamespace(PixelMap=object),
+        "midas_integrate.kernels": SimpleNamespace(build_csr=None, integrate=None,
+                                                   profile_1d=None, r_axis=None),
+    }
+    for k, v in mods.items():
+        monkeypatch.setitem(sys.modules, k, v)
+
+
+def test_cpu_only_integration_defers_to_cpp(monkeypatch, tmp_path):
+    """mostafaei_oct26: Pilatus map build ran >300 s single-threaded on CPU."""
+    _fake_torch(monkeypatch, False)
+    built = []
+    _fake_midas_integrate(monkeypatch, built)
+    img = tmp_path / "f.tiff"; img.write_bytes(b"x")
+    par = tmp_path / "p.txt"; par.write_text("x")
+    with pytest.raises(N.MidasEngineUnavailable) as e:
+        N.native_integrate_2d_to_1d(image_file=str(img), calibration_file=str(par),
+                                    result_folder=str(tmp_path / "out"))
+    assert "C++ integrator" in str(e.value.install_hint)
+    assert built == []          # never started the slow map build

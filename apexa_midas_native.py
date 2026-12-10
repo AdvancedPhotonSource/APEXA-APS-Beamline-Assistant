@@ -680,14 +680,18 @@ def native_integrate_2d_to_1d(
     params.validate()
 
     # Now apply the deferred CPU-size check (see device selection block above).
+    # Without a usable accelerator, integration goes to the C++ integrator
+    # (the caller's fallback). A pixel budget used to let small detectors run
+    # here on CPU, but the map build is the slow part, not the integration:
+    # mostafaei_oct26 (copland, Dec 2026) — Pilatus 1475×1679, 4606×72 bins,
+    # build_map ran >300 s on CPU with no output, on every attempt.
     n_pixels = params.NrPixelsY * params.NrPixelsZ
-    PIXEL_BUDGET_CPU = 4_000_000  # ~pilatus 2.5M ok; varex 8.3M not
-    if device == "cpu" and not force_native and n_pixels > PIXEL_BUDGET_CPU:
+    if device == "cpu" and not force_native:
         raise MidasEngineUnavailable(
             "midas_integrate",
-            f"Detector has {n_pixels:,} pixels (>{PIXEL_BUDGET_CPU:,} CPU budget); "
-            "native PyTorch integration would be too slow without a CUDA GPU "
-            f"({_cuda_unusable_detail(accel_name)}). "
+            f"No usable GPU ({_cuda_unusable_detail(accel_name)}); the native "
+            f"pixel-map build is too slow on CPU for {n_pixels:,} pixels × "
+            f"{params.n_r_bins}×{params.n_eta_bins} bins. Using the C++ integrator. "
             "Pass force_native=True to override."
         )
 
