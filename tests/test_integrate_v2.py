@@ -117,3 +117,44 @@ def test_mask_builder_masks_signed_pilatus_gaps(tmp_path):
     info = V.build_mask(tmp_path / "f.tif", tmp_path / "m.tif", python=sys.executable, env=env)
     assert info["n_masked"] == 2
     assert tifffile.imread(tmp_path / "m.tif").sum() == 2
+
+
+def _readers_stub(tmp_path):
+    pkg = tmp_path / "midas_calibrate_v2" / "io"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "midas_calibrate_v2" / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text("")
+    (pkg / "readers.py").write_text(
+        "import tifffile\n"
+        "def read_image(p, return_mask=False, bad_value='auto'):\n"
+        "    a = tifffile.imread(p).astype(float)\n"
+        "    return (a, None) if return_mask else a\n")
+    return dict(os.environ, PYTHONPATH=str(tmp_path))
+
+
+def test_zero_valued_module_gaps_are_masked_from_preset_layout(tmp_path):
+    """mostafaei_oct26: gaps written as 0 — read_image masked 532 px, not ~195k."""
+    np = pytest.importorskip("numpy")
+    tifffile = pytest.importorskip("tifffile")
+    env = _readers_stub(tmp_path)
+    gaps = {"NPanelsY": 2, "NPanelsZ": 2, "PanelSizeY": 4, "PanelSizeZ": 3,
+            "PanelGapsY": [1], "PanelGapsZ": [2]}           # image 9 wide, 8 high
+    img = np.full((8, 9), 7, np.int32)
+    img[:, 4] = 0
+    img[3:5, :] = 0
+    tifffile.imwrite(tmp_path / "f.tif", img)
+    info = V.build_mask(tmp_path / "f.tif", tmp_path / "m.tif", python=sys.executable,
+                        env=env, module_gaps=gaps)
+    assert info["n_module_gap"] == 8 + 2 * 9 - 2
+    assert info["module_gap_zero_fraction"] == 1.0
+    assert tifffile.imread(tmp_path / "m.tif").sum() == info["n_masked"] == 24
+
+
+def test_preset_lookup_matches_pilatus_2m_size(tmp_path):
+    par = tmp_path / "p.txt"
+    par.write_text("NrPixelsY 1475\nNrPixelsZ 1679\n")
+    name, gaps = V.module_gaps_for(par)
+    assert name == "pilatus3_2m"
+    assert gaps["NPanelsZ"] * gaps["PanelSizeZ"] + sum(gaps["PanelGapsZ"]) == 1679
+    par.write_text("NrPixelsY 2048\nNrPixelsZ 2048\n")
+    assert V.module_gaps_for(par) == (None, None)
