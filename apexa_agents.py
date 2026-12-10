@@ -2816,7 +2816,8 @@ class AgentRunner:
     # ── Stage-scoped guardrails (Component C helpers) ─────────────────────────
 
     @staticmethod
-    def _maybe_stage_skill_msg(tool_name: str, injected_skills: set) -> Optional[Dict]:
+    def _maybe_stage_skill_msg(tool_name: str, injected_skills: set,
+                               before_use: bool = False) -> Optional[Dict]:
         """(C1) Stage-scoped skill loading.
 
         When the model uses a tool whose canonical Agent Skill has not yet been
@@ -2846,11 +2847,45 @@ class AgentRunner:
         return {
             "role": "system",
             "content": (
-                "CANONICAL PROCEDURE for the tool you just used — the verified "
-                "handbook/notebook steps (exact flags, units, traps). Follow it "
-                "for the remaining steps of this stage:\n\n" + "\n\n".join(blocks)
+                ("CANONICAL PROCEDURE for the tool you just loaded — read it BEFORE "
+                 "calling the tool and choose the arguments it prescribes (exact "
+                 "flags, units, traps):\n\n" if before_use else
+                 "CANONICAL PROCEDURE for the tool you just used — the verified "
+                 "handbook/notebook steps (exact flags, units, traps). Follow it "
+                 "for the remaining steps of this stage:\n\n") + "\n\n".join(blocks)
             ),
         }
+
+    @classmethod
+    def _procedures_for_loaded(cls, arguments: Optional[Dict], injected_techniques: set,
+                               injected_skills: set) -> List[Dict]:
+        """Skills + technique handbooks for tools the model just LOADED.
+
+        The stage hooks below fire after a tool has run, and for integration,
+        calibration or an FF/NF workflow that first call is the whole job: the
+        procedure arrived once the arguments were chosen and the run was over
+        (mostafaei_oct26 / rollett_dec26, Dec 2026: handbook rules missed
+        across workflows). load_tools always precedes the first use of a
+        non-core tool, so delivering the procedure there puts it in context
+        before the call is made. Shares the dedup sets, so nothing is injected
+        twice. Fail-open."""
+        out: List[Dict] = []
+        raw = (arguments or {}).get("names") or []
+        if isinstance(raw, str):
+            raw = [x.strip() for x in raw.split(",")]
+        for name in raw:
+            if not isinstance(name, str) or not name:
+                continue
+            try:
+                cap = cls._maybe_capsule_msg(name, injected_techniques)
+                if cap:
+                    out.append(cap)
+                sk = cls._maybe_stage_skill_msg(name, injected_skills, before_use=True)
+                if sk:
+                    out.append(sk)
+            except Exception:
+                continue
+        return out
 
     @staticmethod
     def _maybe_capsule_msg(tool_name: str, injected_techniques: set,
@@ -3456,6 +3491,9 @@ class AgentRunner:
                     # Transient coaching, never persisted to the transcript buffer.
                     if _stage_guardrails_on:
                         try:
+                            if tc.name == "load_tools":
+                                _deferred_coaching.extend(self._procedures_for_loaded(
+                                    tc.arguments, _injected_techniques, _injected_skills))
                             _cap = self._maybe_capsule_msg(tc.name, _injected_techniques, result, tc.arguments)
                             if _cap:
                                 _deferred_coaching.append(_cap)
@@ -3986,6 +4024,9 @@ class AgentRunner:
                     # Transient coaching, never persisted to the transcript buffer.
                     if _stage_guardrails_on:
                         try:
+                            if tc.name == "load_tools":
+                                messages.extend(self._procedures_for_loaded(
+                                    tc.arguments, _injected_techniques, _injected_skills))
                             _cap = self._maybe_capsule_msg(tc.name, _injected_techniques, result, tc.arguments)
                             if _cap:
                                 messages.append(_cap)

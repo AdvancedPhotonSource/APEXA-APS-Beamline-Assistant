@@ -445,6 +445,32 @@ def test_text_written_tool_call_ships_flagged_after_budget():
     assert "NOT executed" in out
 
 
+@pytest.mark.parametrize("provider_type", [StubProvider, TextProvider])
+def test_skill_arrives_when_tool_is_loaded_not_after_it_runs(provider_type):
+    """Integration/calibration/FF are one call: the procedure must precede it."""
+    record = []
+    runner = _runner({"midas_integrate_series": "ok"}, record)
+    if provider_type.structured_tools:
+        script = [
+            AgentResponse(content="", tool_calls=[ToolCall(id="l1", name="load_tools",
+                          arguments={"names": ["midas_integrate_series"]})]),
+            AgentResponse(content="", tool_calls=[ToolCall(id="c1", name="midas_integrate_series",
+                                                           arguments={})]),
+            AgentResponse(content="Done."),
+        ]
+    else:
+        script = [
+            AgentResponse(content='TOOL_CALL: load_tools\nARGUMENTS: {"names": ["midas_integrate_series"]}'),
+            AgentResponse(content="TOOL_CALL: midas_integrate_series\nARGUMENTS: {}"),
+            AgentResponse(content="Done."),
+        ]
+    provider = provider_type(script)
+    _run(runner, _agent(), provider, query="hello")
+    before_call = " ".join(str(m.get("content")) for m in provider.seen_messages[1])
+    assert "CANONICAL PROCEDURE for the tool you just loaded" in before_call
+    assert "midas-integrate" in before_call
+
+
 # ── progressive tool disclosure ──────────────────────────────────────────────
 
 def test_initial_surface_is_small_and_has_meta_tools():

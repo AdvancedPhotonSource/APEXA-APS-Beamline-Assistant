@@ -45,6 +45,9 @@ SKILL_FOR_TOOL = {
     "verify_calibrant_integration": "midas-integrate",
     # FF-HEDM
     "run_ff_hedm_full_workflow": "midas-ff-hedm",
+    "calibrate_ring_thresholds": "midas-ff-hedm",   # RingThresh procedure (FF §6b)
+    "generate_ff_reconstruction_report": "midas-ff-hedm",
+    "verify_ff_reconstruction": "midas-ff-hedm",
     "run_ff_pipeline": "midas-ffpipeline",
     "refine_grain_lattice": "midas-ffpipeline",
     # NF / PF / general HEDM
@@ -52,6 +55,7 @@ SKILL_FOR_TOOL = {
     "convert_nf_to_dream3d": "midas-hedm",
     "extract_grain_centroids": "midas-hedm",
     "preprocess_nf_data": "midas-hedm",
+    "refine_nf_parameters": "midas-hedm",           # NF refine-params (NF §7)
     "run_pf_hedm_workflow": "midas-hedm",
     # forward simulation (FF ForwardSimulationCompressed / NF simulateNF) —
     # dedicated skill carrying manuals/Forward_Simulation.md procedure + traps
