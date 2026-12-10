@@ -23,6 +23,7 @@ def isolated(tmp_path, monkeypatch):
         monkeypatch.setenv(key, "")
         monkeypatch.delenv(key)
     monkeypatch.setattr(C, "_applied_revision", None)
+    monkeypatch.setattr(C, "_applied_identity", {})
     keys = {}
     monkeypatch.setattr(E, "keyring_get", lambda account: keys.get(account, ""))
     monkeypatch.setattr(E, "keyring_set", lambda account, key: keys.__setitem__(account, key) is None)
@@ -267,7 +268,7 @@ def test_wizard_migrates_old_dotenv_selection_without_transferring_credentials(t
     path = tmp_path / ".env"
     path.write_text("APEXA_LLM_PRESET=custom\nAPEXA_LLM_BASE_URL=https://old.example/v1\nAPEXA_LLM_API_KEY='old-secret'\nAPEXA_LLM_TOKEN_CMD='old-helper'\nARGO_MODEL=old-model\nAPEXA_NETWORK=web\n")
     wizard(tmp_path, ["openai", "fixture-model", "y"], "new-secret", connection_only=True)
-    assert dict(dotenv_values(path)) == {"APEXA_NETWORK": "web"}
+    assert dict(dotenv_values(path)) == {"APEXA_NETWORK": "web", "ARGO_MODEL": "fixture-model"}
     assert C.apply_saved()
     assert E.active_endpoint().resolve_key() == "new-secret"
     assert "old-secret" not in isolated.values()
@@ -612,3 +613,28 @@ async def test_exported_mcp_launcher_completes_real_offline_tool_discovery(tmp_p
                 tools = await session.list_tools()
                 assert any(tool.name == expected for tool in tools.tools)
     assert not C.settings_path().exists()
+
+
+def test_wizard_writes_username_and_model_to_dotenv(tmp_path):
+    from dotenv import dotenv_values
+    wizard(tmp_path, ["argo", "operator", "gpt56sol", "y"], connection_only=True)
+    values = dotenv_values(tmp_path / ".env")
+    assert values["ANL_USERNAME"] == "operator" and values["ARGO_MODEL"] == "gpt56sol"
+
+
+def test_dotenv_username_and_model_win_at_startup(monkeypatch):
+    C.save_config(config("argo", username="saved-user").model_copy(update={"model": "saved-model"}), "", None)
+    monkeypatch.setenv("ANL_USERNAME", "dotenv-user")
+    monkeypatch.setenv("ARGO_MODEL", "dotenv-model")
+    assert C.apply_saved()
+    assert os.environ["ANL_USERNAME"] == "dotenv-user"
+    assert os.environ["ARGO_MODEL"] == "dotenv-model"
+
+
+def test_saved_change_applies_after_startup(monkeypatch):
+    """A model picked in the web UI after startup still takes effect in-process."""
+    monkeypatch.delenv("ARGO_MODEL", raising=False)
+    first = C.save_config(config("argo", username="u").model_copy(update={"model": "m1"}), "", None)
+    assert C.apply_saved() and os.environ["ARGO_MODEL"] == "m1"
+    C.save_config(config("argo", username="u").model_copy(update={"model": "m2"}), "", first["revision"])
+    assert C.apply_saved() and os.environ["ARGO_MODEL"] == "m2"

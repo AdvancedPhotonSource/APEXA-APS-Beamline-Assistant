@@ -25,6 +25,9 @@ import apexa_llm_endpoints as endpoints
 
 _lock = threading.RLock()
 _applied_revision: str | None = None
+# Username/model this module last wrote into os.environ. A different non-empty
+# value came from .env or the shell, and that wins (operators keep them in .env).
+_applied_identity: dict[str, str] = {}
 _PINNED = ("APEXA_PROFILE", "APEXA_LLM_PRESET", "APEXA_LLM_BASE_URL", "APEXA_LLM_MODE")
 
 
@@ -129,10 +132,18 @@ def apply_saved() -> bool:
         return False
     config = ConnectionConfig.model_validate(saved["config"])
     os.environ.update(APEXA_LLM_PRESET=config.preset, APEXA_LLM_BASE_URL=config.base_url,
-        APEXA_LLM_MODE="native", APEXA_LLM_STRICT="1", ARGO_MODEL=config.model,
+        APEXA_LLM_MODE="native", APEXA_LLM_STRICT="1",
         APEXA_LLM_KEYRING_ACCOUNT=config.keyring_account(saved["revision"]))
+    identity = {"ARGO_MODEL": config.model}
     if config.preset == "argo":
-        os.environ["ANL_USERNAME"] = config.username
+        identity["ANL_USERNAME"] = config.username
+    for key, value in identity.items():
+        current = os.environ.get(key, "").strip()
+        if current == "your_anl_username":      # template placeholder, not a choice
+            current = ""
+        if not current or current == _applied_identity.get(key):
+            os.environ[key] = value
+        _applied_identity[key] = os.environ[key]
     _applied_revision = saved["revision"]
     return True
 

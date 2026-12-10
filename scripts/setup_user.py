@@ -306,9 +306,7 @@ def template_seed(repo: Path) -> str:
     tpl = repo / ".env.template"
     if not tpl.exists():
         return ""
-    text = tpl.read_text(encoding="utf-8")
-    return text.replace("\nANL_USERNAME=your_anl_username\n",
-                        "\n# ANL_USERNAME=your_anl_username\n")
+    return tpl.read_text(encoding="utf-8")
 
 
 def env_text(original: str, updates: dict[str, str], removed=()) -> str:
@@ -410,7 +408,11 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
     model = choose_model(prompt, selected, default_model)
     config = connection.ConnectionConfig(preset=selected, base_url=base_url, model=model, username=username)
 
-    updates = {}
+    # Username and model live in .env, where operators look for them (and where
+    # they win at startup); connection.json keeps a copy for the web UI.
+    updates = {"ARGO_MODEL": model}
+    if selected == "argo" and username:
+        updates["ANL_USERNAME"] = username
     removed_runtime = []
     if not connection_only:
         print("\nOptional runtime settings: Enter preserves an existing value; '-' clears it.")
@@ -486,7 +488,7 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
         print("Cancelled. No configuration files changed.")
         return 0
 
-    removed = (*OVERRIDES, "ANL_USERNAME", "ARGO_MODEL", *removed_runtime)
+    removed = (*OVERRIDES, *removed_runtime)
     staged = prepare_env(path, env_text(original, updates, removed))
     try:
         connection.save_config(config, api_key, saved["revision"] if saved else None)
