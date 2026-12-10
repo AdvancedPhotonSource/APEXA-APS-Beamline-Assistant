@@ -659,6 +659,11 @@ def _plate_providers():
         out.append(classification_plates)
     except Exception:
         pass
+    try:
+        from apexa_integration_plates import integration_plates
+        out.append(integration_plates)
+    except Exception:
+        pass
     return out
 
 
