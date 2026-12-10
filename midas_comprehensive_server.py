@@ -81,6 +81,15 @@ def find_midas_python() -> str:
         else:
             print(f"⚠ MIDAS_PYTHON set but not found: {midas_python_path}", file=sys.stderr)
 
+    # PRIORITY 0b: the operator's configured MIDAS env (APEXA_MIDAS_BIN). It is
+    # trusted without the diplib probe below: a pip midas-suite env has no
+    # diplib, and integrator.py does not need it. mostafaei_oct26 (copland,
+    # Dec 2026): the C++ fallback refused with "no MIDAS Python env found"
+    # while APEXA_MIDAS_BIN pointed at a working env.
+    configured = midas_bin_python()
+    if configured:
+        return configured
+
     # PRIORITY 1: Look for conda midas_env (official MIDAS environment)
     conda_base = os.environ.get("CONDA_PREFIX_1") or os.environ.get("CONDA_PREFIX")
 
@@ -4479,7 +4488,31 @@ async def verify_calibrant_integration(
                               "status": "error", "error": str(e)})
 
 
+def _report_elapsed(fn):
+    """Add measured wall time (``elapsed_s``) to a tool's JSON result.
+
+    Users ask "how long did that take?" and the model could only answer from
+    file timestamps (mostafaei_oct26: a CPU pixel-map build took ~1 h unnoticed).
+    """
+    import functools
+
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        t0 = time.monotonic()
+        out = await fn(*args, **kwargs)
+        try:
+            data = json.loads(out)
+        except (TypeError, ValueError):
+            return out
+        if isinstance(data, dict):
+            data["elapsed_s"] = round(time.monotonic() - t0, 1)
+            return format_result(data)
+        return out
+    return wrapper
+
+
 @mcp.tool()
+@_report_elapsed
 async def midas_integrate_2d_to_1d(
     image_file: str,
     calibration_file: str = None,
@@ -5112,6 +5145,7 @@ async def combine_detector_backgrounds(
         "eta_min", "eta_max", "eta_bin_size", "two_theta_min", "two_theta_max",
         "q_min", "q_max", "n_channels")},
 )
+@_report_elapsed
 async def midas_integrate_series(
     parameter_file: str,
     images: list = None,
@@ -6581,6 +6615,7 @@ def _write_integration_outcome(out_dir, payload: dict,
         "lsd_tol_um", "trust_seed_lsd", "refine_distortion", "tol_tilts_deg",
         "calibration_pipeline", "skip_frame", "frame_count", "frame_reduce")},
 )
+@_report_elapsed
 async def midas_auto_calibrate(
     image_file: str,
     parameters_file: str = "",
@@ -8485,6 +8520,7 @@ async def midas_calibrate_series(
 
 
 @mcp.tool()
+@_report_elapsed
 async def midas_batch_integrate(
     data_file: str,
     dark_file: str,
