@@ -4531,8 +4531,14 @@ async def midas_integrate_2d_to_1d(
     eta_max: float = None,
     eta_bin_size: float = None,
     force_native: bool = False,
+    output_format: str = "csv",
+    mask_file: str = None,
 ) -> str:
-    """Integrate a single 2D diffraction image to a 1D lineout using MIDAS integrator.py (v11).
+    """Integrate a single 2D diffraction image to a 1D lineout, following the MIDAS manual.
+
+    Engine order: ``midas-integrate-v2`` from the configured MIDAS env (manual
+    calibrate-integrate §5, with a detector mask) → native midas_integrate (GPU
+    only) → C++ integrator.py. The result's ``engine`` says which one ran.
 
     calibration_file is optional — if omitted, auto-searches the image directory for
     refined_MIDAS_params*.txt produced by midas_auto_calibrate.
@@ -4560,6 +4566,16 @@ async def midas_integrate_2d_to_1d(
         short_names: Use short v11 output naming (<stem>.zarr.zip). False = legacy suffix-stacking
         r_min, r_max, r_bin_size: Radial integration range overrides (pixels). Defaults: from params file.
         eta_min, eta_max, eta_bin_size: Azimuthal range overrides (degrees). Defaults: from params file.
+        output_format: 'csv' (default; manual §5a, also writes lineout.bin /
+            lineout_simple_mean.bin / Int2D.bin), or 'h5' (one HDF5 file with the
+            1-D profiles), 'h5-stacked' (HDF5 with 2-D cakes + geometry maps;
+            needs an HDF5 input), 'zarr', 'xye'. Non-csv formats cannot subtract
+            a dark (the MIDAS batch integrator has no dark option) and are refused
+            with dark_file set.
+        mask_file: Detector mask TIFF (1 = masked). Default: MaskFile from the
+            parameter file, else built from the image with read_image
+            (return_mask=True), as the manual requires for detectors with gaps.
+            'none' disables masking deliberately.
         force_native: Explicitly allow native integration above the default CPU
             pixel budget. Useful on CPU hosts with midas-suite but no legacy
             integrator.py. Can be slower; retain a bounded CPU/thread budget.
@@ -4657,6 +4673,51 @@ async def midas_integrate_2d_to_1d(
         # Strip empty-value lines that crash ffGenerateZipRefactor.py
         _strip_empty_value_lines(param_path)
 
+        # ── MIDAS manual engine (calibrate-integrate §5: midas-integrate-v2) ──
+        _v2_fallback_reason = None
+        _v2_ok_input = image_path.suffix.lower() in (".tif", ".tiff") or (
+            output_format == "h5-stacked")
+        if (not force_native and not bright_file and not csv_output
+                and os.environ.get("APEXA_USE_MIDAS_V2", "1") != "0"):
+            import apexa_integrate_v2 as _v2
+            try:
+                if not _v2_ok_input:
+                    raise _v2.V2Unavailable(
+                        f"midas-integrate-v2 reads TIFF here; {image_path.suffix} goes to "
+                        "the older engines")
+                _over = {k: v for k, v in (("RMin", r_min), ("RMax", r_max),
+                                           ("RBinSize", r_bin_size), ("EtaMin", eta_min),
+                                           ("EtaMax", eta_max), ("EtaBinSize", eta_bin_size))
+                         if v is not None}
+                _res = _v2.run(
+                    image=image_path, params=param_path,
+                    out_dir=(Path(result_folder).expanduser().absolute() if result_folder
+                             else image_path.parent / "integration"),
+                    output_format=output_format,
+                    dark=Path(dark_file).expanduser() if dark_file else None,
+                    mask_file=mask_file, overrides=_over,
+                    search_path=midas_search_path(), python=midas_bin_python(),
+                    env=get_midas_env(),
+                    timeout=int(os.environ.get("APEXA_INTEGRATE_TIMEOUT", "1800")))
+                try:
+                    _write_integration_outcome(Path(_res["result_folder"]), _res)
+                except Exception as _e:   # manifest is best-effort; the run stands
+                    _res["manifest_note"] = f"outcome manifest not written: {_e}"
+                return format_result(_res)
+            except _v2.V2Refused as e:
+                return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
+                                      "nothing_was_run": True, "error": str(e),
+                                      "engine": "midas-integrate-v2"})
+            except _v2.V2Unavailable as e:
+                _v2_fallback_reason = str(e)
+                print(f"[engine] midas-integrate-v2 unavailable: {e}", file=sys.stderr)
+        if output_format != "csv":
+            return format_result({
+                "tool": "midas_integrate_2d_to_1d", "status": "error", "nothing_was_run": True,
+                "error": (f"output_format={output_format!r} needs midas-integrate-v2, which "
+                          f"could not run: {_v2_fallback_reason or 'disabled'}. The older "
+                          "engines write zarr + lineout only.")})
+
         # ── Native engine attempt (Strategy C: PyTorch compute + dual-format) ──
         # Native-first: if midas_integrate is pip-installed (midas-suite),
         # run the pure-Python/PyTorch engine. Fall back to integrator.py
@@ -4694,6 +4755,8 @@ async def midas_integrate_2d_to_1d(
                     force_native=force_native,
                 )
                 result_dict = native_integrate_2d_to_1d(**_native_request)
+                if _v2_fallback_reason:
+                    result_dict["v2_fallback_reason"] = _v2_fallback_reason
                 result_dict = _apply_calibrant_postcondition(
                     result_dict, image_path, param_path)
                 return format_result(result_dict)
@@ -4895,6 +4958,8 @@ async def midas_integrate_2d_to_1d(
         if _native_fallback_reason:
             # Why the native engine was not used (e.g. CUDA failed its smoke test).
             payload["native_fallback_reason"] = _native_fallback_reason
+        if _v2_fallback_reason:
+            payload["v2_fallback_reason"] = _v2_fallback_reason
         payload = _apply_calibrant_postcondition(payload, image_path, param_path)
         _write_integration_outcome(out_dir, payload)
         return format_result(payload)

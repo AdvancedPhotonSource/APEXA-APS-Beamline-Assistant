@@ -10,7 +10,27 @@ metadata:
   manual: MIDAS/manuals/FF_Radial_Integration.md
 ---
 
-## Integration Workflows (MIDAS v11)
+## Single frame: the MIDAS manual's procedure (calibrate-integrate §5)
+
+`midas_integrate_2d_to_1d` runs **`midas-integrate-v2`** from the configured
+MIDAS env (`APEXA_MIDAS_BIN`) first, exactly as the manual gives it:
+`--mode subpixel -K 2 --mask mask.tif --v1-out OUT`. The engine that ran is in
+the result's `engine` field; if v2 could not run, `v2_fallback_reason` says why
+and the older engines below are used.
+
+- **Mask (always, on detectors with gaps).** Default: `MaskFile` from the param
+  file, else built from the image with `read_image(..., return_mask=True)`
+  (HARD_RULES rule 3). The result's `mask` block says which, and how many pixels.
+  Pass `mask_file='none'` only if the user deliberately wants no mask.
+- **Output format** (`output_format`): `csv` (default; also `lineout.bin`,
+  `lineout_simple_mean.bin`, `Int2D.bin`), `h5` (one HDF5 with the 1-D
+  profiles), `h5-stacked` (HDF5 with 2-D cakes + geometry maps; HDF5 input
+  only), `zarr`, `xye`. When a user asks for HDF5 from a TIFF, use `h5`.
+- **Dark + non-csv format is refused**: the batch integrator behind those formats
+  has no dark option. Tell the user; don't drop the dark silently.
+- Report `elapsed_s`, `engine`, `mask` and the listed `outputs` — nothing else.
+
+## Integration Workflows (MIDAS v11, older engines)
 
 In v11, single-frame integration is the **native `midas_integrate` package**, run
 in-process by APEXA (detector-map → integrate → 1D profile). The
