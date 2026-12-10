@@ -54,3 +54,16 @@ def test_missing_mask_is_flagged(tmp_path):
 
 def test_unrelated_folder_gets_nothing(tmp_path):
     assert integration_plates(str(tmp_path)) is None
+
+
+def test_single_frame_report_does_not_claim_zero_files(tmp_path):
+    manifest = _run(tmp_path)
+    manifest.update(elapsed_s=8.4, output_format="h5", outputs=[str(tmp_path / "profiles.h5")],
+                    dark_subtracted=False,
+                    mask={"source": "read_image + module gaps", "n_masked": 202549,
+                          "n_pixels": 2476525, "module_gap_zero_fraction": 0.9999})
+    spec = R.build_report(manifest, run_dir=str(tmp_path), with_plates=False)
+    titles = [f.title for f in spec.findings]
+    assert "1 frame integrated" in titles
+    assert not any("0 integrated" in t for t in titles)
+    assert any(t.startswith("Mask: 202,549 of 2,476,525") for t in titles)

@@ -439,10 +439,44 @@ def _series_findings(m: Dict[str, Any]) -> Tuple[List[Finding], List[Action], st
     verdict = {"success": "pass", "partial": "look", "error": "fail"}.get(status, "look")
     note = f"{int(bad)} of {int(ok + bad)} files produced no lineout" if bad else ""
 
-    finds.append(Finding(
-        title=f"{int(ok)} integrated, {int(bad)} failed",
-        body=f"Out of {int(m.get('matched_files') or ok + bad)} matched files.",
-        severity="solid" if not bad else "warn", tag="throughput"))
+    single = not any(k in m for k in ("succeeded", "failed", "matched_files", "results"))
+    if single:
+        # One frame (midas_integrate_2d_to_1d): a "0 integrated of 0 files" line
+        # would contradict a successful run. Say what ran and on what.
+        mk = m.get("mask") or {}
+        bits = [f"engine {m.get('engine') or 'unrecorded'}"]
+        if m.get("elapsed_s") is not None:
+            bits.append(f"{m['elapsed_s']} s")
+        if m.get("output_format"):
+            bits.append(f"format {m['output_format']}")
+        outs = m.get("outputs") or []
+        finds.append(Finding(
+            title=("1 frame integrated" if status == "success" else
+                   f"Integration {status or 'status unrecorded'}"),
+            body=(" · ".join(bits) + (f". Outputs: {', '.join(Path(str(o)).name for o in outs)}."
+                                      if outs else ".")),
+            severity="solid" if status == "success" else "warn", tag="throughput"))
+        if mk:
+            finds.append(Finding(
+                title=f"Mask: {int(mk.get('n_masked') or 0):,} of "
+                      f"{int(mk.get('n_pixels') or 0):,} pixels excluded",
+                body=(f"{mk.get('source', '')}"
+                      + (f"; {mk['module_gap_zero_fraction']:.2%} of module-gap pixels "
+                         "are 0 in the image" if mk.get("module_gap_zero_fraction") is not None
+                         else "")
+                      + (f". {mk['warning']}" if mk.get("warning") else "")),
+                severity="warn" if mk.get("warning") else "solid", tag="mask"))
+        if m.get("dark_subtracted") is False:
+            finds.append(Finding(
+                title="No dark subtracted",
+                body=("Fine for checking ring positions on a calibrant; intensities "
+                      "include the detector pedestal."),
+                severity="roadmap", tag="dark"))
+    else:
+        finds.append(Finding(
+            title=f"{int(ok)} integrated, {int(bad)} failed",
+            body=f"Out of {int(m.get('matched_files') or ok + bad)} matched files.",
+            severity="solid" if not bad else "warn", tag="throughput"))
 
     # A dark that was found but did nothing: the manifest knows, nobody looks.
     dmean = _f(m.get("dark_first_frame_mean"))
