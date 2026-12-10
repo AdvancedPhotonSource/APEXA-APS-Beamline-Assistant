@@ -301,6 +301,16 @@ def serve_mcp(name: str, repo: Path = ROOT) -> None:
     runpy.run_path(str(servers[name]), run_name="__main__")
 
 
+def template_seed(repo: Path) -> str:
+    """Template text for a new .env, without its placeholder username."""
+    tpl = repo / ".env.template"
+    if not tpl.exists():
+        return ""
+    text = tpl.read_text(encoding="utf-8")
+    return text.replace("\nANL_USERNAME=your_anl_username\n",
+                        "\n# ANL_USERNAME=your_anl_username\n")
+
+
 def env_text(original: str, updates: dict[str, str], removed=()) -> str:
     """Preserve unrelated settings/comments, including quoted multiline values."""
     replaced = set(updates) | set(removed)
@@ -351,6 +361,10 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
     path = repo / ".env"
     original = path.read_text(encoding="utf-8-sig") if path.exists() else ""
     existing = dotenv_values(stream=io.StringIO(original))
+    if not path.exists():
+        # A new .env starts from the template so every setting arrives with its
+        # one-line description. Its values are not offered as current answers.
+        original = template_seed(repo)
     # Match the state directory the server will use after loading its .env.
     if existing.get("APEXA_HOME") and not os.environ.get("APEXA_HOME"):
         os.environ["APEXA_HOME"] = existing["APEXA_HOME"]
