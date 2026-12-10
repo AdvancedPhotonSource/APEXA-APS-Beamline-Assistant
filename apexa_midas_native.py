@@ -234,6 +234,26 @@ def _run_cuda_smoke_subprocess(timeout: float) -> tuple[bool, str]:
     return False, msg[:300]
 
 
+def _nvml_mismatch() -> Optional[str]:
+    """Reason string when nvidia-smi reports an unusable driver, else None."""
+    import shutil
+    import subprocess
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe], capture_output=True, text=True, timeout=15)
+    except Exception:
+        return None
+    out = f"{r.stdout}\n{r.stderr}"
+    if r.returncode != 0 and ("version mismatch" in out.lower()
+                              or "failed to initialize nvml" in out.lower()):
+        line = next((ln.strip() for ln in out.splitlines() if ln.strip()), "NVML failure")
+        return (f"nvidia-smi: {line} (kernel driver and user-space library differ; "
+                "GPU work can hang even when a small CUDA test passes; a reboot fixes it)")
+    return None
+
+
 def _cuda_smoke_test() -> tuple[bool, str]:
     """Cached, bounded check that CUDA can actually run a kernel."""
     global _cuda_smoke_cache, _last_cuda_smoke_failure
@@ -241,6 +261,16 @@ def _cuda_smoke_test() -> tuple[bool, str]:
             "0", "false", "no", "off"):
         return True, "skipped (APEXA_CUDA_SMOKE_TEST=0)"
     if _cuda_smoke_cache is not None:
+        return _cuda_smoke_cache
+    # A kernel-module / user-library mismatch (driver updated without a reboot)
+    # can pass a tiny CUDA op and then hang real work: on copland (Dec 2026) the
+    # native integrator froze at "building pixel map" with the smoke test passed.
+    # nvidia-smi names the condition outright, so check it first.
+    bad = _nvml_mismatch()
+    if bad:
+        _cuda_smoke_cache = (False, bad)
+        _last_cuda_smoke_failure = bad
+        print(f"[native] GPU treated as unusable: {bad}", file=sys.stderr)
         return _cuda_smoke_cache
     ok, reason = _run_cuda_smoke_subprocess(_cuda_smoke_timeout())
     _cuda_smoke_cache = (ok, reason)

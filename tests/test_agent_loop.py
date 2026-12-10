@@ -421,6 +421,30 @@ def test_integrity_gate_surfaces_unresolved_violation_after_budget():
     assert "Unverified" in out
 
 
+def test_text_written_tool_call_is_retried_as_real_call():
+    """mostafaei_oct26: a TOOL_CALL line on the structured path never ran."""
+    record = []
+    runner = _runner({"midas_integrate_series": "wrote 1 file"}, record)
+    provider = StubProvider([
+        AgentResponse(content="Running it now.\nTOOL_CALL: midas_integrate_series\nARGUMENTS: {}"),
+        AgentResponse(content="", tool_calls=[ToolCall(id="c1", name="midas_integrate_series",
+                                                       arguments={})]),
+        AgentResponse(content="Integration finished."),
+    ])
+    out = _run(runner, _agent(), provider)
+    assert [r[0] for r in record] == ["midas_integrate_series"]
+    assert "NOT executed" in provider.seen_messages[1][-1]["content"]
+    assert out.strip().endswith("Integration finished.")
+
+
+def test_text_written_tool_call_ships_flagged_after_budget():
+    provider = StubProvider([AgentResponse(content="Done.\nTOOL_CALL: read_file\nARGUMENTS: {}")
+                             for _ in range(4)])
+    out = _run(_runner(), _agent(), provider)
+    assert "TOOL_CALL:" not in out
+    assert "NOT executed" in out
+
+
 # ── progressive tool disclosure ──────────────────────────────────────────────
 
 def test_initial_surface_is_small_and_has_meta_tools():

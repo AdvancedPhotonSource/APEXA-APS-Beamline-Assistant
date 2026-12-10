@@ -104,6 +104,7 @@ from apexa_toolsurface import (
 # result; only what goes into the model's context (and the saved transcript) is
 # shrunk: base64 blobs become a placeholder, and very long text keeps its head
 # and tail.
+_TEXT_TOOL_CALL = re.compile(r"^[ \t]*TOOL_CALL:[ \t]*[A-Za-z_]\w*", re.M)
 _B64_RUN = re.compile(r"(?:data:[\w/+.-]+;base64,)?[A-Za-z0-9+/]{1000,}={0,2}")
 
 
@@ -3078,6 +3079,7 @@ class AgentRunner:
         # degrades to an explicitly-flagged answer instead of looping.
         _ledger_retries = 0
         _MAX_LEDGER_RETRIES = 2
+        _text_call_retries = 0
 
         # Build system message: strong preamble + agent-specific instructions.
         # Agents with use_planning=True get the plan-first preamble prepended,
@@ -3527,6 +3529,21 @@ class AgentRunner:
             # turn that genuinely ran tools is never interrupted.
             if structured and (response.content or "").strip():
                 text = response.content or ""
+                # A tool call written as TEXT on the structured transport is never
+                # executed (mostafaei_oct26, Dec 2026: an integration "ran" as a
+                # TOOL_CALL line, nothing happened, the folder stayed empty).
+                if _TEXT_TOOL_CALL.search(text):
+                    if _text_call_retries < 2:
+                        _text_call_retries += 1
+                        print("  \033[33m⚠ tool call written as text — asking for a real call\033[0m")
+                        messages.append(self._assistant_message(response, provider.model, True))
+                        messages.append({"role": "user", "content": (
+                            "That tool call was written as text and was NOT executed. Make it "
+                            "as a real tool call (function call), not as TOOL_CALL text.")})
+                        continue
+                    text = text[:_TEXT_TOOL_CALL.search(text).start()].rstrip() + (
+                        "\n\n⚠️ A tool call in this answer was written as text and was NOT "
+                        "executed; nothing ran for it.")
                 violations = ledger.check_final_answer(text)
                 if violations and _ledger_retries < _MAX_LEDGER_RETRIES:
                     _ledger_retries += 1

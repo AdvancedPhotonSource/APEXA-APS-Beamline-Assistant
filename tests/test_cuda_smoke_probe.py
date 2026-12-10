@@ -16,6 +16,8 @@ import pytest
 
 import apexa_midas_native as N
 
+_REAL_NVML = N._nvml_mismatch
+
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
@@ -23,6 +25,7 @@ def _reset(monkeypatch):
     monkeypatch.setattr(N, "_last_cuda_smoke_failure", None)
     monkeypatch.delenv("APEXA_CUDA_SMOKE_TEST", raising=False)
     monkeypatch.delenv("APEXA_CUDA_SMOKE_TIMEOUT", raising=False)
+    monkeypatch.setattr(N, "_nvml_mismatch", lambda: None)
 
 
 def _fake_torch(monkeypatch, cuda_available: bool):
@@ -102,3 +105,32 @@ def test_env_override_skips_probe(monkeypatch):
 
 def test_real_probe_code_is_valid_python():
     compile(N._CUDA_SMOKE_CODE, "<cuda-smoke>", "exec")
+
+
+def test_nvml_mismatch_vetoes_cuda_even_if_smoke_would_pass(monkeypatch):
+    """copland Dec 2026: smoke test passed, real integration hung."""
+    _fake_torch(monkeypatch, True)
+    _child(monkeypatch, "print('ok')")
+    monkeypatch.setattr(N, "_nvml_mismatch",
+                        lambda: "nvidia-smi: Failed to initialize NVML: Driver/library version mismatch")
+    assert N._has_torch_accelerator() == (False, "cuda-unusable")
+    assert "version mismatch" in N.cuda_smoke_failure()
+
+
+def test_nvml_probe_parses_nvidia_smi(monkeypatch, tmp_path):
+    exe = tmp_path / "nvidia-smi"
+    exe.write_text("#!/bin/sh\necho 'Failed to initialize NVML: Driver/library version mismatch'\n"
+                   "echo 'NVML library version: 610.43'\nexit 18\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    reason = _REAL_NVML()
+    assert reason and "version mismatch" in reason and "reboot" in reason
+
+
+def test_nvml_probe_healthy_or_absent(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert _REAL_NVML() is None            # no nvidia-smi at all
+    exe = tmp_path / "nvidia-smi"
+    exe.write_text("#!/bin/sh\necho 'GPU 0: A100'\nexit 0\n")
+    exe.chmod(0o755)
+    assert _REAL_NVML() is None
