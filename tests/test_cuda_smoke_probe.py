@@ -107,14 +107,22 @@ def test_real_probe_code_is_valid_python():
     compile(N._CUDA_SMOKE_CODE, "<cuda-smoke>", "exec")
 
 
-def test_nvml_mismatch_vetoes_cuda_even_if_smoke_would_pass(monkeypatch):
-    """copland Dec 2026: smoke test passed, real integration hung."""
+def test_nvml_mismatch_warns_but_smoke_test_decides(monkeypatch, capsys):
+    """copland 10 Dec 2026: nvidia-smi reported a mismatch while NF fits ran fine
+    on CUDA; trusting the message sent APEXA's run to 4 CPU cores for hours."""
     _fake_torch(monkeypatch, True)
     _child(monkeypatch, "print('ok')")
     monkeypatch.setattr(N, "_nvml_mismatch",
                         lambda: "nvidia-smi: Failed to initialize NVML: Driver/library version mismatch")
+    assert N._has_torch_accelerator() == (True, "cuda")
+    assert "version mismatch" in capsys.readouterr().err
+
+
+def test_nvml_mismatch_and_failing_kernel_is_unusable(monkeypatch):
+    _fake_torch(monkeypatch, True)
+    _child(monkeypatch, "raise RuntimeError('CUDA error: no kernel image')")
+    monkeypatch.setattr(N, "_nvml_mismatch", lambda: "nvidia-smi: mismatch")
     assert N._has_torch_accelerator() == (False, "cuda-unusable")
-    assert "version mismatch" in N.cuda_smoke_failure()
 
 
 def test_nvml_probe_parses_nvidia_smi(monkeypatch, tmp_path):

@@ -250,7 +250,7 @@ def _nvml_mismatch() -> Optional[str]:
                               or "failed to initialize nvml" in out.lower()):
         line = next((ln.strip() for ln in out.splitlines() if ln.strip()), "NVML failure")
         return (f"nvidia-smi: {line} (kernel driver and user-space library differ; "
-                "GPU work can hang even when a small CUDA test passes; a reboot fixes it)")
+                "a reboot clears it)")
     return None
 
 
@@ -262,16 +262,15 @@ def _cuda_smoke_test() -> tuple[bool, str]:
         return True, "skipped (APEXA_CUDA_SMOKE_TEST=0)"
     if _cuda_smoke_cache is not None:
         return _cuda_smoke_cache
-    # A kernel-module / user-library mismatch (driver updated without a reboot)
-    # can pass a tiny CUDA op and then hang real work: on copland (Dec 2026) the
-    # native integrator froze at "building pixel map" with the smoke test passed.
-    # nvidia-smi names the condition outright, so check it first.
+    # nvidia-smi's "Driver/library version mismatch" (driver updated without a
+    # reboot) is NOT by itself proof the GPU is unusable: on copland, 10 Dec 2026,
+    # with that exact message, midas-nf-fit-orientation ran full NF fits on CUDA
+    # (run1 13 min, run2 19 min) while an APEXA run that trusted the message fell
+    # back to 4 CPU cores and would have taken hours. The bounded smoke test below
+    # decides; the mismatch is reported so the operator can schedule a reboot.
     bad = _nvml_mismatch()
     if bad:
-        _cuda_smoke_cache = (False, bad)
-        _last_cuda_smoke_failure = bad
-        print(f"[native] GPU treated as unusable: {bad}", file=sys.stderr)
-        return _cuda_smoke_cache
+        print(f"[native] warning: {bad}; testing CUDA directly", file=sys.stderr)
     ok, reason = _run_cuda_smoke_subprocess(_cuda_smoke_timeout())
     _cuda_smoke_cache = (ok, reason)
     if not ok:
