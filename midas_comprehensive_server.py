@@ -10455,11 +10455,12 @@ async def classify_diffraction_pattern(
                             "grain_diameter_um_median": p.get("grain_diameter_um_median"),
                             "rings": [{**{k: r.get(k) for k in ("hkl", "class", "cv", "median_over_mean",
                                                                  "lowfreq_fraction", "n_spots", "coverage",
-                                                                 "spot_counting", "n_spots_corrected",
+                                                                 "spot_counting", "spot_counting_borderline",
+                                                                 "n_spots_corrected",
                                                                  "grain_estimate_unavailable")},
                                        "grain_estimate": {k: r["grain_estimate"].get(k) for k in
                                                           ("grain_diameter_um", "diameter_is_lower_bound",
-                                                           "window_deg", "assumption")}
+                                                           "window_deg", "assumption", "caution")}
                                        if r.get("grain_estimate") else None}
                                       for r in p.get("rings", [])]}
                            for p in res.get("phases", [])]

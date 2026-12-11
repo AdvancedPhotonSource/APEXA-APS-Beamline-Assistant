@@ -229,13 +229,19 @@ def find_peaks(r, prof, sigma, thr, cnt=None, broad=False) -> List[Dict[str, flo
     return peaks
 
 
-def ring_azimuth(img, R, eta, valid, r0: float, half_w: float, eta_bin: float):
+def ring_azimuth(img, R, eta, valid, r0: float, half_w: float, eta_bin: float,
+                 exclude=()):
     """Azimuthal profile of a ring (mean in r0±half_w per eta bin) minus the local
-    background from flanking annuli in the same eta bin; noise per bin from the flanks."""
+    background from flanking annuli in the same eta bin; noise per bin from the flanks.
+    ``exclude``: (radius, half_width) of other rings, kept out of the flanks so a
+    neighbouring peak is not taken as this ring's background."""
     nb = int(round(360.0 / eta_bin))
     e = np.floor(((eta + 180.0) % 360.0) / eta_bin).astype(int).clip(0, nb - 1)
     ring = valid & (np.abs(R - r0) <= half_w)
     flank = valid & (np.abs(R - r0) > half_w + 1) & (np.abs(R - r0) <= 3 * half_w + 2)
+    for rk, wk in exclude:
+        if abs(rk - r0) > 1e-6:
+            flank &= np.abs(R - rk) > wk + 1
 
     def stat(mask):
         idx, val = e[mask], img[mask].astype(float)
@@ -298,12 +304,22 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
     floor_sigma = med / sig if sig > 0 else float("inf")
     frac = float(above[ok].mean())
     resolved = floor_sigma <= THRESHOLDS["spot_sigma"]
+    # How well the floor is known, from the data: the spread of the floor between
+    # sectors of the ring (same 1/16-turn scale as the texture test) gives its
+    # standard error, uneven background and texture included. Within two standard
+    # errors of the cut-off the resolved/overlapped call is borderline.
+    sec = [np.nanmedian(x) for x in np.array_split(prof, 16) if np.isfinite(x).sum() >= 5]
+    floor_se = (float(np.std(sec, ddof=1)) / math.sqrt(len(sec)) / sig
+                if len(sec) >= 4 and sig > 0 else float("nan"))
+    borderline = bool(np.isfinite(floor_se)
+                      and abs(floor_sigma - THRESHOLDS["spot_sigma"]) <= 2 * floor_se)
     # Randomly placed spots merge: with a covered fraction f, the separate runs seen
     # are n (1 - f) (Poisson coverage), so n = runs / (1 - f).
     n_corr = runs / (1.0 - frac) if resolved and frac < 1.0 else None
     out.update(cv=cv, median_over_mean=med / mean, lowfreq_fraction=lowf,
                spot_fraction=frac, n_spots=runs, floor_sigma=floor_sigma,
                spot_counting="resolved" if resolved else "overlapped",
+               floor_sigma_se=floor_se, spot_counting_borderline=borderline,
                n_spots_corrected=n_corr,
                kurtosis=float(np.mean((p - mean) ** 4) / var**2 - 3) if var > 0 else 0.0)
     if cv < THRESHOLDS["smooth_cv"]:
@@ -442,8 +458,17 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             else:
                 missing.append(rg)
         if not matched:
-            phase_results.append({"name": ph["name"], "matched_rings": 0,
-                                  "predicted_rings": len(rings), "class": "absent"})
+            phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
+                                  "matched_rings": 0, "predicted_rings": len(rings),
+                                  "rings_not_found": len(missing), "class": "absent",
+                                  "rings": [{"hkl": list(rg["hkl"]), "d_A": rg["d_A"],
+                                             "two_theta_deg": rg["two_theta_deg"],
+                                             "multiplicity": rg["multiplicity"],
+                                             "r_px": r_of(rg["two_theta_deg"]), "class": "not found",
+                                             "reason": f"no sharp peak within {tol:.3f} deg of the "
+                                                       "predicted position"}
+                                            for rg in sorted(missing, key=lambda x: x["two_theta_deg"])],
+                                  "grain_diameter_um_median": None})
             continue
         ring_out = []
         for rg, pk in matched:
@@ -452,7 +477,8 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             # At least ~60 pixels per azimuthal bin, so pixel sampling of a narrow
             # ring is not mistaken for spottiness; spots are counted as runs anyway.
             ebin = max(eta_bin_deg, math.degrees(60.0 / (max(r0, 1.0) * 2 * half_w)))
-            aprof, noise = ring_azimuth(img, R, eta, valid, r0, half_w, ebin)
+            others = [(p["r_px"], max(3.0, 0.6 * p["fwhm_px"])) for p in sharp if p is not pk]
+            aprof, noise = ring_azimuth(img, R, eta, valid, r0, half_w, ebin, exclude=others)
             m = ring_metrics(aprof, noise, ebin)
             m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
                      multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]))
@@ -474,6 +500,9 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                     else:
                         g["n_spots_counted"] = m["n_spots"]
                         g["n_spots_corrected"] = m["n_spots_corrected"]
+                        if m.get("spot_counting_borderline"):
+                            g["caution"] = ("spot counting is borderline (ring floor near the "
+                                            "cut-off): the spots may be partly overlapped")
                         m["grain_estimate"] = g
             m["_profile"] = aprof
             ring_out.append(m)
@@ -786,6 +815,10 @@ def classification_plates(run_dir: str):
             ge = rg.get("grain_estimate")
             rows.append(f"{h}: {rg['class']} — CV {rg['cv']:.2f}, median/mean {rg['median_over_mean']:.2f}, "
                         f"slow-variance share {rg['lowfreq_fraction']:.2f}, spots {rg['n_spots']}"
+                        + (f" ({rg['spot_counting']}"
+                           + (", borderline: ring floor within 2 standard errors of the cut-off"
+                              if rg.get("spot_counting_borderline") else "") + ")"
+                           if rg.get("spot_counting") else "")
                         + (f", grain ≈ {ge['grain_diameter_um']:.0f} µm"
                            + (" (lower bound: angular acceptance unknown)"
                               if ge.get("diameter_is_lower_bound") else "")

@@ -188,3 +188,39 @@ def test_grain_size_needs_a_known_angular_window():
     assert known["grain_diameter_um"] / rot["grain_diameter_um"] == pytest.approx(1.05 ** (1 / 3))
     still_known = C.grain_size_estimate(**args, omega_range_deg=0.0, acceptance_deg=0.05)
     assert still_known["grain_diameter_um"] > 0
+
+
+def test_floor_near_the_cutoff_is_marked_borderline():
+    thr = C.THRESHOLDS["spot_sigma"]
+    # floor at the cut-off, varying between sectors -> borderline
+    prof, noise = _azimuth(floor=thr * 0.1, n_spots=60, noise=0.1, seed=3)
+    prof += 0.3 * np.sin(np.linspace(0, 4 * np.pi, prof.size))
+    m = C.ring_metrics(prof, noise, 0.25)
+    assert m["spot_counting_borderline"]
+    # floor at background -> clearly resolved
+    prof, noise = _azimuth(floor=0.0, n_spots=60, noise=0.1, seed=3)
+    m = C.ring_metrics(prof, noise, 0.25)
+    assert m["spot_counting"] == "resolved" and not m["spot_counting_borderline"]
+
+
+def test_neighbouring_ring_is_kept_out_of_the_background():
+    """A weak ring 10 px from a strong one: with the strong ring in its flank the
+    background is overestimated and the weak ring's signal goes negative."""
+    n = 400
+    y, x = np.mgrid[0:n, 0:n] - n / 2
+    R = np.hypot(x, y); eta = np.degrees(np.arctan2(y, x)); valid = R > 0
+    img = 1.0 + 50 * np.exp(-0.5 * ((R - 120) / 1.5) ** 2) + 2 * np.exp(-0.5 * ((R - 130) / 1.5) ** 2)
+    bad, _ = C.ring_azimuth(img, R, eta, valid, 130.0, 3.0, 2.0)
+    good, _ = C.ring_azimuth(img, R, eta, valid, 130.0, 3.0, 2.0, exclude=[(120.0, 3.0)])
+    assert np.nanmean(bad) < 0 < np.nanmean(good)
+    assert np.nanmean(good) == pytest.approx(2 * np.exp(-0.5 * (np.arange(-3, 4) / 1.5) ** 2).mean(), rel=0.3)
+
+
+def test_absent_phase_lists_every_predicted_ring():
+    img, R, eta = _frame("spotty")
+    res = C.classify(img, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD, px_um=PX,
+                     phases=[NI, {"name": "Mo", "space_group": 229, "lattice": [3.147]}])
+    mo = next(p for p in res["phases"] if p["name"] == "Mo")
+    assert mo["class"] == "absent"
+    assert len(mo["rings"]) == mo["predicted_rings"] > 0
+    assert all(r["class"] == "not found" and r["reason"] for r in mo["rings"])
