@@ -129,3 +129,21 @@ def test_beamstop_hump_and_oversubtracted_dark_are_not_amorphous():
     res = C.classify(img - 130, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
                      px_um=PX, phases=[NI])
     assert any("over-" in w for w in res["warnings"]) and "amorphous" not in res["category"]
+
+
+def test_peak_with_noise_wiggle_on_its_flank_is_found():
+    """internal_dec18 file 45: a noise wiggle on the rising flank of 111 was taken
+    as the summit, the width came out too wide, and the strongest ring was skipped."""
+    r = np.arange(200) + 0.5
+    prof = np.ones(200)
+    prof[93:106] = [1.07, 1.06, 1.09, 1.12, 1.2, 1.7, 4, 25, 54, 36, 16, 5, 1.5]
+    pk = C.find_peaks(r, prof, 0.7, 5.0, np.full(200, 4000))
+    assert any(abs(p["r_px"] - 101.5) < 1 and p["height"] > 40 for p in pk)
+
+
+def test_wiggle_on_falling_flank_terminates_and_keeps_the_peak():
+    r = np.arange(200) + 0.5
+    prof = np.ones(200)
+    prof[95:110] = [1.5, 4, 25, 54, 36, 16, 5, 1.5, 1.2, 1.1, 1.13, 1.08, 1.06, 1.04, 1.02]
+    pk = C.find_peaks(r, prof, 0.7, 5.0, np.full(200, 4000))
+    assert sum(abs(p["r_px"] - 98.5) < 1 for p in pk) == 1

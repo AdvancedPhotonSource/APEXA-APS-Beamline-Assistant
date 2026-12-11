@@ -40,7 +40,7 @@ THRESHOLDS = {
     "texture_median_mean": 0.6, # median/mean at or above this keeps it 'textured', not 'spotty'
     "spot_sigma": 5.0,          # azimuthal bin above ring median by this many sigma = spot
     "ring_snr_min": 3.0,        # ring mean / noise below this: not measurable
-    "overlap_fraction": 0.3,    # spot fraction above this: grain count is a lower bound
+    "overlap_fraction": 0.3,    # spot fraction above this: grain count is a lower bound, diameter an upper bound
     "amorphous_q_min": 1.0,     # 1/A; broad features below this are small-angle, beamstop or air
                                 # scatter, not an amorphous structure peak (internal_dec18 LSHR:
                                 # humps at Q 0.55 and 1.6 inside the first ring were called amorphous)
@@ -201,18 +201,30 @@ def find_peaks(r, prof, sigma, thr, cnt=None, broad=False) -> List[Dict[str, flo
     while i < n - 1:
         if np.isfinite(ex[i]) and ex[i] > thr * sig_bin[i] and ex[i] >= np.nan_to_num(ex[i - 1], nan=-np.inf) \
                 and ex[i] >= np.nan_to_num(ex[i + 1], nan=-np.inf):
-            half = ex[i] / 2
-            lo = i
-            while lo > 0 and np.isfinite(ex[lo]) and ex[lo] > half:
-                lo -= 1
-            hi = i
-            while hi < n - 1 and np.isfinite(ex[hi]) and ex[hi] > half:
-                hi += 1
+            start = i
+            # A noise wiggle on a peak's rising flank is itself a local maximum; its
+            # half-height window then spans the real peak, reads as "too wide", and
+            # the real peak is skipped (internal_dec18 file 45 lost 111 and 200 this
+            # way). Re-centre on the highest sample inside the window until stable.
+            while True:
+                half = ex[i] / 2
+                lo = i
+                while lo > 0 and np.isfinite(ex[lo]) and ex[lo] > half:
+                    lo -= 1
+                hi = i
+                while hi < n - 1 and np.isfinite(ex[hi]) and ex[hi] > half:
+                    hi += 1
+                # Forward only: a wiggle on the falling flank of a peak already
+                # recorded must not walk back onto it (that loops forever).
+                top = i + int(np.nanargmax(ex[i:hi + 1]))
+                if ex[top] <= ex[i]:
+                    break
+                i = top
             # In sharp mode a feature as wide as the median window is not resolved by
             # the detrend (it is the flattened top of a broad hump): skip it.
             if broad or (hi - lo) <= SHARP_WINDOW // 3:
                 peaks.append({"r_px": float(r[i]), "height": float(ex[i]), "fwhm_px": float(hi - lo)})
-            i = hi + 1
+            i = max(hi, start) + 1
         else:
             i += 1
     return peaks
@@ -418,7 +430,11 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                                         m["coverage"], beam_um[0] * beam_um[1] * thickness_um,
                                         omega_range_deg)
                 if g:
-                    g["lower_bound_only"] = m["spot_fraction"] > THRESHOLDS["overlap_fraction"]
+                    # Overlapping spots merge, so the counted grains are a lower bound
+                    # and the diameter derived from them is an UPPER bound.
+                    overlap = m["spot_fraction"] > THRESHOLDS["overlap_fraction"]
+                    g["grain_count_is_lower_bound"] = overlap
+                    g["diameter_is_upper_bound"] = overlap
                     m["grain_estimate"] = g
             m["_profile"] = aprof
             ring_out.append(m)
@@ -730,7 +746,8 @@ def classification_plates(run_dir: str):
             rows.append(f"{h}: {rg['class']} — CV {rg['cv']:.2f}, median/mean {rg['median_over_mean']:.2f}, "
                         f"slow-variance share {rg['lowfreq_fraction']:.2f}, spots {rg['n_spots']}"
                         + (f", grain ≈ {ge['grain_diameter_um']:.0f} µm"
-                           + (" (lower bound: spots overlap)" if ge.get("lower_bound_only") else "")
+                           + (" (upper bound: spots overlap, so grains are undercounted)"
+                              if ge.get("diameter_is_upper_bound") else "")
                            if ge else "") + shared)
         finds.append(Finding(title=f"{ph['name']}: {ph['class']} ({ph.get('matched_rings', 0)} own rings measured)",
                              body="; ".join(rows) or "no ring of this phase found",

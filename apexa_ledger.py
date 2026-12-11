@@ -127,6 +127,10 @@ def extract_paths(text: str) -> set[str]:
         p = m.group(1)
         if any(a in p for a in _PATH_ALLOWLIST_PARTS):
             continue
+        # "10-frame/1.0" or "0.15/0.025" are ratios, not files: a real file name
+        # has a letter somewhere in its last component.
+        if not re.search(r"[A-Za-z]", p.rsplit("/", 1)[-1]):
+            continue
         out.add(p)
     for m in _ABS_PATH_RE.finditer(text):
         p = m.group(1)
