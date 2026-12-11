@@ -2002,6 +2002,26 @@ class APEXAClient:
                             "blocked before execution. The files were NOT deleted. Do "
                             "not retry or claim success; ask the user how to proceed.")
 
+        # ===== BATCH-SUBMISSION GATE =====
+        # A queued job spends a shared allocation (califone, Polaris) on someone
+        # else's machine; same human-approval channel as deletion, same fail-safe
+        # deny. A dry run only renders the script, so it is not gated.
+        if tool_name == "submit_job" and not arguments.get("dry_run"):
+            _desc = (f"{arguments.get('target')}:{arguments.get('queue') or 'default queue'} "
+                     f"ncpus={arguments.get('ncpus', 1)} ngpus={arguments.get('ngpus', 0)} "
+                     f"walltime={arguments.get('walltime', '01:00:00')} :: {arguments.get('command', '')}")
+            cb = self.permission_callback
+            approved = False
+            if cb is not None:
+                try:
+                    approved = bool(await cb(tool_name, arguments, _desc))
+                except Exception as e:
+                    print(f"  \033[31m⛔ permission check failed ({e}); denying\033[0m")
+            if not approved:
+                reason = "no confirmation channel in this interface" if cb is None else "denied by user"
+                return (f"⛔ Job NOT submitted ({reason}): {_desc}. Nothing was queued. Do "
+                        "not claim a job id; offer dry_run=True to show the script, or ask the user.")
+
         # ===== RAW-DATA WRITE GATE =====
         # The detector `data/` tree is instrument output; APEXA must never write there
         # — not even when a MIDAS manual/capsule/example instructs it to (that is how
@@ -2611,11 +2631,13 @@ class APEXAClient:
             deletion gate in execute_tool_call. Runs on the same event loop as the
             in-flight query, so it truly blocks tool execution until the user answers.
             """
-            print(f"\n  \033[33m⚠  APEXA wants to DELETE files:\033[0m\n     {command}")
+            what = "submit a BATCH JOB" if tool_name == "submit_job" else "DELETE files"
+            verb = "submission" if tool_name == "submit_job" else "deletion"
+            print(f"\n  \033[33m⚠  APEXA wants to {what}:\033[0m\n     {command}")
             try:
-                ans = (await pt_session.prompt_async("  Proceed with deletion? (y/N): ")).strip().lower()
+                ans = (await pt_session.prompt_async(f"  Proceed with {verb}? (y/N): ")).strip().lower()
             except (EOFError, KeyboardInterrupt):
-                print("  \033[31m⛔ deletion cancelled\033[0m")
+                print(f"  \033[31m⛔ {verb} cancelled\033[0m")
                 return False
             return ans in ("y", "yes")
 

@@ -1281,6 +1281,73 @@ async def run_remote_command(command: str, host: str = "", remote_dir: str = Non
     except Exception as exc:
         return format_result({"success": False, "status": "error", "error": f"Error executing remote command: {exc}"})
 
+
+# ── Shared compute: batch queues on other machines (apexa_scheduler) ─────────
+# califone behind pioneer's PBS queues, ALCF Polaris, Slurm clusters. Targets
+# come from compute_targets.json; login identity from ~/.ssh/config.
+
+def _scheduler_call(fn, *args, **kwargs) -> str:
+    import apexa_scheduler
+    try:
+        return format_result(fn(apexa_scheduler, *args, **kwargs))
+    except apexa_scheduler.SchedulerError as exc:
+        return format_result({"status": "refused", "nothing_was_run": True, "error": str(exc)})
+    except Exception as exc:
+        return format_result({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
+
+
+@mcp.tool()
+async def list_compute_targets(live: bool = True) -> str:
+    """List machines APEXA can submit batch jobs to (califone via pioneer, Polaris, ...).
+
+    For each target: scheduler, submit host, data roots, and every queue's limits
+    (CPUs, GPUs, memory, walltime) read live from the scheduler, plus whether the
+    submitting account may use each queue. Call this before submit_job to pick a
+    queue that fits. live=False skips SSH and shows the registry's fallback limits.
+    """
+    return await asyncio.to_thread(_scheduler_call, lambda S: S.describe_targets(live=live))
+
+
+@mcp.tool()
+async def submit_job(target: str, command: str, queue: str = "", ncpus: int = 1,
+                     ngpus: int = 0, mem_gb: float = 0, walltime: str = "01:00:00",
+                     job_name: str = "apexa", workdir: str = "", dry_run: bool = False,
+                     allow_locked_queue: bool = False) -> str:
+    """Submit a batch job to a shared compute target's queue (PBS qsub / Slurm sbatch).
+
+    Use for work too large for the APEXA host: many-core CPU jobs (califone
+    cpu_only, up to 112 cores) or GPU jobs (califone inference/training, Polaris).
+    The request is checked against the queue's LIVE limits and access list first;
+    an over-limit request is refused with nothing submitted. Needs operator
+    approval each time. workdir must be a path the compute node can see (e.g.
+    under /gdata for califone); output is appended to a log file on shared
+    storage that job_status tails. dry_run=True returns the batch script only.
+    For MIDAS FF/PF pipelines on Polaris prefer the workflow tool's machine=
+    option (parsl), which manages its own jobs. califone has no internet:
+    stage packages/weights first (the result lists anything that looks online).
+    GPU queues run one job per user at a time, so a sweep runs serially.
+    Locked queues (califone 'integration') only on the user's explicit request.
+    """
+    if not dry_run and (not _exploratory_enabled() or not is_command_allowed(command)):
+        return _command_error(command, remote=True)
+    return await asyncio.to_thread(_scheduler_call, lambda S: S.submit(
+        target, command, queue=queue, ncpus=ncpus, ngpus=ngpus,
+        mem_gb_req=(mem_gb or None), walltime=walltime, job_name=job_name,
+        workdir=workdir, dry_run=dry_run, allow_locked_queue=allow_locked_queue))
+
+
+@mcp.tool()
+async def job_status(target: str, job_id: str, log_lines: int = 20) -> str:
+    """State of a batch job (queued/running/finished/failed), exit status, node,
+    walltime used, and the last log_lines of its log. Report only what this returns."""
+    return await asyncio.to_thread(_scheduler_call, lambda S: S.status(target, job_id, log_lines=log_lines))
+
+
+@mcp.tool()
+async def cancel_job(target: str, job_id: str) -> str:
+    """Cancel a batch job APEXA submitted (qdel / scancel). Confirm with job_status."""
+    return await asyncio.to_thread(_scheduler_call, lambda S: S.cancel(target, job_id))
+
 @mcp.tool()
 async def check_environment() -> str:
     """Check system environment and available tools.

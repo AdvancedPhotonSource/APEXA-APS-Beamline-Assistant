@@ -1,0 +1,40 @@
+{
+  "_readme": [
+    "Copy to compute_targets.json (gitignored) or point APEXA_COMPUTE_TARGETS_FILE at it.",
+    "Who you log in as and any jump host go in ~/.ssh/config, not here, so one file serves every account:",
+    "  Host pioneer.xray.aps.anl.gov",
+    "      User <your-login>",
+    "Queue limits are read live from the scheduler; 'queues' below is only an offline fallback.",
+    "califone limits: qstat -Qf on pioneer, 2026-12-10 (the Califone guide's table is older: it says cpu_only 48 h, training 4 GPUs)."
+  ],
+  "targets": {
+    "califone": {
+      "scheduler": "pbs",
+      "submit_host": "pioneer.xray.aps.anl.gov",
+      "description": "XSD shared CPU/GPU server, PBS Pro from pioneer. No internet; sees /gdata. ssh to califone itself is disabled. Shared resource: clean up /local and /scratch.",
+      "default_queue": "cpu_only",
+      "locked_queues": ["integration"],
+      "internet": false,
+      "job_dir": "apexa_jobs",
+      "data_roots": ["/gdata"],
+      "scratch": "/scratch",
+      "activate": "",
+      "queues": {
+        "cpu_only":  {"max_ncpus": 112, "max_ngpus": 0, "max_mem_gb": 512, "max_walltime": "96:00:00"},
+        "inference": {"max_ncpus": 28,  "max_ngpus": 1, "min_ngpus": 1, "max_mem_gb": 256, "max_walltime": "01:00:00"},
+        "training":  {"max_ncpus": 84,  "max_ngpus": 2, "min_ngpus": 1, "max_mem_gb": 512, "max_walltime": "96:00:00"}
+      }
+    },
+    "polaris": {
+      "scheduler": "pbs",
+      "submit_host": "polaris.alcf.anl.gov",
+      "description": "ALCF Polaris: 4 A100 per node, 64 threads. Login needs a one-time password, so open an SSH ControlMaster session by hand first. MIDAS pipelines should use parsl_machine instead of submit_job.",
+      "account": "YOUR_ALCF_PROJECT",
+      "default_queue": "debug",
+      "job_dir": "apexa_jobs",
+      "scheduler_options": ["#PBS -l filesystems=home:eagle:grand"],
+      "parsl_machine": "polaris",
+      "queues": {}
+    }
+  }
+}

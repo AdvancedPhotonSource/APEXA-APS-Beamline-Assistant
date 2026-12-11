@@ -931,10 +931,11 @@ async def websocket_endpoint(websocket: WebSocket):
             await manager.send_personal_message({
                 "type": "confirm_required",
                 "confirm_id": cid,
-                "action": "delete files",
+                "action": "submit a batch job" if tool_name == "submit_job" else "delete files",
                 "detail": command,
                 "danger": True,
-                "safety": "This permanently deletes files on beamline storage (no undo).",
+                "safety": ("This queues a job on a shared compute allocation." if tool_name == "submit_job"
+                           else "This permanently deletes files on beamline storage (no undo)."),
             }, websocket)
             return bool(await asyncio.wait_for(fut, timeout=300))
         except Exception:

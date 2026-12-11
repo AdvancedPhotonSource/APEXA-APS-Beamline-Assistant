@@ -1,0 +1,133 @@
+{
+ "Queue": {
+  "cpu_only": {
+   "queue_type": "Execution",
+   "Priority": 150,
+   "total_jobs": 14,
+   "state_count": "Transit:0 Queued:0 Held:14 Waiting:0 Running:0 Exiting:0 Begun:0 ",
+   "max_queued": "[u:PBS_GENERIC=50]",
+   "resources_max": {
+    "mem": "512gb",
+    "ncpus": 112,
+    "ngpus": 0,
+    "walltime": "96:00:00"
+   },
+   "resources_min": {
+    "ncpus": 1
+   },
+   "acl_group_enable": "True",
+   "acl_groups": "asdadm,asdap,asdoa,xsdbts,xsddys,xsdmc,xsdmm,xsdmpe,xsdsdm,xsdspc,xsdxmi",
+   "default_chunk": {
+    "ngpus": 0,
+    "qlist": "cpu_only"
+   },
+   "resources_available": {
+    "mem": "1800gb",
+    "ncpus": 164,
+    "ngpus": 0
+   },
+   "max_run": "[u:PBS_GENERIC=32]",
+   "max_run_res": {
+    "mem": "[u:PBS_GENERIC=1024gb]",
+    "ncpus": "[u:PBS_GENERIC=56]"
+   },
+   "enabled": "True",
+   "started": "True"
+  },
+  "inference": {
+   "queue_type": "Execution",
+   "Priority": 150,
+   "total_jobs": 0,
+   "state_count": "Transit:0 Queued:0 Held:0 Waiting:0 Running:0 Exiting:0 Begun:0 ",
+   "max_queued": "[u:PBS_GENERIC=20]",
+   "acl_users": "lutes@*",
+   "resources_max": {
+    "mem": "256gb",
+    "ncpus": 28,
+    "ngpus": 1,
+    "walltime": "01:00:00"
+   },
+   "resources_min": {
+    "ncpus": 0,
+    "ngpus": 1
+   },
+   "acl_group_enable": "True",
+   "acl_groups": "aesit,asdadm,asdap,asdoa,xsdbts,xsddys,xsdmc,xsdmm,xsdmpe,xsdsdm,xsdspc,xsdxmi",
+   "default_chunk": {
+    "ngpus": 1,
+    "qlist": "inference"
+   },
+   "resources_available": {
+    "mem": "768gb",
+    "ncpus": 84,
+    "ngpus": 2
+   },
+   "max_run": "[u:PBS_GENERIC=1]",
+   "enabled": "True",
+   "started": "True"
+  },
+  "training": {
+   "queue_type": "Execution",
+   "Priority": 150,
+   "total_jobs": 0,
+   "state_count": "Transit:0 Queued:0 Held:0 Waiting:0 Running:0 Exiting:0 Begun:0 ",
+   "max_queued": "[u:PBS_GENERIC=4]",
+   "resources_max": {
+    "mem": "512gb",
+    "ncpus": 84,
+    "ngpus": 2,
+    "walltime": "96:00:00"
+   },
+   "resources_min": {
+    "ncpus": 0,
+    "ngpus": 1
+   },
+   "acl_group_enable": "True",
+   "acl_groups": "asdadm,asdap,asdoa,xsdbts,xsddys,xsdmc,xsdmm,xsdmpe,xsdsdm,xsdspc,xsdxmi",
+   "default_chunk": {
+    "ngpus": 1,
+    "qlist": "training"
+   },
+   "resources_available": {
+    "mem": "1536gb",
+    "ncpus": 168,
+    "ngpus": 5
+   },
+   "max_run": "[u:PBS_GENERIC=1]",
+   "enabled": "True",
+   "started": "True"
+  },
+  "integration": {
+   "queue_type": "Execution",
+   "Priority": 150,
+   "total_jobs": 0,
+   "state_count": "Transit:0 Queued:0 Held:0 Waiting:0 Running:0 Exiting:0 Begun:0 ",
+   "max_queued": "[u:PBS_GENERIC=2]",
+   "acl_user_enable": "True",
+   "acl_users": "dbeniwal@*,hsharma@*,sveseli@*",
+   "resources_max": {
+    "mem": "256gb",
+    "ncpus": 28,
+    "ngpus": 1,
+    "walltime": "720:00:00"
+   },
+   "resources_min": {
+    "ngpus": 1
+   },
+   "acl_group_enable": "False",
+   "acl_groups": "xsdmpe",
+   "default_chunk": {
+    "ngpus": 1,
+    "qlist": "integration"
+   },
+   "resources_available": {
+    "mem": "256gb",
+    "ncpus": 28,
+    "ngpus": 1
+   },
+   "max_run": "[u:PBS_GENERIC=1]",
+   "enabled": "True",
+   "started": "True"
+  }
+ }
+}

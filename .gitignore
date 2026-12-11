@@ -18,6 +18,7 @@ env/
 
 # Site-specific remote-host registry (may contain internal hostnames/users)
 remote_hosts.json
+compute_targets.json
 !remote_hosts.example.json
 
 # User data

@@ -899,6 +899,28 @@ def test_delete_denied_when_callback_raises():
     assert "not run" in out.lower() or "⛔" in out
 
 
+def test_job_submission_needs_approval():
+    """A queued batch job spends a shared allocation: no callback / 'no' => nothing queued."""
+    client = _client_with_fake_session()
+    client._tool_registry["submit_job"] = "core"
+    args = {"target": "califone", "command": "python a.py", "ncpus": 4}
+    assert "NOT submitted" in asyncio.run(client.execute_tool_call("submit_job", args))
+
+    async def _deny(tool_name, arguments, command):
+        assert tool_name == "submit_job" and "califone" in command
+        return False
+
+    client.permission_callback = _deny
+    assert "NOT submitted" in asyncio.run(client.execute_tool_call("submit_job", args))
+
+
+def test_job_dry_run_is_not_gated():
+    client = _client_with_fake_session()
+    client._tool_registry["submit_job"] = "core"
+    out = asyncio.run(client.execute_tool_call("submit_job", {"target": "califone", "command": "x", "dry_run": True}))
+    assert "NOT submitted" not in out
+
+
 # ── Claude sampling-parameter families (Argo Oct-2026: 5.5 added, 4.1 retired) ──
 @pytest.mark.parametrize("model,drops", [
     ("claudeopus55", True), ("claudeopus5", True),
