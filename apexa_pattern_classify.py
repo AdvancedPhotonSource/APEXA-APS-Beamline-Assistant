@@ -433,20 +433,43 @@ def _read_params(path) -> Dict[str, List[str]]:
     return out
 
 
-def _decompress(path: str, workdir: str) -> str:
+_GE_HEADER = 8192
+_GE_FRAME = 2048 * 2048 * 2
+
+
+def _decompress(path: str, workdir: str, max_bytes: int = 0) -> str:
+    """Decompress a .bz2 into workdir. With max_bytes, stop after that many bytes:
+    a GE file is a header plus fixed-size frames, so the first N frames are a
+    valid shorter file. internal_dec18 rotation series run to 6+ GB; a still-frame
+    classification needs one frame of it."""
     import bz2
     import os
-    import shutil
     if not path.endswith(".bz2"):
         return path
     os.makedirs(workdir, exist_ok=True)
-    dst = os.path.join(workdir, os.path.basename(path)[:-4])
+    base = os.path.basename(path)[:-4]
+    if max_bytes:
+        stem, dot, ext = base.partition(".")
+        base = f"{stem}.first{max_bytes}B{dot}{ext}"
+    dst = os.path.join(workdir, base)
     if not (os.path.exists(dst) and os.path.getsize(dst) > 0):
         tmp = dst + ".part"
+        left = max_bytes or None
         with bz2.open(path, "rb") as src, open(tmp, "wb") as out:
-            shutil.copyfileobj(src, out, 16 * 1024 * 1024)
+            while left is None or left > 0:
+                chunk = src.read(16 * 1024 * 1024 if left is None else min(left, 16 * 1024 * 1024))
+                if not chunk:
+                    break
+                out.write(chunk)
+                if left is not None:
+                    left -= len(chunk)
         os.replace(tmp, dst)
     return dst
+
+
+def _needed_bytes(path: str, skip: int, count: int) -> int:
+    """Bytes covering frames [0, skip+count) of a GE file; 0 = whole file."""
+    return _GE_HEADER + (skip + count) * _GE_FRAME if count and ".ge" in path.lower() else 0
 
 
 def _approx_geometry(params, shape):
@@ -478,7 +501,7 @@ def _read_frames_basic(path, skip, count):
 
 
 def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
-                dark_file: str = "", skip_frame: int = 0, frame_count: int = 0,
+                dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                 eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
                 omega_range_deg: float = 0.0, data_loc: str = "exchange/data",
                 geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
@@ -486,7 +509,8 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
     import os
     os.makedirs(out_dir, exist_ok=True)
     params = _read_params(param_file)
-    image = _decompress(image_file, os.path.join(out_dir, "_input"))
+    image = _decompress(image_file, os.path.join(out_dir, "_input"),
+                        _needed_bytes(image_file, skip_frame, frame_count))
     dark = _decompress(dark_file, os.path.join(out_dir, "_input")) if dark_file else ""
     im_trans = (params.get("ImTransOpt") or ["0"])[0]
     geo = None

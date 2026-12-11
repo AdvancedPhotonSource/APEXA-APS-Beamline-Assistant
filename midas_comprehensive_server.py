@@ -10386,7 +10386,7 @@ async def classify_diffraction_pattern(
     phases: str = "",
     dark_file: str = "",
     skip_frame: int = 0,
-    frame_count: int = 0,
+    frame_count: int = 1,
     eta_bin_deg: float = 0.25,
     beam_h_um: float = 0.0,
     beam_v_um: float = 0.0,
@@ -10412,7 +10412,11 @@ async def classify_diffraction_pattern(
         phases: candidate phases 'name:spacegroup:lattice', ';'-separated, e.g.
             'Ni:225:3.524' or 'Ti:194:2.95,4.686'. Empty: d-spacings only.
         dark_file: dark frames to subtract.
-        skip_frame, frame_count: frames to average (0 = all after skip).
+        skip_frame, frame_count: frames to average (default one frame; 0 = all
+            after skip). Averaging frames of a rotation series smooths grain spots
+            into rings and biases the call toward 'smooth': for a rotation series
+            keep frame_count small and set omega_range_deg = frame_count x OmegaStep.
+            Only the frames used are decompressed from a .bz2.
         eta_bin_deg: azimuthal bin (adaptively widened to ~60 pixels per bin).
         beam_h_um, beam_v_um, thickness_um: illuminated volume for the grain estimate.
         omega_range_deg: rotation covered by the averaged frames (0 = still frame).
