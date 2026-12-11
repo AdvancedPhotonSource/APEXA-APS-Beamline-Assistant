@@ -101,3 +101,31 @@ def test_tool_end_to_end_with_report(tmp_path):
     rep = getattr(srv.generate_run_report, "__wrapped__", srv.generate_run_report)
     r = json.loads(asyncio.run(rep(str(tmp_path / "cls"))))
     assert r["figures"] >= 4 and {"cls_raw", "cls_cake", "cls_radial", "cls_rings"} <= set(r["plates"])
+
+
+def test_missing_ring_listed_and_shared_rings_marked():
+    """internal_dec18 LSHR: a predicted ring with no peak was dropped silently, and a
+    gamma-prime (Pm-3m) phase was 'spotty' only through the matrix rings it shares."""
+    img, R, eta = _frame("spotty")
+    gp = {"name": "gp", "space_group": 221, "lattice": [3.524]}
+    res = C.classify(img, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
+                     px_um=PX, phases=[NI, gp])
+    ni, g = res["phases"]
+    assert ni["class"] == "spotty"
+    assert all("shared_with" not in r for r in ni["rings"])
+    shared = [r for r in g["rings"] if r.get("shared_with") == "Ni"]
+    assert shared and g["class"].startswith("not detected")
+    assert any(r["class"] == "not found" for r in g["rings"])      # (100), (110), ... listed
+    assert g["matched_rings"] == 0
+
+
+def test_beamstop_hump_and_oversubtracted_dark_are_not_amorphous():
+    img, R, eta = _frame("spotty")
+    q_small_r = _r(1.2)                                              # Q ~ 0.76 1/A
+    img = img + 40 * np.exp(-0.5 * ((R - q_small_r) / 60) ** 2)
+    res = C.classify(img, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
+                     px_um=PX, phases=[NI])
+    assert res["category"] == "crystalline" and res["small_angle_features"]
+    res = C.classify(img - 130, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
+                     px_um=PX, phases=[NI])
+    assert any("over-" in w for w in res["warnings"]) and "amorphous" not in res["category"]

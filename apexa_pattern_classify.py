@@ -41,6 +41,11 @@ THRESHOLDS = {
     "spot_sigma": 5.0,          # azimuthal bin above ring median by this many sigma = spot
     "ring_snr_min": 3.0,        # ring mean / noise below this: not measurable
     "overlap_fraction": 0.3,    # spot fraction above this: grain count is a lower bound
+    "amorphous_q_min": 1.0,     # 1/A; broad features below this are small-angle, beamstop or air
+                                # scatter, not an amorphous structure peak (internal_dec18 LSHR:
+                                # humps at Q 0.55 and 1.6 inside the first ring were called amorphous)
+    "dark_oversub_sigma": 3.0,  # median background below -this x pixel noise: dark over-subtracted
+    "strong_peak_sigma": 3.0,   # unassigned peak taller than this x pixel noise counts as a real one
 }
 
 
@@ -329,12 +334,44 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
         pk["two_theta_deg"] = tth(pk["r_px"])
         pk["fwhm_deg"] = tth(pk["r_px"] + pk["fwhm_px"] / 2) - tth(pk["r_px"] - pk["fwhm_px"] / 2)
     sharp = [p for p in peaks if p["fwhm_deg"] < THRESHOLDS["sharp_fwhm_deg"]]
-    broad = [p for p in humps if p["fwhm_deg"] >= THRESHOLDS["broad_fwhm_deg"]]
+    broad_all = [p for p in humps if p["fwhm_deg"] >= THRESHOLDS["broad_fwhm_deg"]]
+    for p in broad_all:
+        p["q_inv_A"] = 4 * math.pi * math.sin(math.radians(p["two_theta_deg"] / 2)) / wavelength_A
+    small_angle = [p for p in broad_all if p["q_inv_A"] < THRESHOLDS["amorphous_q_min"]]
+    broad = [p for p in broad_all if p["q_inv_A"] >= THRESHOLDS["amorphous_q_min"]]
+    # A halo is a maximum of the profile itself. The falling tail of beamstop or
+    # air scatter leaves "humps" against a fitted baseline that are only slopes.
+    sm = _runmed(np.nan_to_num(prof, nan=np.nanmedian(prof)), 15)
+    slopes = []
+    for p in broad:
+        # The finder's centre is approximate, so ask whether the profile peaks
+        # INSIDE the feature's FWHM span rather than at one end of it.
+        i = int(np.argmin(np.abs(r - p["r_px"])))
+        w = max(3, int(p["fwhm_px"] / 2))
+        lo, hi = max(0, i - w), min(len(sm) - 1, i + w)
+        j = lo + int(np.argmax(sm[lo:hi + 1]))
+        if not (lo < j < hi):
+            slopes.append(p)
+    broad = [p for p in broad if p not in slopes]
     bg = float(np.nanmedian(img[valid])) if valid.any() else float("nan")
     result: Dict[str, Any] = {"thresholds": dict(THRESHOLDS), "pixel_noise": sigma,
                               "peaks": peaks, "background_median": bg}
-
+    warnings: List[str] = []
+    if math.isfinite(bg) and bg < -THRESHOLDS["dark_oversub_sigma"] * sigma:
+        warnings.append(f"Median background {bg:.1f} counts is below zero by more than "
+                        f"{THRESHOLDS['dark_oversub_sigma']:g}x pixel noise: the dark is over-"
+                        "subtracted (different exposure or detector state?). Broad features "
+                        "are not trusted as amorphous scattering.")
+        broad = []
+    if slopes:
+        warnings.append(f"{len(slopes)} broad feature(s) lie on a falling slope, not a maximum "
+                        "of the radial profile: not counted as amorphous.")
+    if small_angle:
+        warnings.append(f"{len(small_angle)} broad feature(s) below Q {THRESHOLDS['amorphous_q_min']:g} "
+                        "1/A (small-angle, beamstop or air scatter) not counted as amorphous.")
     result["broad_features"] = broad
+    result["small_angle_features"] = small_angle + slopes
+    result["warnings"] = warnings
     if not sharp and not broad:
         result.update(category="below_threshold",
                       recommendation="No analysis: no signal above background in the calibrated "
@@ -349,17 +386,21 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
     two_theta_max = tth(float(np.nanmax(R[valid]))) if valid.any() else 30.0
     phase_results = []
     claimed = set()
+    ring_positions: List[Tuple[str, float]] = []
     for ph in phases:
         rings = ring_list(ph["space_group"], ph["lattice"], wavelength_A, two_theta_max)
         tol = max(tth(3.0) - tth(0.0), 0.02)
-        matched = []
+        matched, missing = [], []
         for rg in rings:
             near = [i for i, p in enumerate(sharp) if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol]
             if near:
                 claimed.update(near)
                 matched.append((rg, sharp[near[0]]))
+            else:
+                missing.append(rg)
         if not matched:
-            phase_results.append({"name": ph["name"], "matched_rings": 0, "class": "absent"})
+            phase_results.append({"name": ph["name"], "matched_rings": 0,
+                                  "predicted_rings": len(rings), "class": "absent"})
             continue
         ring_out = []
         for rg, pk in matched:
@@ -381,9 +422,27 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                     m["grain_estimate"] = g
             m["_profile"] = aprof
             ring_out.append(m)
-        classes = [x["class"] for x in ring_out if x["class"] != "not measurable"]
-        if not classes:
-            pclass = "not measurable"
+        # Predicted but no peak within tolerance: listed, never silently dropped.
+        for rg in missing:
+            ring_out.append({"hkl": list(rg["hkl"]), "d_A": rg["d_A"], "two_theta_deg": rg["two_theta_deg"],
+                             "multiplicity": rg["multiplicity"], "r_px": r_of(rg["two_theta_deg"]),
+                             "class": "not found",
+                             "reason": f"no sharp peak within {tol:.3f} deg of the predicted position"})
+        ring_out.sort(key=lambda x: x["two_theta_deg"])
+        # A ring at the same position as an earlier phase's ring (gamma-prime
+        # fundamentals coincide with the matrix) says nothing about this phase.
+        for x in ring_out:
+            other = next((n for n, t in ring_positions if abs(t - x["two_theta_deg"]) <= tol), None)
+            if other:
+                x["shared_with"] = other
+        ring_positions.extend((ph["name"], x["two_theta_deg"]) for x in ring_out)
+        own = [x for x in ring_out if not x.get("shared_with")]
+        classes = [x["class"] for x in own if x["class"] not in ("not measurable", "not found")]
+        if not own:
+            pclass = "not distinguishable (every ring coincides with another phase)"
+        elif not classes:
+            pclass = ("not detected (its own rings are below noise)"
+                      if any(x.get("shared_with") for x in ring_out) else "not measurable")
         else:
             top = max(set(classes), key=classes.count)
             # A clear majority (>= 2/3 of measurable rings) decides; otherwise say mixed.
@@ -391,10 +450,14 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                 f"mixed ({', '.join(f'{c}: {classes.count(c)}' for c in sorted(set(classes)))})")
         diam = [x["grain_estimate"]["grain_diameter_um"] for x in ring_out if x.get("grain_estimate")]
         phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
-                              "matched_rings": len(ring_out), "predicted_rings": len(rings),
+                              "matched_rings": len(classes), "predicted_rings": len(rings),
+                              "rings_shared": sum(1 for x in ring_out if x.get("shared_with")),
+                              "rings_not_found": len(missing),
                               "class": pclass, "rings": ring_out,
                               "grain_diameter_um_median": float(np.median(diam)) if diam else None})
     unassigned = [p for i, p in enumerate(sharp) if i not in claimed]
+    strong_unassigned = [p for p in unassigned
+                         if p.get("height", 0) >= THRESHOLDS["strong_peak_sigma"] * sigma]
 
     recs = []
     for pr in phase_results:
@@ -412,12 +475,15 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
     if not phases:
         recs.append("No candidate phase given: d-spacings listed for phase identification; "
                     "pass phases='name:spacegroup:lattice' to classify ring by ring.")
-    if unassigned:
-        recs.append(f"{len(unassigned)} sharp peak(s) match no candidate phase: another phase present?")
+    if strong_unassigned:
+        recs.append(f"{len(strong_unassigned)} sharp peak(s) taller than "
+                    f"{THRESHOLDS['strong_peak_sigma']:g}x pixel noise match no candidate phase: "
+                    "another phase present?")
     if broad:
         recs.append("Broad scattering is also present: an amorphous component (PDF) alongside Bragg peaks.")
     result.update(category="crystalline" + (" + amorphous" if broad else ""),
                   phases=phase_results, unassigned_peaks=unassigned,
+                  unassigned_strong_peaks=strong_unassigned,
                   recommendation=" ".join(recs))
     return result
 
@@ -656,19 +722,22 @@ def classification_plates(run_dir: str):
         rows = []
         for rg in ph.get("rings", []):
             h = "".join(str(x) for x in rg.get("hkl", []))
-            if rg.get("class") == "not measurable":
-                rows.append(f"{h}: not measurable ({rg.get('reason', '')})")
+            shared = f" [same position as {rg['shared_with']}]" if rg.get("shared_with") else ""
+            if rg.get("class") in ("not measurable", "not found"):
+                rows.append(f"{h}: {rg['class']} ({rg.get('reason', '')}){shared}")
                 continue
             ge = rg.get("grain_estimate")
             rows.append(f"{h}: {rg['class']} — CV {rg['cv']:.2f}, median/mean {rg['median_over_mean']:.2f}, "
                         f"slow-variance share {rg['lowfreq_fraction']:.2f}, spots {rg['n_spots']}"
                         + (f", grain ≈ {ge['grain_diameter_um']:.0f} µm"
                            + (" (lower bound: spots overlap)" if ge.get("lower_bound_only") else "")
-                           if ge else ""))
-        finds.append(Finding(title=f"{ph['name']}: {ph['class']} ({ph.get('matched_rings', 0)} rings matched)",
+                           if ge else "") + shared)
+        finds.append(Finding(title=f"{ph['name']}: {ph['class']} ({ph.get('matched_rings', 0)} own rings measured)",
                              body="; ".join(rows) or "no ring of this phase found",
                              severity="solid" if not str(ph["class"]).startswith("mixed") else "warn",
                              tag="classify"))
+    for w in res.get("warnings", []):
+        finds.append(Finding(title="Check before trusting the call", body=w, severity="warn", tag="classify"))
     finds.append(Finding(title="Thresholds are provisional",
                          body="Decision thresholds: " + ", ".join(f"{k} {v}" for k, v in res.get("thresholds", {}).items())
                               + ". To be calibrated against the 2018 internal_dec18 HEDM answer key.",
