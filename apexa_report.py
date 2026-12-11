@@ -698,6 +698,11 @@ def _plate_providers():
         out.append(integration_plates)
     except Exception:
         pass
+    try:
+        from apexa_workflow_plates import PROVIDERS
+        out.extend(PROVIDERS)
+    except Exception:
+        pass
     return out
 
 
