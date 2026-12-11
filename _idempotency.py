@@ -225,6 +225,15 @@ def idempotent(tool, anchor, salient, resume_keys=("resume_from",), engine_ident
                 reserve = bool(anchor_dir)
             if not reserve:
                 return await fn(*args, **call_kwargs)
+            # An output folder that cannot be created is the caller's error, not
+            # a crash: say so (with the path) and run nothing.
+            try:
+                Path(anchor_dir).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                return json.dumps({"tool": tool, "status": "error", "nothing_was_run": True,
+                                   "error": (f"Cannot create the output folder {anchor_dir}: "
+                                             f"{exc.strerror or exc}. Check the path exists and "
+                                             "is writable by this account, or choose another.")})
             # Cache setup errors may bypass reuse, but never catch the tool's
             # exception and execute it a second time.
             async with _reservation(anchor_dir):
