@@ -12,6 +12,7 @@ import json
 import os
 import re
 import tempfile
+import socket
 import time
 import uuid
 from contextlib import contextmanager
@@ -36,6 +37,20 @@ class SessionBusy(SessionConflict):
     pass
 
 
+def _busy_message(stream) -> str:
+    msg = ("This session is in use by another CLI or WebUI request. Wait for that "
+           "turn to finish, then reload the session.")
+    try:
+        stream.seek(0)
+        holder = stream.read(200).decode(errors="replace").strip()
+    except OSError:
+        holder = ""
+    if holder.startswith("pid="):
+        msg += (f" Holder: {holder}. If that process is an old APEXA you no longer "
+                "need, quitting it (or `kill <pid>`) releases the session.")
+    return msg
+
+
 @contextmanager
 def file_lock(path: Path, *, blocking=True):
     """Process-scoped advisory lock on local Mac, Linux and Windows filesystems."""
@@ -54,13 +69,20 @@ def file_lock(path: Path, *, blocking=True):
                     if exc.errno not in (13, 11, 36):
                         raise
                     if not blocking:
-                        raise SessionBusy("This session is in use by another CLI or WebUI request. Wait for that turn to finish, then reload the session.") from exc
+                        raise SessionBusy(_busy_message(stream)) from exc
                     time.sleep(0.02)
         else:
             try:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
             except BlockingIOError as exc:
-                raise SessionBusy("This session is in use by another CLI or WebUI request. Wait for that turn to finish, then reload the session.") from exc
+                raise SessionBusy(_busy_message(stream)) from exc
+        if os.name != "nt":
+            try:   # record the holder so a refused caller can be told who it is
+                stream.seek(0); stream.truncate()
+                stream.write(f"pid={os.getpid()} host={socket.gethostname()} since={time.strftime('%Y-%m-%d %H:%M:%S')}\n".encode())
+                stream.flush()
+            except OSError:
+                pass
         try:
             yield
         finally:

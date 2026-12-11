@@ -21,3 +21,21 @@ def test_unwritable_output_folder_is_an_error_not_a_crash(tmp_path):
         os.chmod(locked, 0o700)
     assert out["status"] == "error" and out["nothing_was_run"] and "locked/new" in out["error"]
     assert not calls
+
+
+def test_busy_session_names_the_holder(tmp_path):
+    import os, pytest
+    from apexa_sessions import file_lock, SessionBusy
+    import subprocess, sys, time
+    lock = tmp_path / "x.turn.lock"
+    child = subprocess.Popen([sys.executable, "-c",
+        "import sys,time; sys.path.insert(0, %r); from apexa_sessions import file_lock; from pathlib import Path\n"
+        "with file_lock(Path(%r)):\n print('held', flush=True); time.sleep(5)" % (os.getcwd(), str(lock))],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == "held"
+        with pytest.raises(SessionBusy, match=f"pid={child.pid}"):
+            with file_lock(lock, blocking=False):
+                pass
+    finally:
+        child.kill()
