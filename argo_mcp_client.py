@@ -2075,9 +2075,14 @@ class APEXAClient:
             if not _dg.data_write_allowed():
                 _out_arg_names = ("result_folder", "output_dir", "output_folder",
                                   "output_file", "scan_work_dir", "work_dir",
-                                  "out_dir", "out_root", "file_path")
+                                  "out_dir", "out_root")
                 _write_targets = [arguments[k] for k in _out_arg_names
                                   if isinstance(arguments.get(k), str) and arguments.get(k)]
+                # file_path is a WRITE target only for write_file; read_file,
+                # read_document and get_file_info take the same name for a path they
+                # only read (blocking them sent the agent to raw `ls` instead).
+                if tool_name == "write_file" and isinstance(arguments.get("file_path"), str):
+                    _write_targets.append(arguments["file_path"])
                 # write_file's target is file_path (already in the list). For a raw
                 # shell command, only WRITE-POSITION tokens count — a data/ path given
                 # as a read INPUT (e.g. `--dataFile /…/data/foo.h5`) is legitimate and

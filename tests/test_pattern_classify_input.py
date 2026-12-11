@@ -29,3 +29,15 @@ def test_whole_file_when_count_is_zero(tmp_path):
     assert PC._needed_bytes(str(src), 0, 0) == 0
     out = PC._decompress(str(src), str(tmp_path / "in"), 0)
     assert np.fromfile(out, "<u2").size == 4096 + 2 * 2048 * 2048
+
+
+def test_ge_frame_interval_for_midas_reader(tmp_path):
+    from apexa_calibration_io import selected_source
+    hdr = np.arange(4096, dtype="<u2")
+    data = np.stack([np.full((2048, 2048), i + 1, "<u2") for i in range(4)])
+    src = tmp_path / "s_000001.ge3"
+    src.write_bytes(hdr.tobytes() + data.tobytes())
+    with selected_source(str(src), data_loc="exchange/data", skip_frame=2, frame_count=1) as (p, skip, rec):
+        raw = np.fromfile(p, "<u2")
+        assert skip == 0 and p.endswith(".ge3") and rec["frame_indices"] == [2]
+        assert (raw[:4096] == hdr).all() and raw.size == 4096 + 2048 * 2048 and raw[4096] == 3

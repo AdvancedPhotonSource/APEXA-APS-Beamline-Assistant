@@ -9,6 +9,15 @@ from pathlib import Path
 import tempfile
 
 
+_GE_HEADER = 8192
+_GE_FRAME = 2048 * 2048 * 2
+
+
+def _is_ge(path: Path) -> bool:
+    import re
+    return bool(re.fullmatch(r'\.ge\d?', path.suffix.lower()))
+
+
 @contextmanager
 def selected_source(path, *, data_loc, skip_frame=0, frame_count=0, frame_reduce='median'):
     if skip_frame < 0 or frame_count < 0:
@@ -18,9 +27,30 @@ def selected_source(path, *, data_loc, skip_frame=0, frame_count=0, frame_reduce
     source = Path(path).resolve()
     record = {'source': str(source), 'data_loc': data_loc, 'skip_frame': skip_frame,
               'frame_count_requested': frame_count, 'frame_reduce': frame_reduce}
+    if _is_ge(source) and frame_count:
+        # A GE file is an 8192-byte header plus fixed 2048x2048 uint16 frames, so a
+        # frame interval is a byte range: copy header + those frames to scratch and
+        # let MIDAS read that shorter file exactly as it reads the original.
+        size = source.stat().st_size
+        total, rem = divmod(size - _GE_HEADER, _GE_FRAME)
+        if rem or total < 1:
+            raise ValueError(f'{source.name}: {size} bytes is not a GE header plus whole 2048x2048 frames')
+        stop = skip_frame + frame_count
+        if skip_frame >= total or stop > total:
+            raise ValueError(f'Requested frames [{skip_frame}, {stop}) exceed {total} frames')
+        record.update(source_frames=total, frame_indices=list(range(skip_frame, stop)),
+                      selected_frames=frame_count)
+        with tempfile.TemporaryDirectory(prefix='apexa_calibration_frames_') as scratch:
+            selected = Path(scratch) / f'selected{"".join(source.suffixes[-1:])}'
+            with open(source, 'rb') as src, open(selected, 'wb') as out:
+                out.write(src.read(_GE_HEADER))
+                src.seek(_GE_HEADER + skip_frame * _GE_FRAME)
+                out.write(src.read(frame_count * _GE_FRAME))
+            yield str(selected), 0, record
+        return
     if source.suffix.lower() not in ('.h5', '.hdf5', '.hdf', '.nxs'):
         if frame_count:
-            raise ValueError('A bounded frame_count currently requires HDF5 input')
+            raise ValueError('A bounded frame_count needs HDF5 or GE input')
         record['frame_indices'] = None
         yield str(source), skip_frame, record
         return
