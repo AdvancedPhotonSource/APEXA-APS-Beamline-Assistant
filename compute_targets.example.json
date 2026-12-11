@@ -5,7 +5,8 @@
     "  Host pioneer.xray.aps.anl.gov",
     "      User <your-login>",
     "Queue limits are read live from the scheduler; 'queues' below is only an offline fallback.",
-    "califone limits: qstat -Qf on pioneer, 2026-12-10 (the Califone guide's table is older: it says cpu_only 48 h, training 4 GPUs)."
+    "califone limits: qstat -Qf on pioneer, 2026-12-10. Written sources disagree with the server and each other (guide: cpu_only 48 h, training 4 GPUs; califone skill Aug-2026: cpu_only 24 h, an interactive queue). Live wins.",
+    "GPU queues allow one running job per user (max_run=1), so a GPU sweep runs serially."
   ],
   "targets": {
     "califone": {
@@ -13,6 +14,7 @@
       "submit_host": "pioneer.xray.aps.anl.gov",
       "description": "XSD shared CPU/GPU server, PBS Pro from pioneer. No internet; sees /gdata. ssh to califone itself is disabled. Shared resource: clean up /local and /scratch.",
       "default_queue": "cpu_only",
+      "scheduler_bin": "/opt/pbs/bin",
       "locked_queues": ["integration"],
       "internet": false,
       "job_dir": "apexa_jobs",

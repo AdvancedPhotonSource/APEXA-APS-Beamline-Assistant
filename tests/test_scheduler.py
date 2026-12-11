@@ -142,3 +142,31 @@ def test_offline_risks_flagged(registry, monkeypatch):
     r = S.submit("califone", "pip install torch && python a.py", dry_run=True)
     assert r["status"] == "dry_run" and any("installs packages" in w for w in r["warnings"])
     assert S.offline_risks("midas-integrate-v2 p.txt --image f.tif") == []
+
+
+def test_usage_and_memory_warning(registry, monkeypatch):
+    job = {"Jobs": {"9.p": {"job_state": "F", "Exit_status": 137,
+                            "resources_used": {"mem": "63gb", "walltime": "00:10:00"},
+                            "Resource_List": {"mem": "64gb", "ncpus": 8}}}}
+    monkeypatch.setattr(S, "remote_run", fake_remote([("qstat -fx", json.dumps(job))], []))
+    st = S.status("califone", "9.p")
+    assert st["state"] == "failed" and "out-of-memory" in st["memory_warning"]
+    assert st["usage"]["mem"] == {"used": "63gb", "requested": "64gb"}
+
+
+def test_purged_job_known_to_ledger_is_gone_not_error(registry, monkeypatch):
+    (Path(S._job_ledger())).write_text(json.dumps({"target": "califone", "job_id": "7.p", "log_file": "/h/x.log"}) + "\n")
+    def run(host, command, **kw):
+        if "qstat -fx" in command:
+            return {"success": False, "return_code": 153, "stdout": "", "stderr": "qstat: Unknown Job Id 7.p"}
+        return {"success": True, "return_code": 0, "stdout": "APEXA job end rc=0\n", "stderr": ""}
+    monkeypatch.setattr(S, "remote_run", run)
+    st = S.status("califone", "7.p")
+    assert st["state"] == "gone" and "rc=0" in st["log_tail"]
+
+
+def test_scheduler_bin_prefixes_path(monkeypatch):
+    seen = []
+    monkeypatch.setattr(S, "remote_run", lambda h, c, **k: seen.append(c) or {"success": True, "stdout": ""})
+    S._run({"submit_host": "h", "scheduler_bin": "/opt/pbs/bin"}, "qstat")
+    assert seen[0].startswith("export PATH=/opt/pbs/bin:$PATH; qstat")

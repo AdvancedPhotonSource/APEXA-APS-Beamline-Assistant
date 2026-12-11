@@ -113,6 +113,10 @@ def mem_gb(value: Any) -> Optional[float]:
 # ── live queue limits ───────────────────────────────────────────────────────
 
 def _run(target: Dict[str, Any], command: str, timeout: int = 60) -> Dict[str, Any]:
+    # A non-interactive ssh on pioneer lacks /opt/pbs/bin unless the login
+    # profile adds it; scheduler_bin makes that explicit rather than lucky.
+    if target.get("scheduler_bin"):
+        command = f"export PATH={shlex.quote(target['scheduler_bin'])}:$PATH; {command}"
     return remote_run(target["submit_host"], command, timeout=timeout)
 
 
@@ -374,6 +378,14 @@ def status(target_name: str, job_id: str, *, log_lines: int = 20) -> Dict[str, A
     jid = shlex.quote(job_id)
     if target["scheduler"] == "pbs":
         r = _run(target, f"qstat -fx -F json {jid}")
+        if not r.get("success") and "Unknown Job Id" in (r.get("stderr") or "") and _ledger_log(target_name, job_id):
+            # Finished jobs age out of PBS history; APEXA's ledger proves it existed.
+            info = {"state": "gone", "note": "Job left the scheduler's history (finished "
+                    "and purged). Exit status is no longer available; read the log."}
+            log = _ledger_log(target_name, job_id)
+            t = _run(target, f"tail -n {int(log_lines)} {shlex.quote(log)} 2>/dev/null")
+            return {"status": "ok", "target": target_name, "job_id": job_id, **info,
+                    "log_file": log, "log_tail": t.get("stdout") or ""}
         if not r.get("success"):
             return {"status": "error", "job_id": job_id, "error": _ssh_error(target, r)}
         jobs = json.loads(r["stdout"]).get("Jobs", {})
@@ -385,6 +397,13 @@ def status(target_name: str, job_id: str, *, log_lines: int = 20) -> Dict[str, A
                 "exit_status": j.get("Exit_status"),
                 "walltime_used": (j.get("resources_used") or {}).get("walltime"),
                 "comment": j.get("comment")}
+        used, asked = j.get("resources_used") or {}, j.get("Resource_List") or {}
+        info["usage"] = {k: {"used": used.get(k), "requested": asked.get(k)}
+                         for k in ("mem", "ncpus", "ngpus", "walltime") if used.get(k) or asked.get(k)}
+        mu, ma = mem_gb(used.get("mem")), mem_gb(asked.get("mem"))
+        if mu and ma and mu >= 0.95 * ma:
+            info["memory_warning"] = (f"used {mu:.1f} of {ma:.1f} GB requested; a non-zero exit "
+                                      "here is likely out-of-memory - raise mem_gb")
     else:
         r = _run(target, f"sacct -j {jid} -n -P -X -o State,ExitCode,Elapsed,NodeList,Partition")
         if not r.get("success") or not r["stdout"].strip():
