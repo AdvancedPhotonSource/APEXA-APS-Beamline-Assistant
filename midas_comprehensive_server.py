@@ -10392,14 +10392,16 @@ async def classify_diffraction_pattern(
     beam_v_um: float = 0.0,
     thickness_um: float = 0.0,
     omega_range_deg: float = 0.0,
+    acceptance_deg: float = -1.0,
 ) -> str:
     """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
 
     J. Almer's decision tree: below threshold (stop) / amorphous (PDF) /
     crystalline -> phases from d-spacings -> per phase and per ring, spotty
     (grain-resolved HEDM) vs smooth (powder/Rietveld) vs textured. For a spotty
-    ring with beam size and thickness given, a rough grain size for a
-    NON-rotating measurement from Poisson spot counting. Rings are located with
+    ring with beam size and thickness given, a rough grain size from Poisson spot
+    counting -- only where spots are resolved (the ring returns to background
+    between them); overlapped rings say so instead of giving a number. Rings are located with
     MIDAS's forward geometry from the calibrated parameter file (tilts,
     distortion, ImTransOpt); without MIDAS it falls back to beam-centre +
     distance geometry and says so. Thresholds are provisional (returned).
@@ -10420,6 +10422,12 @@ async def classify_diffraction_pattern(
         eta_bin_deg: azimuthal bin (adaptively widened to ~60 pixels per bin).
         beam_h_um, beam_v_um, thickness_um: illuminated volume for the grain estimate.
         omega_range_deg: rotation covered by the averaged frames (0 = still frame).
+        acceptance_deg: angular acceptance (divergence + mosaic + energy spread) if
+            measured; -1 = unknown (not guessed: still frames then give no grain
+            size, rotations give a lower bound).
+
+    Comparing several files: present all of them in ONE table (file, ring, class,
+    spots, grain size or the reason there is none) from these results.
     """
     try:
         import apexa_pattern_classify as PC
@@ -10437,14 +10445,22 @@ async def classify_diffraction_pattern(
             str(od), phases=phases, dark_file=dark_file, skip_frame=int(skip_frame),
             frame_count=int(frame_count), eta_bin_deg=float(eta_bin_deg),
             beam_um=(float(beam_h_um), float(beam_v_um)), thickness_um=float(thickness_um),
-            omega_range_deg=float(omega_range_deg), geometry_runner=run_geometry)
+            omega_range_deg=float(omega_range_deg),
+            acceptance_deg=float(acceptance_deg) if float(acceptance_deg) >= 0 else None,
+            geometry_runner=run_geometry)
         brief = {k: res.get(k) for k in ("category", "recommendation", "geometry", "outputs",
                                           "frames", "wavelength_A")}
         brief["phases"] = [{"name": p["name"], "class": p["class"],
                             "matched_rings": p.get("matched_rings"),
                             "grain_diameter_um_median": p.get("grain_diameter_um_median"),
-                            "rings": [{k: r.get(k) for k in ("hkl", "class", "cv", "median_over_mean",
-                                                              "lowfreq_fraction", "n_spots", "coverage")}
+                            "rings": [{**{k: r.get(k) for k in ("hkl", "class", "cv", "median_over_mean",
+                                                                 "lowfreq_fraction", "n_spots", "coverage",
+                                                                 "spot_counting", "n_spots_corrected",
+                                                                 "grain_estimate_unavailable")},
+                                       "grain_estimate": {k: r["grain_estimate"].get(k) for k in
+                                                          ("grain_diameter_um", "diameter_is_lower_bound",
+                                                           "window_deg", "assumption")}
+                                       if r.get("grain_estimate") else None}
                                       for r in p.get("rings", [])]}
                            for p in res.get("phases", [])]
         brief["sharp_peaks_d_A"] = [round(p["d_A"], 4) for p in res.get("peaks", [])][:40]

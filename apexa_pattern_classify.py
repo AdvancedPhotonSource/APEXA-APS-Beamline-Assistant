@@ -40,7 +40,6 @@ THRESHOLDS = {
     "texture_median_mean": 0.6, # median/mean at or above this keeps it 'textured', not 'spotty'
     "spot_sigma": 5.0,          # azimuthal bin above ring median by this many sigma = spot
     "ring_snr_min": 3.0,        # ring mean / noise below this: not measurable
-    "overlap_fraction": 0.3,    # spot fraction above this: grain count is a lower bound, diameter an upper bound
     "amorphous_q_min": 1.0,     # 1/A; broad features below this are small-angle, beamstop or air
                                 # scatter, not an amorphous structure peak (internal_dec18 LSHR:
                                 # humps at Q 0.55 and 1.6 inside the first ring were called amorphous)
@@ -292,8 +291,20 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
     thr = med + THRESHOLDS["spot_sigma"] * max(sig, 1e-12)
     above = np.where(ok, prof > thr, False)
     runs = int(np.sum(above & ~np.roll(above, 1)))
+    # Spots can be counted only where the ring returns to background between them.
+    # The same detection level decides both: if the ring's floor (median) is itself
+    # above spot_sigma x noise, the "spots" are fluctuations on continuous
+    # diffraction and their number says nothing about grains.
+    floor_sigma = med / sig if sig > 0 else float("inf")
+    frac = float(above[ok].mean())
+    resolved = floor_sigma <= THRESHOLDS["spot_sigma"]
+    # Randomly placed spots merge: with a covered fraction f, the separate runs seen
+    # are n (1 - f) (Poisson coverage), so n = runs / (1 - f).
+    n_corr = runs / (1.0 - frac) if resolved and frac < 1.0 else None
     out.update(cv=cv, median_over_mean=med / mean, lowfreq_fraction=lowf,
-               spot_fraction=float(above[ok].mean()), n_spots=runs,
+               spot_fraction=frac, n_spots=runs, floor_sigma=floor_sigma,
+               spot_counting="resolved" if resolved else "overlapped",
+               n_spots_corrected=n_corr,
                kurtosis=float(np.mean((p - mean) ** 4) / var**2 - 3) if var > 0 else 0.0)
     if cv < THRESHOLDS["smooth_cv"]:
         out["class"] = "smooth"
@@ -306,18 +317,38 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
 
 def grain_size_estimate(n_spots: int, multiplicity: int, two_theta_deg: float,
                         coverage: float, volume_um3: float, omega_range_deg: float,
-                        intrinsic_deg: float = 0.05) -> Optional[Dict[str, float]]:
-    """Poisson counting for a non-rotating sample: a grain diffracts into a ring when
-    one of its m plane normals lies within the angular acceptance Delta, so the
+                        acceptance_deg: Optional[float] = None) -> Dict[str, Any]:
+    """Poisson counting: a grain diffracts into a ring when one of its m plane
+    normals lies within the angular window Delta = omega range + acceptance, so the
     diffracting fraction is p = m cos(theta) Delta / 2 (random texture). Grains in
-    the beam N = n_spots / (p * coverage); grain diameter from V / N."""
-    if n_spots < 1 or volume_um3 <= 0 or multiplicity < 1 or coverage <= 0:
-        return None
-    delta = math.radians(max(omega_range_deg, 0.0) + intrinsic_deg)
+    the beam N = n_spots / (p * coverage); grain diameter from V / N.
+
+    ``acceptance_deg`` (beam divergence + mosaic spread + energy spread) is not
+    guessed. Unknown on a still frame -> no estimate (the window would be all
+    assumption). Unknown with rotation -> the rotation alone is used and the
+    diameter is a LOWER bound (a wider true window means fewer, larger grains).
+    Returns {"grain_diameter_um": ...} or {"unavailable": reason}."""
+    if not n_spots or n_spots <= 0 or volume_um3 <= 0 or multiplicity < 1 or coverage <= 0:
+        return {"unavailable": "no spots, volume or ring coverage to count from"}
+    om = max(omega_range_deg, 0.0)
+    if acceptance_deg is None and om == 0:
+        return {"unavailable": "still frame with unknown angular acceptance: the diffracting "
+                               "window, and so the grain size, would be pure assumption "
+                               "(pass acceptance_deg, or use a rotation of known range)"}
+    acc = float(acceptance_deg) if acceptance_deg is not None else 0.0
+    if om + acc <= 0:
+        return {"unavailable": "zero angular window"}
+    delta = math.radians(om + acc)
     p = multiplicity * math.cos(math.radians(two_theta_deg / 2)) * delta / 2
     n_grains = n_spots / (p * coverage)
     d = (6 * volume_um3 / (math.pi * n_grains)) ** (1 / 3)
-    return {"diffracting_fraction": p, "grains_in_beam": n_grains, "grain_diameter_um": d}
+    out = {"diffracting_fraction": p, "grains_in_beam": n_grains, "grain_diameter_um": d,
+           "window_deg": om + acc, "omega_range_deg": om, "acceptance_deg": acceptance_deg,
+           "diameter_is_lower_bound": acceptance_deg is None}
+    if acceptance_deg is None:
+        out["assumption"] = (f"angular acceptance unknown, window = rotation {om:g} deg only; "
+                             "a true acceptance a raises the diameter by ((omega+a)/omega)^(1/3)")
+    return out
 
 
 # ── the decision ────────────────────────────────────────────────────────────
@@ -326,7 +357,7 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
              wavelength_A: float, lsd_um: float, px_um: float,
              phases: Sequence[Dict[str, Any]] = (), eta_bin_deg: float = 0.25,
              beam_um: Tuple[float, float] = (0.0, 0.0), thickness_um: float = 0.0,
-             omega_range_deg: float = 0.0) -> Dict[str, Any]:
+             omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None) -> Dict[str, Any]:
     def tth(r_px):
         return math.degrees(math.atan(r_px * px_um / lsd_um))
 
@@ -425,17 +456,25 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             m = ring_metrics(aprof, noise, ebin)
             m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
                      multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]))
-            if m.get("class") == "spotty" and beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0:
-                g = grain_size_estimate(m["n_spots"], rg["multiplicity"], rg["two_theta_deg"],
-                                        m["coverage"], beam_um[0] * beam_um[1] * thickness_um,
-                                        omega_range_deg)
-                if g:
-                    # Overlapping spots merge, so the counted grains are a lower bound
-                    # and the diameter derived from them is an UPPER bound.
-                    overlap = m["spot_fraction"] > THRESHOLDS["overlap_fraction"]
-                    g["grain_count_is_lower_bound"] = overlap
-                    g["diameter_is_upper_bound"] = overlap
-                    m["grain_estimate"] = g
+            if m.get("class") == "spotty":
+                if not (beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0):
+                    m["grain_estimate_unavailable"] = "beam size and thickness not given"
+                elif m.get("spot_counting") != "resolved":
+                    m["grain_estimate_unavailable"] = (
+                        f"spots overlap into continuous diffraction (ring floor "
+                        f"{m['floor_sigma']:.0f}x noise): counting cannot resolve grains; "
+                        "use a smaller beam, fewer frames, or FF-HEDM")
+                else:
+                    g = grain_size_estimate(m["n_spots_corrected"], rg["multiplicity"],
+                                            rg["two_theta_deg"], m["coverage"],
+                                            beam_um[0] * beam_um[1] * thickness_um,
+                                            omega_range_deg, acceptance_deg)
+                    if "unavailable" in g:
+                        m["grain_estimate_unavailable"] = g["unavailable"]
+                    else:
+                        g["n_spots_counted"] = m["n_spots"]
+                        g["n_spots_corrected"] = m["n_spots_corrected"]
+                        m["grain_estimate"] = g
             m["_profile"] = aprof
             ring_out.append(m)
         # Predicted but no peak within tolerance: listed, never silently dropped.
@@ -585,7 +624,8 @@ def _read_frames_basic(path, skip, count):
 def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
                 dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                 eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
-                omega_range_deg: float = 0.0, data_loc: str = "exchange/data",
+                omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
+                data_loc: str = "exchange/data",
                 geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
     import json
     import os
@@ -625,7 +665,8 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
     valid = ~mask & (R > 0)
     res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
                    phases=parse_phases(phases), eta_bin_deg=eta_bin_deg, beam_um=tuple(beam_um),
-                   thickness_um=thickness_um, omega_range_deg=omega_range_deg)
+                   thickness_um=thickness_um, omega_range_deg=omega_range_deg,
+                   acceptance_deg=acceptance_deg)
     res.update(image_file=image_file, param_file=param_file, geometry=geometry_note,
                frames={"skip": skip_frame, "count": frame_count or "all"},
                wavelength_A=wl, lsd_um=lsd, px_um=px)
@@ -746,9 +787,11 @@ def classification_plates(run_dir: str):
             rows.append(f"{h}: {rg['class']} — CV {rg['cv']:.2f}, median/mean {rg['median_over_mean']:.2f}, "
                         f"slow-variance share {rg['lowfreq_fraction']:.2f}, spots {rg['n_spots']}"
                         + (f", grain ≈ {ge['grain_diameter_um']:.0f} µm"
-                           + (" (upper bound: spots overlap, so grains are undercounted)"
-                              if ge.get("diameter_is_upper_bound") else "")
-                           if ge else "") + shared)
+                           + (" (lower bound: angular acceptance unknown)"
+                              if ge.get("diameter_is_lower_bound") else "")
+                           if ge else (f", no grain size: {rg['grain_estimate_unavailable']}"
+                                       if rg.get("grain_estimate_unavailable") else ""))
+                        + shared)
         finds.append(Finding(title=f"{ph['name']}: {ph['class']} ({ph.get('matched_rings', 0)} own rings measured)",
                              body="; ".join(rows) or "no ring of this phase found",
                              severity="solid" if not str(ph["class"]).startswith("mixed") else "warn",

@@ -1,6 +1,7 @@
 """Pattern classification on synthetic calibrated frames (J. Almer's decision tree)."""
 from __future__ import annotations
 
+import pytest
 import math
 import sys
 from pathlib import Path
@@ -147,3 +148,43 @@ def test_wiggle_on_falling_flank_terminates_and_keeps_the_peak():
     prof[95:110] = [1.5, 4, 25, 54, 36, 16, 5, 1.5, 1.2, 1.1, 1.13, 1.08, 1.06, 1.04, 1.02]
     pk = C.find_peaks(r, prof, 0.7, 5.0, np.full(200, 4000))
     assert sum(abs(p["r_px"] - 98.5) < 1 for p in pk) == 1
+
+
+def _azimuth(floor, n_spots, nb=1440, height=5.0, width=3, noise=0.1, seed=0):
+    rng = np.random.default_rng(seed)
+    prof = floor + rng.normal(0, noise, nb)
+    for c in rng.choice(nb, n_spots, replace=False):
+        prof[c:c + width] += height
+    return prof, np.full(nb, noise)
+
+
+def test_spots_on_a_diffracting_floor_are_not_counted_as_grains():
+    """When the ring never returns to background between spots, the runs above the
+    threshold are fluctuations of overlapped spots, not grains."""
+    prof, noise = _azimuth(floor=20.0, n_spots=100)
+    m = C.ring_metrics(prof, noise, 0.25)
+    assert m["class"] == "spotty" and m["spot_counting"] == "overlapped"
+    assert m["n_spots_corrected"] is None
+
+
+def test_resolved_spot_count_is_corrected_for_random_overlap():
+    prof, noise = _azimuth(floor=0.0, n_spots=200)
+    m = C.ring_metrics(prof, noise, 0.25)
+    assert m["spot_counting"] == "resolved"
+    f = m["spot_fraction"]
+    assert m["n_spots_corrected"] == pytest.approx(m["n_spots"] / (1 - f))
+    # coverage correction recovers the true number better than the raw run count
+    assert abs(m["n_spots_corrected"] - 200) < abs(m["n_spots"] - 200)
+
+
+def test_grain_size_needs_a_known_angular_window():
+    args = dict(n_spots=50, multiplicity=8, two_theta_deg=6.0, coverage=1.0, volume_um3=2.5e6)
+    still = C.grain_size_estimate(**args, omega_range_deg=0.0)
+    assert "unavailable" in still and "acceptance" in still["unavailable"]
+    rot = C.grain_size_estimate(**args, omega_range_deg=1.0)
+    assert rot["diameter_is_lower_bound"] and "assumption" in rot
+    known = C.grain_size_estimate(**args, omega_range_deg=1.0, acceptance_deg=0.05)
+    assert not known["diameter_is_lower_bound"]
+    assert known["grain_diameter_um"] / rot["grain_diameter_um"] == pytest.approx(1.05 ** (1 / 3))
+    still_known = C.grain_size_estimate(**args, omega_range_deg=0.0, acceptance_deg=0.05)
+    assert still_known["grain_diameter_um"] > 0
