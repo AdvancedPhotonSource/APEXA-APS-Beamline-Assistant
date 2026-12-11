@@ -307,7 +307,7 @@ def submit(target_name: str, command: str, *, queue: str = "", ncpus: int = 1,
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     job_dir = target.get("job_dir", "apexa_jobs").rstrip("/")
-    if not job_dir.startswith("/") and not dry_run:
+    if not job_dir.startswith("/"):
         # #PBS -o / --output need an absolute path; the scheduler expands nothing.
         h = _run(target, 'printf %s "$HOME"', timeout=30)
         home = (h.get("stdout") or "").strip()
