@@ -1282,6 +1282,41 @@ async def run_remote_command(command: str, host: str = "", remote_dir: str = Non
         return format_result({"success": False, "status": "error", "error": f"Error executing remote command: {exc}"})
 
 
+# ── The account's own processes (apexa_processes) ───────────────────────────
+
+@mcp.tool()
+async def list_processes(match: str = "", host: str = "", all_kinds: bool = False) -> str:
+    """List this account's MIDAS and APEXA processes (pid, parent, elapsed time,
+    CPU %, memory GB, command) on this host or `host` over SSH. Marks APEXA's own
+    process chain and any process holding an APEXA session lock (the cause of
+    'This session is in use'). `match` filters by command substring; all_kinds
+    also lists unrelated processes. Use before stop_process to pick the pid."""
+    import apexa_processes as P
+    try:
+        return format_result(await asyncio.to_thread(P.list_processes, match, host, all_kinds))
+    except Exception as exc:
+        return format_result({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
+
+
+@mcp.tool()
+async def stop_process(pid: int, reason: str, signal: str = "TERM", host: str = "",
+                       include_children: bool = True) -> str:
+    """Stop one of this account's processes (a stuck or unwanted MIDAS run, an old
+    APEXA client holding a session) after the user approves. Signals its child
+    processes first unless include_children=False. Refuses other accounts'
+    processes and APEXA's own chain. TERM first; KILL only if TERM did not work
+    and the user agrees. Report only what this returns."""
+    import apexa_processes as P
+    try:
+        out = await asyncio.to_thread(P.stop_process, pid, signal=signal, host=host,
+                                      include_children=include_children)
+        return format_result({**out, "reason": reason})
+    except P.ProcessError as exc:
+        return format_result({"status": "refused", "nothing_was_run": True, "error": str(exc)})
+    except Exception as exc:
+        return format_result({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
+
+
 # ── Shared compute: batch queues on other machines (apexa_scheduler) ─────────
 # califone behind pioneer's PBS queues, ALCF Polaris, Slurm clusters. Targets
 # come from compute_targets.json; login identity from ~/.ssh/config.

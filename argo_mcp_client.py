@@ -1483,6 +1483,19 @@ def _is_delete_command(cmd: str) -> bool:
     return bool(_DELETE_CMD_RE.search(cmd or ""))
 
 
+# Same command-position rule for signalling processes. `kill` is a shell builtin
+# the command policy always allows, so without this a model could stop any
+# process the account owns (a colleague's MIDAS run, the beamline GUI) unasked.
+_KILL_CMD_RE = re.compile(
+    r'(?:^|[;&|`\n(]|\bxargs\s+(?:-\S+\s+)*|-\w*c\s*["\']?)\s*(kill|pkill|killall)\b',
+    re.I,
+)
+
+
+def _is_kill_command(cmd: str) -> bool:
+    return bool(_KILL_CMD_RE.search(cmd or ""))
+
+
 def unknown_tool_arguments(available_tools, tool_name: str, arguments: Dict[str, Any]):
     """Return (unknown argument names, accepted names) for a tool with a closed schema.
 
@@ -2001,6 +2014,30 @@ class APEXAClient:
                     return (f"⛔ Deletion NOT run ({reason}). The command `{_cmd}` was "
                             "blocked before execution. The files were NOT deleted. Do "
                             "not retry or claim success; ask the user how to proceed.")
+
+        # ===== PROCESS-STOP GATE =====
+        # Stopping a process is irreversible for that run and may belong to
+        # someone else's work on a shared host: same approval channel as deletion.
+        _stop_desc = ""
+        if tool_name == "stop_process":
+            _stop_desc = (f"stop pid {arguments.get('pid')} on {arguments.get('host') or 'this host'} "
+                          f"(signal {arguments.get('signal', 'TERM')}"
+                          f"{', with its child processes' if arguments.get('include_children', True) else ''})"
+                          f" — {arguments.get('reason') or 'no reason given'}")
+        elif tool_name in ("run_command", "run_remote_command") and _is_kill_command(str(arguments.get("command", ""))):
+            _stop_desc = str(arguments.get("command", ""))
+        if _stop_desc:
+            cb = self.permission_callback
+            approved = False
+            if cb is not None:
+                try:
+                    approved = bool(await cb("stop_process", arguments, _stop_desc))
+                except Exception as e:
+                    print(f"  \033[31m⛔ permission check failed ({e}); denying\033[0m")
+            if not approved:
+                reason = "no confirmation channel in this interface" if cb is None else "denied by user"
+                return (f"⛔ Process NOT stopped ({reason}): {_stop_desc}. Nothing was signalled. "
+                        "Do not claim it stopped; ask the user how to proceed.")
 
         # ===== BATCH-SUBMISSION GATE =====
         # A queued job spends a shared allocation (califone, Polaris) on someone
@@ -2631,8 +2668,9 @@ class APEXAClient:
             deletion gate in execute_tool_call. Runs on the same event loop as the
             in-flight query, so it truly blocks tool execution until the user answers.
             """
-            what = "submit a BATCH JOB" if tool_name == "submit_job" else "DELETE files"
-            verb = "submission" if tool_name == "submit_job" else "deletion"
+            what, verb = {"submit_job": ("submit a BATCH JOB", "submission"),
+                          "stop_process": ("STOP a process", "stopping it")}.get(
+                tool_name, ("DELETE files", "deletion"))
             print(f"\n  \033[33m⚠  APEXA wants to {what}:\033[0m\n     {command}")
             try:
                 ans = (await pt_session.prompt_async(f"  Proceed with {verb}? (y/N): ")).strip().lower()
