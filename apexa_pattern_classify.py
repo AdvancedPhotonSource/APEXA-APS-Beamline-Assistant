@@ -335,9 +335,12 @@ def grain_size_estimate(n_spots: int, multiplicity: int, two_theta_deg: float,
                         coverage: float, volume_um3: float, omega_range_deg: float,
                         acceptance_deg: Optional[float] = None) -> Dict[str, Any]:
     """Poisson counting: a grain diffracts into a ring when one of its m plane
-    normals lies within the angular window Delta = omega range + acceptance, so the
-    diffracting fraction is p = m cos(theta) Delta / 2 (random texture). Grains in
-    the beam N = n_spots / (p * coverage); grain diameter from V / N.
+    normals lies within the band swept around the Bragg condition, of average
+    angular width a + (2/pi) * omega_range: an acceptance a counts in full, a
+    rotation sweeps normals near the rotation axis slowly (|sin eta| on average 2/pi;
+    checked against MIDAS's forward model, midas-diffract). Diffracting fraction
+    p = m cos(theta) (a + 2 omega/pi) / 2 for random texture. Grains in the beam
+    N = n_spots / (p * coverage); grain diameter from V / N.
 
     ``acceptance_deg`` (beam divergence + mosaic spread + energy spread) is not
     guessed. Unknown on a still frame -> no estimate (the window would be all
@@ -352,18 +355,20 @@ def grain_size_estimate(n_spots: int, multiplicity: int, two_theta_deg: float,
                                "window, and so the grain size, would be pure assumption "
                                "(pass acceptance_deg, or use a rotation of known range)"}
     acc = float(acceptance_deg) if acceptance_deg is not None else 0.0
-    if om + acc <= 0:
+    window = acc + 2.0 / math.pi * om
+    if window <= 0:
         return {"unavailable": "zero angular window"}
-    delta = math.radians(om + acc)
+    delta = math.radians(window)
     p = multiplicity * math.cos(math.radians(two_theta_deg / 2)) * delta / 2
     n_grains = n_spots / (p * coverage)
     d = (6 * volume_um3 / (math.pi * n_grains)) ** (1 / 3)
     out = {"diffracting_fraction": p, "grains_in_beam": n_grains, "grain_diameter_um": d,
-           "window_deg": om + acc, "omega_range_deg": om, "acceptance_deg": acceptance_deg,
+           "window_deg": window, "omega_range_deg": om, "acceptance_deg": acceptance_deg,
            "diameter_is_lower_bound": acceptance_deg is None}
     if acceptance_deg is None:
-        out["assumption"] = (f"angular acceptance unknown, window = rotation {om:g} deg only; "
-                             "a true acceptance a raises the diameter by ((omega+a)/omega)^(1/3)")
+        out["assumption"] = (f"angular acceptance unknown, window = rotation {om:g} deg only "
+                             "(effective 2/pi of it); a true acceptance a raises the diameter by "
+                             "((2 omega/pi + a) / (2 omega/pi))^(1/3)")
     return out
 
 
@@ -373,7 +378,8 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
              wavelength_A: float, lsd_um: float, px_um: float,
              phases: Sequence[Dict[str, Any]] = (), eta_bin_deg: float = 0.25,
              beam_um: Tuple[float, float] = (0.0, 0.0), thickness_um: float = 0.0,
-             omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None) -> Dict[str, Any]:
+             omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
+             sample_width_um: Optional[float] = None) -> Dict[str, Any]:
     def tth(r_px):
         return math.degrees(math.atan(r_px * px_um / lsd_um))
 
@@ -459,7 +465,7 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                 missing.append(rg)
         if not matched:
             phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
-                                  "matched_rings": 0, "predicted_rings": len(rings),
+                                  "lattice": list(ph["lattice"]), "matched_rings": 0, "predicted_rings": len(rings),
                                   "rings_not_found": len(missing), "class": "absent",
                                   "rings": [{"hkl": list(rg["hkl"]), "d_A": rg["d_A"],
                                              "two_theta_deg": rg["two_theta_deg"],
@@ -481,7 +487,8 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             aprof, noise = ring_azimuth(img, R, eta, valid, r0, half_w, ebin, exclude=others)
             m = ring_metrics(aprof, noise, ebin)
             m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
-                     multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]))
+                     multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]),
+                     peak_fwhm_px=float(pk["fwhm_px"]))
             if m.get("class") == "spotty":
                 if not (beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0):
                     m["grain_estimate_unavailable"] = "beam size and thickness not given"
@@ -493,7 +500,9 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                 else:
                     g = grain_size_estimate(m["n_spots_corrected"], rg["multiplicity"],
                                             rg["two_theta_deg"], m["coverage"],
-                                            beam_um[0] * beam_um[1] * thickness_um,
+                                            # a beam wider than the sample lights only its width
+                                            (min(beam_um[0], sample_width_um) if sample_width_um
+                                             else beam_um[0]) * beam_um[1] * thickness_um,
                                             omega_range_deg, acceptance_deg)
                     if "unavailable" in g:
                         m["grain_estimate_unavailable"] = g["unavailable"]
@@ -534,7 +543,7 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                 f"mixed ({', '.join(f'{c}: {classes.count(c)}' for c in sorted(set(classes)))})")
         diam = [x["grain_estimate"]["grain_diameter_um"] for x in ring_out if x.get("grain_estimate")]
         phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
-                              "matched_rings": len(classes), "predicted_rings": len(rings),
+                              "lattice": list(ph["lattice"]), "matched_rings": len(classes), "predicted_rings": len(rings),
                               "rings_shared": sum(1 for x in ring_out if x.get("shared_with")),
                               "rings_not_found": len(missing),
                               "class": pclass, "rings": ring_out,
@@ -654,7 +663,7 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                 dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                 eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
                 omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
-                data_loc: str = "exchange/data",
+                sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
                 geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
     import json
     import os
@@ -695,10 +704,15 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
     res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
                    phases=parse_phases(phases), eta_bin_deg=eta_bin_deg, beam_um=tuple(beam_um),
                    thickness_um=thickness_um, omega_range_deg=omega_range_deg,
-                   acceptance_deg=acceptance_deg)
+                   acceptance_deg=acceptance_deg, sample_width_um=sample_width_um)
     res.update(image_file=image_file, param_file=param_file, geometry=geometry_note,
                frames={"skip": skip_frame, "count": frame_count or "all"},
-               wavelength_A=wl, lsd_um=lsd, px_um=px)
+               wavelength_A=wl, lsd_um=lsd, px_um=px,
+               # the measurement as given, so a later check (forward-model
+               # validation) reads it back instead of having it retyped
+               measurement={"beam_um": list(beam_um), "thickness_um": thickness_um,
+                            "sample_width_um": sample_width_um,
+                            "omega_range_deg": omega_range_deg, "acceptance_deg": acceptance_deg})
     # arrays for the report: preview, cake, radial profile, ring profiles
     step = max(1, img.shape[0] // 512)
     r_bins = np.arange(0, int(np.nanmax(R[valid])) + 2)

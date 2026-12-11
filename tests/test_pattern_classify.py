@@ -185,7 +185,8 @@ def test_grain_size_needs_a_known_angular_window():
     assert rot["diameter_is_lower_bound"] and "assumption" in rot
     known = C.grain_size_estimate(**args, omega_range_deg=1.0, acceptance_deg=0.05)
     assert not known["diameter_is_lower_bound"]
-    assert known["grain_diameter_um"] / rot["grain_diameter_um"] == pytest.approx(1.05 ** (1 / 3))
+    w = 2 / math.pi * 1.0
+    assert known["grain_diameter_um"] / rot["grain_diameter_um"] == pytest.approx(((w + 0.05) / w) ** (1 / 3))
     still_known = C.grain_size_estimate(**args, omega_range_deg=0.0, acceptance_deg=0.05)
     assert still_known["grain_diameter_um"] > 0
 

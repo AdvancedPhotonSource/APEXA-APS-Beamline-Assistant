@@ -10393,6 +10393,7 @@ async def classify_diffraction_pattern(
     thickness_um: float = 0.0,
     omega_range_deg: float = 0.0,
     acceptance_deg: float = -1.0,
+    sample_width_um: float = 0.0,
 ) -> str:
     """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
 
@@ -10421,6 +10422,8 @@ async def classify_diffraction_pattern(
             Only the frames used are decompressed from a .bz2.
         eta_bin_deg: azimuthal bin (adaptively widened to ~60 pixels per bin).
         beam_h_um, beam_v_um, thickness_um: illuminated volume for the grain estimate.
+        sample_width_um: sample width across the beam (0 = beam inside the sample);
+            a beam wider than the sample illuminates only the sample's width.
         omega_range_deg: rotation covered by the averaged frames (0 = still frame).
         acceptance_deg: angular acceptance (divergence + mosaic + energy spread) if
             measured; -1 = unknown (not guessed: still frames then give no grain
@@ -10447,6 +10450,7 @@ async def classify_diffraction_pattern(
             beam_um=(float(beam_h_um), float(beam_v_um)), thickness_um=float(thickness_um),
             omega_range_deg=float(omega_range_deg),
             acceptance_deg=float(acceptance_deg) if float(acceptance_deg) >= 0 else None,
+            sample_width_um=float(sample_width_um) or None,
             geometry_runner=run_geometry)
         brief = {k: res.get(k) for k in ("category", "recommendation", "geometry", "outputs",
                                           "frames", "wavelength_A")}
@@ -10472,6 +10476,126 @@ async def classify_diffraction_pattern(
                                       "(raw frame, cake, radial profile, per-ring azimuthal profiles)."})
     except Exception as e:
         return format_result({"tool": "classify_diffraction_pattern", "status": "error",
+                              "error": f"{type(e).__name__}: {e}"})
+
+
+@mcp.tool()
+async def plan_diffraction_measurement(
+    space_group: int,
+    lattice: str,
+    wavelength_A: float,
+    lsd_um: float,
+    px_um: float,
+    grain_diameter_um: float,
+    beam_h_um: float,
+    beam_v_um: float,
+    thickness_um: float,
+    sample_width_um: float = 0.0,
+    omega_step_deg: float = 0.1,
+    acceptance_deg: float = -1.0,
+    spot_px: float = 0.0,
+    spot_omega_deg: float = 0.0,
+    min_beam_h_um: float = 0.0,
+    min_beam_v_um: float = 0.0,
+    r_max_px: float = 1024.0,
+    target_isolated: float = 0.9,
+) -> str:
+    """Before measuring: will this sample's spots be resolvable, ring by ring, and
+    what should be measured -- grain-resolved (FF-HEDM), with a smaller beam, or powder?
+
+    Ring crowding scales with multiplicity x cos(theta) / ring radius, so rings
+    saturate in a definite order (for FCC, 311 before 111/220, 200 last). Returns per
+    ring the expected spots (still/summed image and FF rotation series), the fraction
+    of spots free of neighbours, the largest grain count that keeps target_isolated of
+    them free, and a recommendation with the beam size that would work. Spot counts use
+    n = N m cos(theta)/2 (a + 2 rotation/pi), checked against MIDAS's forward model.
+    Inputs not given (spot sizes, acceptance, smallest beam) are listed as assumptions.
+
+    Args:
+        lattice: 'a' or 'a,b,c,alpha,beta,gamma'.
+        grain_diameter_um: expected grain size (e.g. from classify_diffraction_pattern
+            on a small beam, or from an earlier FF reconstruction).
+        sample_width_um: sample width across the beam (0 = beam inside the sample).
+        acceptance_deg: angular acceptance if measured (-1 = unknown).
+        spot_px / spot_omega_deg: spot size on the detector / in rotation (0 = derived,
+            listed as an assumption). A measured radial peak width is the best spot_px.
+        min_beam_h_um / min_beam_v_um: smallest beam the station can make (0 = unknown).
+        target_isolated: fraction of spots that must be free of neighbours.
+    """
+    try:
+        import apexa_diffraction_limits as DL
+        lat = [float(x) for x in str(lattice).replace(";", ",").split(",") if x.strip()]
+        res = await asyncio.to_thread(
+            DL.advise, space_group=int(space_group), lattice=lat, wavelength_A=float(wavelength_A),
+            lsd_um=float(lsd_um), px_um=float(px_um), grain_diameter_um=float(grain_diameter_um),
+            beam_h_um=float(beam_h_um), beam_v_um=float(beam_v_um), thickness_um=float(thickness_um),
+            sample_width_um=float(sample_width_um) or None, omega_step_deg=float(omega_step_deg),
+            acceptance_deg=float(acceptance_deg) if float(acceptance_deg) >= 0 else None,
+            spot_px=float(spot_px) or None, spot_omega_deg=float(spot_omega_deg) or None,
+            min_beam_h_um=float(min_beam_h_um) or None, min_beam_v_um=float(min_beam_v_um) or None,
+            r_max_px=float(r_max_px), target_isolated=float(target_isolated))
+        return format_result({"tool": "plan_diffraction_measurement", "status": "success", **res})
+    except Exception as e:
+        return format_result({"tool": "plan_diffraction_measurement", "status": "error",
+                              "error": f"{type(e).__name__}: {e}"})
+
+
+@mcp.tool()
+async def validate_spot_counts(
+    classification_json: str,
+    grains_csv: str,
+    out_dir: str,
+    phase: str = "",
+    beam_y_um: float = 0.0,
+    beam_z_um: float = 0.0,
+    omega_start_deg: str = "",
+    n_windows: int = 36,
+    acceptance_deg: str = "",
+    spot_px: float = 0.0,
+) -> str:
+    """Check a classify_diffraction_pattern result against a grain map of the same
+    sample, with MIDAS's forward model (midas-diffract).
+
+    The grain map (FF/NF-HEDM Grains.csv) is cut to the beam footprint and forward-
+    modelled; spots in the exposure window are merged at the measured spot width and
+    counted per ring, like the classifier. The angular acceptance (unknown to the
+    classifier) is fitted per ring; agreement between rings tests the model, and the
+    fitted value can then be passed as acceptance_deg to the classifier. More measured
+    spots than the map can produce is reported with its candidate causes. Overlapped
+    rings are not compared. Beam size and rotation are read from the classification.
+
+    Args:
+        classification_json: pattern_classification.json from classify_diffraction_pattern.
+        grains_csv: Grains.csv of the same sample (orientation matrix, X Y Z, GrainRadius).
+        out_dir: new analysis folder for the job, the forward counts and the comparison.
+        phase: phase name in the classification (default: the first with a lattice).
+        beam_y_um, beam_z_um: beam centre in grain-map coordinates (default 0, 0).
+        omega_start_deg: rotation angle at the start of the exposure; empty = unknown,
+            then the prediction is the spread over n_windows positions.
+        acceptance_deg: comma-separated grid to fit over (default 0 ... 2 deg).
+        spot_px: spot width for merging (0 = median measured radial peak width).
+    """
+    try:
+        import apexa_forward_validation as FVAL
+        od = Path(out_dir).expanduser()
+        _blocked = _guard_output_dir("validate_spot_counts", od)
+        if _blocked:
+            return _blocked
+        for f, label in ((classification_json, "classification_json"), (grains_csv, "grains_csv")):
+            if not Path(f).expanduser().is_file():
+                return format_result({"tool": "validate_spot_counts", "status": "error",
+                                      "nothing_was_run": True, "error": f"{label} not found: {f}"})
+        grid = ([float(x) for x in acceptance_deg.split(",") if x.strip()]
+                if acceptance_deg.strip() else list(FVAL.DEFAULT_ACCEPTANCE))
+        w0 = float(omega_start_deg) if str(omega_start_deg).strip() else None
+        res = await asyncio.to_thread(
+            FVAL.validate, str(Path(classification_json).expanduser()),
+            str(Path(grains_csv).expanduser()), str(od), phase=phase,
+            beam_y_um=float(beam_y_um), beam_z_um=float(beam_z_um), omega_start_deg=w0,
+            n_windows=int(n_windows), acceptance_deg=grid, spot_px=float(spot_px) or None)
+        return format_result({"tool": "validate_spot_counts", **res})
+    except Exception as e:
+        return format_result({"tool": "validate_spot_counts", "status": "error",
                               "error": f"{type(e).__name__}: {e}"})
 
 
