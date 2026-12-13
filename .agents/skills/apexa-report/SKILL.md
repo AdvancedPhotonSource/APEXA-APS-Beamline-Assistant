@@ -23,6 +23,9 @@ generate_run_report(
 **Cite the returned `report` path. Never construct one** — the filename is built
 from the ESAF and timestamped, and an existing report is never overwritten.
 
+To get the report (or refined params, manifests) onto the user's own computer, use
+`export_results(paths=[<report>, ...])` — checksum-verified; never hand-roll an scp.
+
 ### What it is for
 
 Not "a plot of the results". The report's job is to show **what the acceptance

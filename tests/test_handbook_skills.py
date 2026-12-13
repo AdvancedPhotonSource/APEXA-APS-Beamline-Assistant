@@ -164,7 +164,7 @@ def test_unified_agent_empty_tools_yields_no_block():
 
 # ── 4. Drift guard: cited handbook sections point at real manuals ────────────
 
-_MANUALS = Path("/Users/b324240/Git/MIDAS/manuals")
+_MANUALS = Path(os.environ.get("MIDAS_PATH", str(Path.home() / "Git" / "MIDAS"))).expanduser() / "manuals"
 
 
 def test_skill_citations_reference_existing_manuals():

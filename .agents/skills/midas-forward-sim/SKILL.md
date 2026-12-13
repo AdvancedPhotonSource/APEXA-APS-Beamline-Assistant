@@ -27,9 +27,10 @@ MIDAS ships **two** simulators. Pick by modality — they are NOT interchangeabl
 ## FF: `run_forward_simulation`
 
 **Contract:** `ForwardSimulationCompressed <ParameterFile> <nCPUs>` — TWO arguments.
-APEXA passes `n_cpus` as the required 2nd arg (default 4; set it to the machine's
-physical core count for best speed). The tool rewrites a temp param file to inject
+APEXA always passes `n_cpus` as the required 2nd arg (default `0` = chosen
+automatically from the host's cores). The tool rewrites a temp param file to inject
 `InFileName` (your grain data) and `OutFileName` (your prefix), then runs the binary.
+Outputs land next to the param file; a param file inside the raw-data tree is refused.
 
 **Required / optional inputs (manual §1.2.1):**
 - **Input grain data** (`InFileName`) — one of: `Grains.csv`, an EBSD text file
@@ -82,7 +83,8 @@ a matching `BoxSize <y1 y2 z1 z2>` per range, material `SpaceGroup`/`LatticePara
 
 ## Traps & honest-status (both tools)
 
-- **nCPUs is required for FF** — the binary contract is `<param> <nCPUs>`. Never omit it.
+- **nCPUs is required for FF** — the binary contract is `<param> <nCPUs>`; the tool always
+  supplies it (auto when `n_cpus=0`). Never drop it when driving the binary by hand.
 - **Exit 0 ≠ success.** A run can exit 0 and write nothing new (e.g. `WriteImage 0`,
   or geometry that produced no spots). Both tools verify outputs are **newer than run
   start** and downgrade to `status:"warning"` when nothing is fresh — read that note;

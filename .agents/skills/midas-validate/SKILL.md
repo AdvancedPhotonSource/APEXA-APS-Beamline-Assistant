@@ -1,7 +1,7 @@
 ---
 name: midas-validate
 description: Validate MIDAS parameter files and datasets before running calibration, integration, or HEDM. Use when the user asks to validate/check a parameter file, diagnose why a param file is wrong, inspect a dataset (zarr/HDF5/GE), enumerate expected Bragg rings, or verify the MIDAS installation. Run this FIRST in any MIDAS workflow.
-compatibility: Requires MIDAS v11 + midas-suite ≥0.4.0 (midas-params ≥0.3.5). All checks run through pip-package CLIs — no compiled binaries needed.
+compatibility: Requires MIDAS v11 + midas-suite ≥0.7.3 (midas-params ≥0.3.5). All checks run through pip-package CLIs — no compiled binaries needed.
 metadata:
   author: pawan-tripathi
   version: "1.0"
@@ -42,14 +42,19 @@ validate_midas_installation()
 ```
 
 Reports:
-- **`native_packages`** — the 18 v11 pip packages (midas_calibrate, midas_integrate,
-  midas_pipeline, midas_nf_pipeline, midas_params, midas_stress, …) and their versions.
+- **`native_packages`** — the 34 midas-suite pip packages APEXA probes (midas_calibrate,
+  midas_calibrate_v2, midas_integrate_v2, midas_pipeline, midas_nf_pipeline, midas_params,
+  midas_stress, the capability packages, …) and their versions.
   **This is the primary signal in v11** — most workflows run through these in-process.
 - **`executables`** — active C/OpenMP binaries (IndexerOMP, FitPosOrStrainsOMP,
   CalibrantIntegratorOMP, IntegratorZarrOMP, …). Used only as the fallback path.
 - **`optional_executables`** — GPU builds (need CUDA; absent on macOS/CPU) and
   binaries archived in v11 (CalibrantPanelShiftsOMP, GrainTracking, CalcStrains).
   **Missing entries here are NOT failures** — they're expected on most installs.
+- **`modes`** — `pip_reconstruction` (calibration, integration, FF/PF/NF/tomo via the pip
+  CLIs) and `forward_simulation` (needs the C-only `ForwardSimulationCompressed` /
+  `simulateNF` from a built clone) reported separately — a pip-only host is ready to
+  reconstruct but cannot forward-simulate.
 
 > If `native_packages` are all present, the system is healthy even if many
 > `optional_executables` are missing.
@@ -86,13 +91,13 @@ When `validate_parameter_file` fails and you need the *why*:
 diagnose_parameter_file(
     param_file    = "<path>",
     pipeline      = "ff",
-    output_format = "json"      # json (LLM-ready) | text (human)
+    output_format = "json"      # json (structured) | prompt (LLM-ready text)
 )
 ```
 
 Produces a structured diagnosis payload: each problem, its severity, and a
 concrete remedy. Use `output_format="json"` when an agent will act on it;
-`"text"` when showing the user directly.
+`"prompt"` for the readable text form (any other value falls back to json).
 
 ---
 

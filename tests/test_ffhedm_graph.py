@@ -1,4 +1,4 @@
-"""Eval fixture for the FF-HEDM workflow graph (docs/LANGGRAPH_FF_HEDM_SPEC.md §12).
+"""Eval fixture for the FF-HEDM workflow graph (docs/ARCHITECTURE.md#ff-hedm-workflow-graph).
 
 Replays the failing beamline scenario against a FAKE tool executor (no MIDAS, no
 beamline data) and asserts the harness now does what the open-ended loop did not:

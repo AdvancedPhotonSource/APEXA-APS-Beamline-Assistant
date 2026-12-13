@@ -25,7 +25,7 @@ if not cfg.exists():
 
 if not (ROOT / ".env").exists():
     print("No .env file. Use saved Connection settings or configure an LLM profile "
-          "(see docs/CONNECTION_SETUP.md). ANL_USERNAME is needed only for Argo.", file=sys.stderr)
+          "(see docs/INSTALL.md#llm-endpoint-argo). ANL_USERNAME is needed only for Argo.", file=sys.stderr)
 
 server_args = []
 for line in cfg.read_text().splitlines():

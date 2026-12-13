@@ -13,7 +13,7 @@ echo "======================================================================="
 echo ""
 echo "Building documentation..."
 
-uv run mkdocs build
+uv tool run --with mkdocs-material mkdocs build
 
 if [ $? -eq 0 ]; then
     echo ""

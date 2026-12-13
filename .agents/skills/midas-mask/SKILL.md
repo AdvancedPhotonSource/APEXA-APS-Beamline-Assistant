@@ -35,7 +35,7 @@ paste-ready `MaskFile` line.
 | `module_gap` | tile gaps/strides from the registry geometry | detector with module_gaps (Pilatus 2M only, sourced) |
 | `differentiable` | subtle/systematic bad pixels that break ring (η) uniformity | image_path + **calibrated** param_file |
 | `convert` | wrap an existing `.mask`/TIFF as a MaskFile (nonzero → masked) | image_path |
-| `combine` | OR several existing mask TIFFs together | combine_files |
+| `combine` | OR several existing mask TIFFs together | runner `--combine-files` — **not exposed by `build_detector_mask`**, so this mode errors from the tool today; `convert` one mask and OR the rest via another mode |
 
 ### Detector registry (`knowledge_base/data/detector_presets.json`)
 Pass `detector=` (name/alias) to resolve `NrPixelsY/Z`, pixel size, `module_gaps`, default

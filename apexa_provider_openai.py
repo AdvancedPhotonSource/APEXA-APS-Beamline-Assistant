@@ -92,13 +92,13 @@ def endpoint_failure_hint(url: str, exc_name: str = "") -> str:
                     "your Globus identity is entitled to this cluster.")
         return ("Cannot reach the ALCF inference service. It needs the ANL network "
                 "or VPN, and APEXA_LLM_TOKEN_CMD must point at ALCF's "
-                "inference_auth_token.py helper (see docs/ALCF_MULTIUSER.md).")
+                "inference_auth_token.py helper (see docs/INSTALL.md#multi-user-and-shared-deployments).")
     if "apps.inside.anl.gov" in u or "argoapi" in u:
         if auth:
             return ("Argo rejected the credential — ANL_USERNAME is the API key on "
                     "this endpoint; check it is set and correct.")
         return ("Cannot reach Argo's native endpoint. It needs the ANL internal "
-                "network or VPN (see docs/ARGO_NATIVE_ENDPOINT.md).")
+                "network or VPN (see docs/INSTALL.md#llm-endpoint-argo).")
     if auth:
         return ("The endpoint rejected the credential. On Argo the key is your "
                 "ANL username; for another gateway set APEXA_LLM_API_KEY.")
@@ -730,7 +730,7 @@ class OpenAICompatProvider:
                        parsed: Optional[Any] = None, empty: bool = False,
                        error: str = "") -> Dict[str, Any]:
         """One JSONL row for ~/.apexa/timing.jsonl. Mirrors ArgoProvider's schema
-        so existing analysis in docs/INSTRUMENTATION.md keeps working; only
+        so existing analysis in docs/ARCHITECTURE.md#instrumentation-and-timing keeps working; only
         ``endpoint`` differs."""
         resp_tok = count_tokens(parsed.content or "", self.model) if parsed else 0
         n_tool_calls = len(parsed.tool_calls) if parsed else 0

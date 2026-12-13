@@ -10,11 +10,11 @@ The [GSAS-II canvas workbench](gsas2-workbench.md) documents the 21 October
 integration: all official tutorial pages, installed native operations, queued
 atomic-refinement options, policy sweeps and versioned diagnosis/adoption sessions.
 
-![Powder refinement architecture and evidence boundaries](assets/powder-architecture.svg)
+![Powder refinement architecture and evidence boundaries](../assets/powder-architecture.svg)
 
 Architecture from the manuscript revision `741add8`, synchronized 15 October 2026.
 The numerical benchmark and the separately checked queue, APEXA and advisor
-interfaces have different evidence scopes. [Figure provenance](assets/powder-architecture-source.json).
+interfaces have different evidence scopes. [Figure provenance](../assets/powder-architecture-source.json).
 
 ## Configure the engine
 
@@ -156,7 +156,7 @@ from the source result remain visible; numerical acceptance does not qualify a r
 ## Audited evidence snapshot
 
 The manuscript's frozen numerical run is `release_20261016T153404Z`, scientific
-fingerprint `651d117cbd854308`. [Machine-readable snapshot and source hash](data/powder-benchmark-20261124.json).
+fingerprint `651d117cbd854308`. [Machine-readable snapshot and source hash](../data/powder-benchmark-20261124.json).
 
 | Scope | Audited result |
 |---|---|
@@ -185,7 +185,7 @@ uncertainties constrain which conclusions a fitted profile can support.
 - [Independent engine repository](https://github.com/pawantr/Agentic-GSAS-II)
 - [Manuscript repository](https://github.com/pawantr/Agentic-GSAS-II-manuscript),
   local revision `741add8`; its supplement retains the complete surveyed-source inventory.
-- [Diffraction software survey and actual APEXA integrations](diffraction-software-survey.md)
+
 
 ## Scientific recipe (2026-10-21)
 

@@ -2,7 +2,7 @@
 
 Quiet-file discovery writes review plans only. Automatic execution requires an
 operator-trusted append-only JSONL completion log, --producer and --execute.
-See docs/ACQUISITION_RUNTIME.md for the event and restart contracts.
+See docs/ARCHITECTURE.md#acquisition-runtime for the event and restart contracts.
 
     python apexa_acquisition_watcher.py /data/scan --once --param-file p.txt
     python apexa_acquisition_watcher.py /data/scan --events /data/events.jsonl \

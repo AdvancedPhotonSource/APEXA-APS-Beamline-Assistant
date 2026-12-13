@@ -32,16 +32,16 @@ automatically.
 |---|---|---|
 | `ff_asym_qt` | Qt GUI | raw 2D image |
 | `nf_qt` | Qt GUI | NF `.mic` |
-| `plot_lineout_results` | Qt GUI | `*_lineout.xy` (dir) |
-| `plot_lineout_comparison` | CLI | lineout + `--paramFN` |
+| `plot_lineout_results` | Qt GUI | dir of `extract_lineouts.py` output (`*_lineout.xy` + `*_peaks.csv`) |
+| `plot_lineout_comparison` | CLI | 2-col integrator `*_lineout.xy` + `--paramFN` |
 | `plot_integrator_peaks` | CLI | `*.zarr.zip` |
 | `plot_caked_peaks` | Qt GUI | caked zarr / dir |
-| `viz_caking` | Dash web | caked `*.zarr.zip` |
+| `viz_caking` | Dash web | caked `*.zarr.zip` (script needs `-fn`; see §3) |
 | `plot_calibrant_results` | Qt GUI | `*corr.csv` |
 | `plot_phase_id_results` | Qt GUI | phase-id dir |
 | `interactiveFFplotting` | Dash web | FF result dir + zarr |
 | `PlotFFNF` | Qt GUI | FF+NF dir |
-| `live_viewer` | Qt/CLI | `lineout.bin` |
+| `live_viewer` | Qt/CLI | `lineout.bin` (+ `extra_args="--nRBins N"`, required) |
 | `plotGrains3d` | Plotly HTML | FF/PF result dir (`Grains.csv`) |
 | `plotFFSpots3d` | Plotly HTML | result dir (`InputAll.csv`) |
 | `plotFFSpots3dGrains` | Plotly HTML | result dir (`SpotMatrix.csv`+`Grains.csv`) |
@@ -50,8 +50,9 @@ automatically.
 
 Example:
 ```
-TOOL_CALL: run_midas_viewer
-ARGUMENTS: {"viewer": "plot_lineout_results", "data_file": "/path/to/lineout.xy", "param_file": "/path/to/params.txt"}
+run_midas_viewer(viewer="plot_lineout_comparison",
+                 data_file="/path/to/CeO2_000001_lineout.xy",
+                 param_file="/path/to/refined_MIDAS_params_v2.txt")
 ```
 
 The Plotly viewers (`plotGrains3d`, `plotFFSpots3d`, `plotFFSpots3dGrains`) run to
@@ -67,7 +68,7 @@ URL. Qt GUIs launch detached.
 | You have | Use | Where |
 |---|---|---|
 | Raw 2D diffraction image (`.tif`, `.ge`, `.h5`, `.zip`) | `ff_asym_qt.py` | `gui/` |
-| `*_lineout.xy` (integrated 1D) | `plot_lineout_results.py` or `plot_lineout_comparison.py` | `gui/viewers/` |
+| `*_lineout.xy` (integrated 1D, 2-col) | `plot_lineout_comparison.py` (`plot_lineout_results.py` only for `extract_lineouts.py` output) | `gui/viewers/` |
 | `*_lineout.bin` (GPU streaming, live) | `live_viewer.py` | `gui/viewers/` |
 | `*_caked.hdf.zarr.zip` (2D caked output) | `plot_integrator_peaks.py` or `viz_caking.py` | `gui/viewers/` |
 | `*_caked_peaks.h5` (fitted peaks) | `plot_caked_peaks.py` | `gui/viewers/` |
@@ -120,16 +121,16 @@ python ~/Git/MIDAS/gui/ff_asym_qt.py &
 
 ## 2. Lineout Viewers
 
-### Plot single lineout — `plot_lineout_results.py`
+### extract_lineouts.py results — `plot_lineout_results.py`
 
 ```bash
-cd <integration_directory>
-python ~/Git/MIDAS/gui/viewers/plot_lineout_results.py \
-    CeO2_000001.tif.analysis.MIDAS_lineout.xy \
-    --params ../refined_MIDAS_params_CeO2.txt
+python ~/Git/MIDAS/gui/viewers/plot_lineout_results.py <directory>
 ```
 
-`--params` enables 2θ and Q axes. Without it, x-axis is R (pixels).
+Takes only a directory (default CWD) and scans it for the `*_lineout.xy` + `*_peaks.csv`
+pairs written by `utils/extract_lineouts.py`: raw / SNIP background / corrected, fitted
+peaks and a peak table. Not for a bare 2-column integrator lineout — use
+`plot_lineout_comparison.py`.
 
 ### Lineout + ideal ring overlay — `plot_lineout_comparison.py`
 
@@ -141,6 +142,12 @@ python ~/Git/MIDAS/gui/viewers/plot_lineout_comparison.py \
 
 Overlays ideal CeO2 (or other calibrant) ring positions. Good for verifying calibration quality.
 
+### A series of lineouts (contour / waterfall) — APEXA tool, not a MIDAS viewer
+
+MIDAS has no series viewer. Use `plot_lineout_series_contour(input_dir=..., pattern="*.xye")`
+for an operando contour/waterfall, and `track_diffraction_peak_series` to follow peaks
+through the series.
+
 ---
 
 ## 3. Caked Output Viewers
@@ -149,9 +156,9 @@ Overlays ideal CeO2 (or other calibrant) ring positions. Good for verifying cali
 
 ```bash
 python ~/Git/MIDAS/gui/viewers/plot_integrator_peaks.py \
-    --zarr scan_01.caked.hdf.zarr.zip \
-    --peaks 245.3 347.1 425.8 \
-    --frame -1
+    scan_01.caked.hdf.zarr.zip \
+    --frame -1 \
+    --tth-range 3.0 12.0          # optional; also --min-height/--prominence/--fit-window
 ```
 
 Fits Pseudo-Voigt peaks along 2θ for each η slice. Output: 2D scatter of fitted 2θ vs η with ring assignment.
@@ -185,21 +192,24 @@ python ~/Git/MIDAS/utils/fit_caked_peaks.py \
 
 ```bash
 python ~/Git/MIDAS/gui/viewers/viz_caking.py \
-    scan_01.caked.hdf.zarr.zip
+    -fn scan_01.caked.hdf.zarr.zip
 ```
+
+`-fn` is required. `run_midas_viewer(viewer="viz_caking")` passes the file positionally,
+which this script rejects — launch it with `run_command` as above.
 
 ---
 
 ## 4. Calibration QC — `plot_calibrant_results.py`
 
 Quick scatter plot of lattice parameter vs η from `*corr.csv`. In v11 the corr.csv
-is produced by the native `midas_calibrate` engine / `CalibrantIntegratorOMP` (the
-archived `CalibrantPanelShiftsOMP` is no longer used):
+comes from the legacy `AutoCalibrateZarr.py` / `CalibrantIntegratorOMP` path (the
+canonical v2 engine writes none; the archived `CalibrantPanelShiftsOMP` is no longer used).
+For a v2 calibration, `generate_run_report` draws the ring-overlay and residual plates:
 
 ```bash
 python ~/Git/MIDAS/gui/viewers/plot_calibrant_results.py \
-    CeO2_000001..tif.corr.csv \
-    --paramFN refined_MIDAS_params_CeO2.txt
+    CeO2_000001..tif.corr.csv        # only argument; omit to auto-detect *corr.csv in CWD
 ```
 
 Via APEXA: `run_midas_viewer(viewer="plot_calibrant_results", data_file="<...corr.csv>")`.
@@ -252,8 +262,8 @@ Then open `http://localhost:8050` in browser.
 
 | Argument | Description | Default |
 |---|---|---|
-| `-resultFolder` | Folder with `Grains.csv`, `SpotMatrix.csv` | **required** |
-| `-dataFileName` | Path to `.zarr` raw data file | **required** |
+| `-resultFolder` | Folder with `Grains.csv`, `SpotMatrix.csv` | CWD |
+| `-dataFileName` | Path to `.zarr` raw data file | auto-detected |
 | `-HostName` | IP to host on (`0.0.0.0` for remote access) | `0.0.0.0` |
 | `-portNr` | Port number | `8050` |
 
@@ -300,8 +310,8 @@ generate_ff_reconstruction_report(run_dir="/path/to/result/LayerNr_1")
 # optional: material="Au", c11=..., c12=... (stress), beam_height=... (µm)
 ```
 
-Needs `Grains.csv` — produce it with `run_ff_hedm_full_workflow(refine_backend="c-omp",
-process_grains=True)`. Without `processgrains_diagnostics.h5` the report still renders
+Needs `Grains.csv` — produced by `run_ff_hedm_full_workflow` with its defaults
+(c-omp backends, `process_grains=True`). Without `processgrains_diagnostics.h5` the report still renders
 (grain/orientation/strain panels), just without the residual plates. Use this for a
 publishable summary; use `plotGrains3d`/`plotFFSpots3dGrains` for interactive inspection.
 
@@ -350,9 +360,9 @@ conda activate midas_env
 
 | Viewer type | Dependencies |
 |---|---|
-| PyQtGraph GUIs (`ff_asym_qt.py`, `nf_qt.py`, `live_viewer.py`, `plot_caked_peaks.py`) | PyQt5, pyqtgraph |
-| Dash browser (`interactiveFFplotting.py`, `pfIntensityViewer.py`) | dash, dash-bootstrap-components, plotly, pandas |
-| Matplotlib utilities (`plot_lineout_results.py`, etc.) | matplotlib, numpy |
+| PyQtGraph GUIs (`ff_asym_qt.py`, `nf_qt.py`, `live_viewer.py`) | PyQt5, pyqtgraph |
+| Qt-matplotlib viewers (`plot_calibrant_results.py`, `plot_lineout_results.py`, `plot_phase_id_results.py`, `plot_caked_peaks.py`) | **PyQt6**, matplotlib (QtAgg) |
+| Dash browser (`interactiveFFplotting.py`, `pfIntensityViewer.py`, `viz_caking.py`) | dash, dash-bootstrap-components, plotly, pandas |
 
-If PyQt5 is missing: `pip install PyQt5 pyqtgraph`
+If PyQt5 is missing: `pip install PyQt5 pyqtgraph` (PyQt6 for the matplotlib viewers)
 If Dash is missing: `pip install dash dash-bootstrap-components plotly`

@@ -1,7 +1,7 @@
 # Phase 3 — Durable simulation, replay and shadow
 
 Only `diode_max_1d_scan` has a runtime. Use the JSON plan schema and full examples
-in `docs/ALIGNMENT_RUNTIME.md`; task YAMLs are not executable motor programs.
+in `docs/ARCHITECTURE.md#alignment-runtime`; task YAMLs are not executable motor programs.
 
 1. Select `simulation`, `replay`, or `shadow`. Declare source, motor/monitor IDs,
    units, configuration revision/details, finite scan/device/signal bounds,

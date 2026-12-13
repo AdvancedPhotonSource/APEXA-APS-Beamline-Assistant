@@ -5,7 +5,7 @@
     "copland": {
       "host": "copland",
       "data_roots": ["/gdata/dm/1ID", "/gdata"],
-      "activate": "conda activate midas_env",
+      "activate": "conda deactivate && export PATH=/home/beams12/S1IDUSER/opt/envs/midas/bin:$PATH",
       "midas_path": "/home/beams/S1IDUSER/opt/MIDAS"
     },
     "example-6idc-host": {

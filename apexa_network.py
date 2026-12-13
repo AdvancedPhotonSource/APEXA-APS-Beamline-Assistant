@@ -63,7 +63,7 @@ WEB_ONLY_TOOLS: Dict[str, str] = {
 WEB_DEGRADED: Dict[str, str] = {
     "query_hedm_knowledge":
         "RAG works offline from the pre-staged embedder cache; only the FIRST "
-        "download of the model needs the web (see docs/OFFLINE_DEPLOYMENT.md).",
+        "download of the model needs the web (see docs/INSTALL.md#network-tiers-and-offline-hosts).",
 }
 
 

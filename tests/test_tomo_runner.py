@@ -2,7 +2,7 @@
 
 These exercise the tomography capsule's silent-failure guards WITHOUT tomopy — the
 helpers import only numpy, so they run in APEXA's own .venv. The tomopy reconstruction
-path is tested end-to-end on a host that has the tomo env (see docs/TOMO_SETUP.md);
+path is tested end-to-end on a host that has the tomo env (see docs/INSTALL.md#optional-runtimes);
 here we lock in the checks that decide whether a reconstruction should even be attempted.
 """
 import os

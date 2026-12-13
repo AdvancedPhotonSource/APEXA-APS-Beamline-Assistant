@@ -113,7 +113,7 @@ def show_options() -> None:
     print("  Codex or Claude Code uses its own login/chat and calls APEXA tools via MCP.")
     print("  This does not sign a subscription into the APEXA WebUI.")
     print("  Export with --mcp-config codex or --mcp-config claude; log in there later.")
-    print("No account needed to view/export options. See docs/CONNECTION_SETUP.md.")
+    print("No account needed to view/export options. See docs/INSTALL.md#llm-endpoint-argo.")
 
 
 def menu_value(value: str, choices) -> str:
@@ -284,7 +284,7 @@ def subscription_instructions(client: str, repo: Path) -> None:
             print("  ./setup_user.sh --mcp-config claude > ~/.apexa/integrations/claude-mcp.json")
         print("Launch with: claude --mcp-config ~/.apexa/integrations/claude-mcp.json")
     print("Use /mcp in that client to check tool registration. No APEXA WebUI/session integration.")
-    print("Engine readiness and client approvals still apply. See docs/CONNECTION_SETUP.md.\n")
+    print("Engine readiness and client approvals still apply. See docs/INSTALL.md#llm-endpoint-argo.\n")
     print(client_config(client, repo))
 
 
@@ -346,7 +346,7 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
         return value or default
 
     print("\nAPEXA setup - LLM connection and optional analysis runtime")
-    print("See docs/CONNECTION_SETUP.md. Setup makes no model requests.\n")
+    print("See docs/INSTALL.md#llm-endpoint-argo. Setup makes no model requests.\n")
 
     # Explicit process settings are deployment policy, not wizard-owned files.
     pinned = [key for key in OVERRIDES if os.environ.get(key, "").strip()]
@@ -398,7 +398,7 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
         print("  Enter keeps a matching saved key or lets you configure the key later.")
         api_key = secret(f"  Paste your {provider} API key/token (hidden): ").strip()
     elif selected.startswith("alcf-"):
-        print("  ALCF requires its Globus helper and prior login; see docs/ALCF_MULTIUSER.md.")
+        print("  ALCF requires its Globus helper and prior login; see docs/INSTALL.md#multi-user-and-shared-deployments.")
 
     old_model = (existing.get("ARGO_MODEL", "") if existing.get("APEXA_LLM_PRESET")
                  else previous.get("model") or existing.get("ARGO_MODEL", ""))
@@ -449,7 +449,7 @@ def run_setup(repo: Path = ROOT, *, connection_only=False, ask=None, secret=None
                         print("  Multiple environments found. Enter the qualified bin path, or leave unset.")
                 else:
                     print("  No external midas-pipeline found. Enter your native bin path, or leave unset.")
-                    print("  See docs/MIDAS_SETUP.md for installation and runtime validation.")
+                    print("  See docs/INSTALL.md#midas-runtime for installation and runtime validation.")
             if key in {"APEXA_MIDAS_BIN", "MIDAS_PATH"}:
                 missing_runtime_path(key, default, repo)
             value = prompt(label, default)

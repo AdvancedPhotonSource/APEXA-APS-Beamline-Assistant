@@ -1,7 +1,7 @@
 ---
 name: insitu-synthesis
 description: Batch analysis of in-situ thermal-synthesis XRD series — phase fractions vs temperature, refinement transparency, Avrami/JMAK kinetics and an advisory next-temperature step. Use when the user has a heating/cooling series (processed_<sample>.h5) from APS EDXRD, BNL or a lab diffractometer and asks which phases form, how fractions evolve with T, the reaction kinetics, or what temperature step to take next.
-compatibility: Routes to its own Python 3.12 env via APEXA_SYNTH_PYTHON (gemmi, lmfit, numpy>=2, h5py, pandas, tables, deap). synth_fit_series also needs APEXA_SYNTH_CODE pointing at the collaborator's XRD_gemmi.py (unreleased, not shipped). Missing env → structured error. Setup: docs/SYNTHESIS_SETUP.md.
+compatibility: Routes to its own Python 3.12 env via APEXA_SYNTH_PYTHON (gemmi, lmfit, numpy>=2, h5py, pandas, tables, deap). synth_fit_series also needs APEXA_SYNTH_CODE pointing at the collaborator's XRD_gemmi.py (unreleased, not shipped). Missing env → structured error. Setup: docs/INSTALL.md#optional-runtimes.
 metadata:
   author: pawan-tripathi
   version: "1.0"
@@ -49,7 +49,7 @@ the fractions.
 | Wrong d-window | Converges to a wrong basin with median Rp ≈ 0.8 in **every** scan (so no scan looks like an outlier). His saved results used **3.6–6.0 Å**, not the `dmin=0,dmax=11` line live in his script | Match the window of the analysis you compare against; the report flags median Rp > 0.6 |
 | Lattice moves faster than thermal expansion | NFPP `a` spans 2–3 % over 235 K (~1e-4 /K) in his fit AND ours: the cell is weakly determined, or the phase is changing composition — the fractions inherit the ambiguity | Constrain that phase (constraints JSON) or narrow `lattice_window`; if χ² barely changes, the data don't determine the cell |
 | Unconstrained fit lands elsewhere | Same input/code reached χ² 1280 vs his 871 with `a1_0` railed — the global problem has multiple basins and the path depends on library versions | Prefer the constrained recipe; treat a railed `p0` as "not converged" |
-| Edge scan outlier | The first scan of a window can be a poor fit (Sample16 scan 28) | Kinetics normalises by the median of the first 3 points, not the edge scan |
+| Edge scan outlier | The first scan of a window can be a poor fit (Sample16 scan 28) | The default `shkrob` kinetics normalises by the first point (his choice); pass `normalize_points=3` (median of the first 3 — the `time` model's default) or a later `start_temperature` to keep the edge scan out of the reference |
 | `abc_scale` units | Parts per **thousand**, not percent | `[5,10,-10]` = +0.5 %, +1 %, −1 % |
 | EDXRD axis | Data are on a d-spacing axis converted from energy; the λ in the file (1.54059) is a pseudo-CuKα used only for Lorentz-polarisation | Do not "correct" λ |
 | Unmodelled reflection | Sample16 low-T scans show a peak near 4.62 Å that none of the three phases produce | Check the residual plate before trusting fractions; consider a fourth phase |

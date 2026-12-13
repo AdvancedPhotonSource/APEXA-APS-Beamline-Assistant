@@ -1,6 +1,6 @@
 # One Linux OS identity and one assigned proposal per instance.
 # Install as /etc/systemd/system/apexa-operator@.service, then provision
-# /etc/apexa/USERNAME.env from operator.env.example. See SHARED_DEPLOYMENT.md.
+# /etc/apexa/USERNAME.env from operator.env.example. See docs/INSTALL.md#multi-user-and-shared-deployments.
 [Unit]
 Description=APEXA assigned operator instance (%i)
 After=network-online.target

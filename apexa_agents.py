@@ -4412,7 +4412,7 @@ class OrchestratorAgent:
         # FF-HEDM workflow graph (APEXA_WORKFLOW_MODE=graph). Deterministic
         # ordering + human-in-the-loop gates for calibrate→in-plane tx→recon.
         # Coexists with the modes above; lazily built on first use so a missing
-        # langgraph never breaks startup. See docs/LANGGRAPH_FF_HEDM_SPEC.md.
+        # langgraph never breaks startup. See docs/ARCHITECTURE.md#ff-hedm-workflow-graph.
         self._workflow_mode: str = os.environ.get("APEXA_WORKFLOW_MODE", "").strip().lower()
         self._ffhedm = None  # type: ignore  # FFHEDMWorkflow, lazy
 

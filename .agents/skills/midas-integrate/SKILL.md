@@ -1,7 +1,7 @@
 ---
 name: midas-integrate
 description: Integrate 2D diffraction images to 1D patterns using MIDAS. Use when the user asks to integrate, cake, produce a lineout, convert 2D to 1D, run azimuthal integration, process diffraction frames for phase identification, GSAS-II, or live/real-time streaming integration.
-compatibility: Requires MIDAS v11 (FF_HEDM/workflows/), midas_env conda environment (zarr==2.18.3, numpy, scipy), calibrated params file from midas_auto_calibrate
+compatibility: Requires MIDAS v11 — midas-integrate-v2 in the APEXA_MIDAS_BIN env for the primary single-frame path; FF_HEDM/workflows/ scripts + midas_env conda environment (zarr==2.18.3, numpy, scipy) for the older engines; calibrated params file from midas_auto_calibrate
 metadata:
   author: pawan-tripathi
   version: "3.1"
@@ -16,7 +16,9 @@ metadata:
 MIDAS env (`APEXA_MIDAS_BIN`) first, exactly as the manual gives it:
 `--mode subpixel -K 2 --mask mask.tif --v1-out OUT`. The engine that ran is in
 the result's `engine` field; if v2 could not run, `v2_fallback_reason` says why
-and the older engines below are used.
+and the older engines below are used. v2 is used for **TIFF** input (and for
+`output_format="h5-stacked"`); HDF5/GE/zarr input, `bright_file` or `csv_output=True`
+go to the older engines.
 
 - **Mask (always, on detectors with gaps).** Default: `MaskFile` from the param
   file, else built from the image with `read_image(..., return_mask=True)`
@@ -27,22 +29,23 @@ and the older engines below are used.
   profiles), `h5-stacked` (HDF5 with 2-D cakes + geometry maps; HDF5 input
   only), `zarr`, `xye`. When a user asks for HDF5 from a TIFF, use `h5`.
 - **Dark + non-csv format is refused**: the batch integrator behind those formats
-  has no dark option. Tell the user; don't drop the dark silently.
+  has no dark option. Tell the user; don't drop the dark silently. Non-csv formats
+  need v2 itself — if v2 cannot run they are refused, not downgraded.
 - Report `elapsed_s`, `engine`, `mask` and the listed `outputs` — nothing else.
 
 ## Integration Workflows (MIDAS v11, older engines)
 
-In v11, single-frame integration is the **native `midas_integrate` package**, run
-in-process by APEXA (detector-map → integrate → 1D profile). The
-`integrator.py` script is the subprocess fallback when the package isn't
-importable; `midas_batch_integrate` and the GPU streaming path still use the
-scripts because they orchestrate multi-frame / multi-panel / auto-mapping work the
-single-frame package CLI doesn't cover.
+When v2 does not run, single-frame integration tries the **native `midas_integrate`
+package** in-process (detector-map → integrate → 1D profile) — **only when a
+GPU/accelerator is present** (or `force_native=True`); on a CPU host its pixel-budget
+gate refuses and the C++ `integrator.py` subprocess runs. `midas_batch_integrate` and
+the GPU streaming path still use the scripts because they orchestrate multi-frame /
+multi-panel / auto-mapping work the single-frame package CLI doesn't cover.
 
 | | **Native (single frame)** | **Workflow A — GPU Streaming** | **Workflow B — CPU Batch** |
 |---|---|---|---|
 | Path | `midas_integrate` in-process | `FF_HEDM/workflows/integrator_batch_process.py` | `FF_HEDM/workflows/integrator.py` |
-| Best for | One frame, laptop/beamline quick-check | Real-time / high-throughput | Post-experiment, many files |
+| Best for | One frame (fallback after v2; GPU hosts) | Real-time / high-throughput | Post-experiment, many files |
 | Engine | PyTorch CSR integrator | `IntegratorFitPeaksGPUStream` (CUDA) | `IntegratorZarrOMP` (OpenMP) |
 | MCP tool | `midas_integrate_2d_to_1d` | *(script via `run_command`)* | `midas_batch_integrate` |
 
@@ -52,7 +55,8 @@ Underlying package CLIs (the v11 substrate; called automatically — listed for
 REtaMap → CSV). `midas_integrate_2d_to_1d` runs the equivalent in-process.
 
 > **The old `Integrator` C binary is gone — never use it.** Set
-> `APEXA_USE_NATIVE_MIDAS=0` to force the `integrator.py` subprocess path.
+> `APEXA_USE_NATIVE_MIDAS=0` to skip the PyTorch engine (and `APEXA_USE_MIDAS_V2=0`
+> to skip v2) and force the `integrator.py` subprocess path.
 
 ### Many SEPARATE files (a scan/series) → `midas_integrate_series` — never loop
 
@@ -128,9 +132,10 @@ depend on operator intent, and for batch runs the output location matters.
 ### Confirm `result_folder` ONLY for batch (`midas_batch_integrate`)
 
 - **Single image (`midas_integrate_2d_to_1d`)** → don't prompt. The default
-  `<image_dir>/integration` is derived from the image the user just named, lands
-  next to the data, and is almost always what they want. Asking every time is
-  noise.
+  `<image_dir>/integration` is derived from the image the user just named and is
+  usually what they want. Asking every time is noise. Exception: if the image sits
+  under a raw-data `data/` tree the write is refused (`nothing_was_run`) — then pass
+  a `result_folder` in an `analysis/` sibling.
 - **Batch (`midas_batch_integrate`)** → **prompt.** The default is
   `./integration_results` relative to the agent's CWD, which the user can't
   predict and which scatters outputs in the wrong place. Suggest a sensible
@@ -155,8 +160,9 @@ midas_integrate_2d_to_1d(
     calibration_file = "<refined_MIDAS_params*.txt>",  # optional, auto-found
     dark_file        = "<dark image if available>",
     result_folder    = "<output dir>",                  # default: <image_dir>/integration  (don't prompt — default is fine)
-    n_cpus           = 4,
+    n_cpus           = 0,      # 0 = automatic from the host's cores
     convert_files    = True,
+    mask_file        = None,   # default: MaskFile from params, else built; 'none' = no mask
 
     # R/Eta overrides — pass when user wanted different ranges than the params file.
     # Defaults: from refined_MIDAS_params*.txt (RMin/RMax/RBinSize/EtaMin/EtaMax/EtaBinSize).
@@ -390,6 +396,12 @@ area, center, fwhm = data[:,:,0], data[:,:,1], data[:,:,4]
 | `utils/fit_caked_peaks.py` | Standalone peak fitter — produces `_caked_peaks.h5` |
 | `utils/extract_lineouts.py` | Batch `_lineout.xy` extraction for a file series |
 | `gui/viewers/plot_lineout_comparison.py` | Overlay calibrant + integrator lineouts vs ideal ring positions |
+
+APEXA tools for the same jobs: `verify_calibrant_integration(lineout_file, param_file)`
+checks a calibrant `*_lineout.xy` against predicted rings (PASS/NO_SIGNAL/OFFSET/UNRELIABLE)
+— run it before writing any peak-fit script; `track_diffraction_peak_series` tracks peaks
+through an ordered series; `plot_lineout_series_contour` draws a series as a contour map;
+`compare_integrated_series` checks a series against a reference (grid, count, peaks).
 
 ---
 

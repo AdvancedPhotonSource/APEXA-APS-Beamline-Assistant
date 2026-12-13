@@ -15,7 +15,7 @@ analytical helpers; installing Xopt does not implement their optimizers.
 History ingestion and live single-frame acquisition are separate tools. The
 bounded runtime does not invoke either. Runtime priors require exact recipe,
 configuration revision/hash and mode matches; legacy experiment history is not
-treated as a qualified prior. See docs/ALIGNMENT_RUNTIME.md for the contracts.
+treated as a qualified prior. See docs/ARCHITECTURE.md#alignment-runtime for the contracts.
 
 Author: APEXA / Argonne National Laboratory
 """
@@ -983,7 +983,7 @@ def preflight_alignment(plan: dict) -> str:
 
     Returns canonical plan/configuration hashes and the software preflight scope.
     Modes: simulation, replay, shadow. Hardware mode is refused. The JSON plan
-    schema and examples are in docs/ALIGNMENT_RUNTIME.md.
+    schema and examples are in docs/ARCHITECTURE.md#alignment-runtime.
     """
     from apexa_alignment_runtime import AlignmentError, preflight
     try:

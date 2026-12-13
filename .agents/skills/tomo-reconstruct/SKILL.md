@@ -5,14 +5,14 @@ compatibility: Routes to a native TomoPy conda env via APEXA_TOMO_PYTHON (tomopy
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: survey_tomo_stack, run_tomo_reconstruction
+  tools: survey_tomo_stack, run_tomo_reconstruction, inspect_tomo_hdf5, run_tomo_hdf5_recipe
   backend: tomopy
 ---
 
 ## Tomography (TomoPy) — projections to a trustworthy sample shape
 
 APS-standard parallel-beam absorption / propagation-contrast tomography for **1-ID and
-20-ID**, reconstructed with **TomoPy** (`gridrec`/`fbp`/`astra`). The goal is not a pretty
+20-ID**, reconstructed with **TomoPy** (`gridrec`/`fbp`/`sirt`/`art`). The goal is not a pretty
 picture — it is a **sample shape** (and optional mask) you can trust as the illuminated
 volume for a diffraction experiment. MIDAS's own `midas-tomo` is a different backend; this
 is the TomoPy path. Capsule: `knowledge_base/capsules/tomo/` (THE ORDER, hard rules).
@@ -23,6 +23,10 @@ is the TomoPy path. Capsule: `knowledge_base/capsules/tomo/` (THE ORDER, hard ru
 2. **Geometry from metadata** — pixel size, angles (ω start/step), energy. Not recoverable
    later.
 3. **`run_tomo_reconstruction`** — normalize → (phase) → center → recon → (threshold→mask).
+
+For a Data Exchange **HDF5** scan (not a TIFF stack) use `inspect_tomo_hdf5` (read-only
+header/angle/flat-dark check) and then `run_tomo_hdf5_recipe` (needs `APEXA_TOMO_HDF5_SCRIPT`
+and a YAML recipe with explicit `roi` and `rot_axis`).
 
 ### The failures that finish and look right
 Three defects reconstruct perfectly and pass every quality metric — so the trigger to stop

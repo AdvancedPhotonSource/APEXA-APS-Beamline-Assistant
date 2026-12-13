@@ -20,7 +20,11 @@ Two MCP tools depending on the use case:
 | Driver | APEXA robust GSAS-II adapter by default; optional legacy MIDAS driver | Stage 1: integration, Stage 2: GSAS-II refinement |
 | Best for | Refining an integrated pattern or MIDAS caked archive | End-to-end: integrate → refine in one step |
 
-> **CIF files are required for refinement.** Use `fetch_cif_from_mp` (KnowledgeAgent) to download from Materials Project if the user doesn't have one.
+> **CIF files are required for refinement.** Use `fetch_cif_from_mp` (KnowledgeAgent) to download from Materials Project if the user doesn't have one (web tier only).
+>
+> For a plain 1-D pattern with autonomous parameter selection and a trust verdict, the
+> `gsas2` server's `refine_pattern` / `powder_refine_submit` are the alternative — see
+> [[gsas2-agentic]].
 
 ---
 
@@ -43,9 +47,9 @@ qualifying a result.
 
 ```
 Raw 2D detector image (rings)
-  ↓  midas_auto_calibrate (native midas_calibrate; AutoCalibrateZarr.py fallback)
-refined_MIDAS_params.txt (Lsd, BC, wavelength, tilts)
-  ↓  midas_integrate_2d_to_1d (native midas_integrate; IntegratorZarrOMP fallback)
+  ↓  midas_auto_calibrate (canonical midas_calibrate_v2; v1/AutoCalibrateZarr.py fallbacks)
+refined_MIDAS_params_v2.txt (Lsd, BC, wavelength, tilts)
+  ↓  midas_integrate_2d_to_1d (midas-integrate-v2; native / IntegratorZarrOMP fallback)
 *.caked.hdf.zarr.zip (v11 default: <stem>.zarr.zip)
   ├── REtaMap[1] = 2θ array (degrees)
   ├── REtaMap[3] = pixel area (mask)
@@ -104,10 +108,20 @@ run_gsas_refinement(
     two_theta_limits = [2.0, 15.0],           # optional 2θ range (recommended!)
     no_atoms         = False,                 # skip atomic refinement
     no_export        = False,                 # skip CIF/CSV export
-    n_cpus           = 4,                     # parallel histograms
+    n_cpus           = 0,                     # parallel histograms — legacy path (robust=False) only
     instprm_file     = "instrument.instprm",  # optional — auto-extracted from zarr if omitted
+    robust           = True,                  # default: APEXA robust driver (NaN-safe, calibrant cell)
+    wavelength_A     = None,                  # optional, used by the robust driver
+    experimental_a   = None,                  # optional experimental starting cell (Å)
+    engine           = "gsas2",               # gsas2 | maud | both
 )
 ```
+
+By default (`robust=True`) APEXA's `apexa_gsas_robust.py` driver runs instead of
+MIDAS `gsas_ii_refine.py`: it drops NaN bins (module gaps) per slice and starts from a
+NIST experimental cell for a known calibrant (CeO2/LaB6/Si/Al2O3) or `experimental_a`,
+running histograms serially. `robust=False` runs the legacy MIDAS script exactly as before
+(and ignores `engine`).
 
 ### Refinement stages
 
@@ -125,7 +139,7 @@ run_gsas_refinement(
   refinement fits the entire 2θ range (often 0–50°), where most bins are empty background,
   causing high Rwp.
 - Use `no_atoms=True` for quick lattice parameter extraction (skips Stage 4).
-- Start with `n_cpus=1` to debug, then scale up.
+- On the legacy path (`robust=False`), start with `n_cpus=1` to debug, then scale up.
 
 ### Engine selection (`engine=` parameter)
 
@@ -280,7 +294,7 @@ cells produce incorrect peak intensities and cause refinement failure (Rwp ~70-1
 
 1. **GSAS-II conda env**: `conda create -n GSASII && conda activate GSASII && conda install gsas2full -c briantoby -c conda-forge`
 2. **zarr** (in GSASII env or midas_env): `pip install zarr` (v2 or v3 — `_open_zarr()` handles both)
-3. **mp-api** (for CIF fetcher): `uv sync --extra extra` or `pip install mp-api`
+3. **mp-api** (for CIF fetcher): `uv sync --extra mp` or `pip install mp-api` — and `fetch_cif_from_mp` needs the `web` network tier (`APEXA_NETWORK=web`)
 4. **MP API key** (for CIF fetcher): Get from https://next-gen.materialsproject.org/api → set `MP_API_KEY` env var
 
 ---

@@ -1,7 +1,7 @@
 # Beamline Alignment — operating card
 
 This card describes the implemented runtime in `apexa_alignment_server.py`.
-The full plan and observation contracts are in `docs/ALIGNMENT_RUNTIME.md`.
+The full plan and observation contracts are in `docs/ARCHITECTURE.md#alignment-runtime`.
 
 ## Scope
 

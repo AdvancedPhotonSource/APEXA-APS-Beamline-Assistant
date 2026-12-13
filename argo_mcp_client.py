@@ -2294,7 +2294,7 @@ class APEXAClient:
 
         Wrapped in ``query_scope`` so Tier-2 instrumentation emits one summary
         JSONL row per user query (round-trip count, LLM time, tool time,
-        wall-clock). See docs/INSTRUMENTATION.md.
+        wall-clock). See docs/ARCHITECTURE.md#instrumentation-and-timing.
 
         ``permission_callback`` — optional async ``(tool_name, arguments, command)
         -> bool`` used by the deletion gate in ``execute_tool_call`` to prompt a

@@ -1,7 +1,7 @@
 ---
 name: midas-ff-hedm
 description: Run the MIDAS v11 FF-HEDM grain reconstruction pipeline via APEXA. Use when the user asks to run far-field HEDM, reconstruct grain orientations, index grains, or analyze diffraction data from a polycrystalline sample. Wraps midas-pipeline run --scan-mode ff.
-compatibility: Requires MIDAS v11 + midas-suite ≥0.4.0 (midas-pipeline ≥0.6.1, midas-nf-pipeline ≥0.1.1). Install via pip install midas-suite.
+compatibility: Requires MIDAS v11 + midas-suite ≥0.7.3 (midas-pipeline ≥0.8.2, midas-nf-pipeline ≥0.6.1). Install via pip install midas-suite.
 metadata:
   author: pawan-tripathi
   version: "1.2"
@@ -30,19 +30,21 @@ Two inputs are always required:
 
 | Parameter | Description |
 |---|---|
+| `result_folder` | Where LayerNr_N/ directories are created (not inside the raw-data `data/` tree) |
 | `param_file` | Path to `Parameters.txt` — geometry + scan config |
-| `data_file` | Path to `.analysis.MIDAS.zip` zarr archive (single-detector FF scan) |
 
 Optional but common:
 
 | Parameter | Default | Notes |
 |---|---|---|
-| `result_folder` | `/tmp/ff_hedm_output` | Where LayerNr_N/ directories are created |
-| `n_cpus` | 4 | CPU threads for non-GPU stages |
-| `layers` | `"1-1"` | Layer range, e.g. `"1-3"` for 3 layers |
-| `indexer_backend` | `"python"` | `"python"` (in-process, GPU-compatible) or `"c-omp"` (fast CPU) |
-| `refine_backend` | `"python"` | `"python"` (PyTorch) or `"c-omp"` (fast, writes Grains.csv) |
-| `detectors` | `None` | Path to `detectors.json` for multi-detector runs |
+| `data_file` | `""` | A `.MIDAS.zip` zarr archive (→ `--zarr`), or a raw detector file (its folder → `--raw-dir`). Empty = discover raw data from `RawFolder`/`FileStem`/`StartNr`/`EndNr` |
+| `n_cpus` | 0 | 0 = auto (a quarter of the host's cores, 4–32) |
+| `start_layer` / `end_layer` | 1 / 1 | Layer range |
+| `indexer_backend` | `"c-omp"` | The only backend current MIDAS accepts (handbook rule 10b) |
+| `refine_backend` | `"c-omp"` | Same — `"python"` is rejected |
+| `device` | `"cpu"` | `cpu`, `cuda`, `mps` (`machine`/`n_nodes`/`shard_gpus` for ANL GPU dispatch) |
+| `detectors_json` | `""` | Path to `detectors.json` for multi-detector runs |
+| `host` | `""` | Run on this analysis host over SSH; empty = inferred from data locality |
 
 ---
 
@@ -95,7 +97,7 @@ Lsd              <µm>           sample-to-detector distance
 BC               <Y> <Z>        beam center (pixels)
 Wavelength       <Å>
 px               <µm>           pixel size
-tx ty tz         <rad>          detector tilts
+tx ty tz         <deg>          detector tilts
 p0 p1 p2 p3 p4 p5               distortion coefficients
 
 # Detector
@@ -129,7 +131,7 @@ All outputs land in `result_folder/LayerNr_1/`:
 | `InputAll.csv` | All detected diffraction spots | ✅ Yes |
 | `paramstest.txt` | Geometry used for this run | ✅ Yes |
 | `hkls.csv` | HKL list used for indexing | ✅ Yes |
-| `Grains.csv` | Consolidated grain list | ⚠️ c-omp refiner only |
+| `Grains.csv` | Consolidated grain list | ✅ with `process_grains=True` (default) |
 | `consolidated_Output.h5` | Full consolidated HDF5 | Optional (`generate_h5=True`) |
 
 ---
@@ -150,25 +152,16 @@ print(f"{n_grains} grains solved, best nMatches={best_match}")
 
 ## Backend selection
 
-| Combination | Grains.csv? | Speed | Notes |
-|---|---|---|---|
-| `indexer=python, refiner=python` | ❌ No | Moderate | Default; GPU-compatible; results in IndexBest.bin |
-| `indexer=c-omp, refiner=c-omp` | ✅ Yes | Fast CPU | Requires compiled `midas_indexer` + `midas_fitgrain` binaries |
-| `indexer=python, refiner=c-omp` | ❌ No | — | Mixed — c-omp refiner cannot read python indexer output format |
+**Both stages are `c-omp`, and nothing else is accepted** (ff-hedm capsule hard rule
+10b; `phase-3-run.md` §7). `--indexer-backend` and `--refine-backend` take only
+`c-omp` (argparse + `PipelineConfig`), both default to it, and the c-omp binaries
+(`midas_indexer`, `midas_fitgrain`) have no GPU path. The python indexer/refiner was
+removed — the refiner used to default to python+torch+CUDA, wrote no `FitBest.bin`,
+and died with a bare `CalledProcessError`. A script or note still passing `python` is
+pre-fix; current MIDAS rejects it.
 
-**Known bug (first seen midas-process-grains 0.4.6; CONFIRMED still present on 0.6.0):**
-the **python refiner does not write `FitBest.bin`** (the per-spot fit output that
-`process_grains` spot-aware mode needs). Without it, `process_grains` falls back to
-its legacy path and exits non-zero (`CalledProcessError`, exit 1) — no `Grains.csv`.
-Verified with a raw `midas-pipeline run --refine-backend python` (no auto-skip):
-`process_grains(FF): FitBest.bin absent (c-omp refiner) → using legacy mode` →
-failure. Therefore APEXA **auto-skips `process_grains` + `consolidation` whenever
-`refine_backend="python"`** and reads `IndexBest.bin` directly for the grain count.
-Do not remove the auto-skip on the 0.6.0 pin — the bug is still live (deferred to
-Hemant). The earlier `OrientPosFit.bin`-in-`Results/` theory was superseded by this
-0.6.0 finding: the real blocker is the missing `FitBest.bin`.
-
-To get `Grains.csv`, set both `indexer_backend="c-omp"` and `refine_backend="c-omp"`. This requires compiled MIDAS binaries — check with `validate_midas_installation`.
+`process_grains` uses `--pg-mode c_parity` by default (`spot_aware` is disabled
+upstream) and writes `Grains.csv` + `processgrains_diagnostics.h5`.
 
 ---
 
@@ -206,21 +199,20 @@ laptop-class CPU, `n_cpus=4`):
 
 | Backend pair | Wall time | Result | Grain count |
 |---|---|---|---|
-| `indexer=python, refiner=python` | ~90 s (9 stages) | `IndexBest.bin` | **233 / 275 seeds solved (85%)**, best nMatches **116** |
 | `indexer=c-omp, refiner=c-omp` | ~60 s (10 stages) | `Grains.csv` | **41 grains** recovered / 50 ground truth (82%) |
 
-These are the actual numbers from a real smoke run on this machine — not estimates.
+These are the actual numbers from a real smoke run (midas-pipeline 0.6.1) — not
+estimates. (That run also measured the since-removed python pair.)
 Runtime scales with detector size, frame count, and grain density; a real beamline
 scan (large detector, thousands of frames) takes minutes-to-hours, not seconds.
-The python path reports *seeds solved* (grain count needs `IndexBest.bin` col 14);
-the c-omp path writes an explicit `%NumGrains` header in `Grains.csv`.
+The c-omp path writes an explicit `%NumGrains` header in `Grains.csv`.
 
 ---
 
 ## Resume an interrupted run
 
 ```
-run_command("midas-pipeline resume /path/to/output --from indexing --scan-mode ff --params Parameters.txt")
+run_command("midas-pipeline resume /path/to/output --from indexing --params Parameters.txt")
 ```
 
 Or via the tool with args: the tool auto-detects completed stages and resumes if the result directory exists.
@@ -230,6 +222,11 @@ Check status of a previous run:
 run_command("midas-pipeline status /path/to/output")
 ```
 
+A run that is stuck or unwanted: `list_processes(match="midas")` to find the pid, then
+`stop_process(pid, reason=...)` after the user approves. Work too large for the APEXA
+host: `machine=`/`n_nodes=` on the workflow tool (Polaris), or `list_compute_targets` →
+`submit_job` for a batch queue.
+
 ---
 
 ## Multi-detector runs
@@ -238,7 +235,7 @@ For multi-panel detectors (e.g. 4-panel Hydra at 1-ID):
 ```
 run_ff_hedm_full_workflow(
     param_file    = "Parameters.txt",
-    detectors     = "detectors.json",   # multi-detector layout
+    detectors_json = "detectors.json",  # multi-detector layout
     result_folder = "/path/to/output",
     n_cpus        = 16
 )
@@ -281,9 +278,9 @@ Do NOT skip this. The gate is enforced by APEXA's Analysis agent (`use_planning=
 |---|---|---|
 | `KeyError: RawFolder` during validation | validate_parameter_file called with zarr input | Skip validate_parameter_file when data_file is a zarr; midas-pipeline uses --skip-validation |
 | `Cannot access local variable 're'` on import | Import/runtime error in the server code loaded by the running process; a stale bytecode cache is not established by this message alone | Keep the traceback, verify which checkout and Python process are active, fix the reported source issue, then restart the top-level APEXA process with its normal launcher. Do not blanket-delete `.pyc` files or kill a child server by process name. |
-| `process_grains` fails (`CalledProcessError` exit 1) with python refiner | python refiner writes no `FitBest.bin` → legacy fallback fails (still present 0.6.0) | Expected — APEXA auto-skips it; read IndexBest.bin, or use the c-omp backend pair for Grains.csv |
+| backend rejected / `CalledProcessError` with `python` backend | python indexer/refiner removed upstream (rule 10b) | Use `c-omp` (the default) for both |
 | Model hallucinates `~/opt/MIDAS` path | Model uses training-data path not actual MIDAS_PATH | Anti-hallucination guard in run_ff_hedm_full_workflow blocks this; actual path from MIDAS_PATH env var |
-| `Grains.csv not found` after run | python refiner used | Normal — use IndexBest.bin for grain count |
+| `Grains.csv not found` after run | `process_grains=False`, `skip_stages` included it, or 0 grains (read `run_note`) | Re-run with `process_grains=True`; for a 0-grain run run `verify_ff_reconstruction` |
 
 ---
 
@@ -298,7 +295,7 @@ values right the first time.
 | Parameter | Trap | Correct |
 |---|---|---|
 | **Width** | Ring half-width is in **µm** (default **1500**). Entering pixels (e.g. `Width 7.5`) makes a ~0.04 px band that rejects nearly every peak → empty `InputAll.csv` → aborted run. **⛔ blocks.** | ~1500 µm (7.5 px × 200 µm/px). *FF Parameters Reference* |
-| **MarginRadius** | Also **µm** (default **500**). Same px-for-µm mistake. **⛔ blocks.** | ~500 µm. *FF Parameters Reference* |
+| **MarginRadius** | Also **µm** (no parser default; the Example uses **500**). Same px-for-µm mistake. **⛔ blocks.** | ~500 µm. *FF Parameters Reference* |
 | **BoxSize** | `Ymin Ymax Zmin Zmax` in **µm**. A collapsed span (e.g. `BoxSize -10000 0 0 0` → zero Z-span) makes the fit_setup keep-box reject **every** spot → all-zero `InputAll.csv` → the indexer dies two stages later on an empty `Data.bin` (`mmap Data.bin failed`). An **absent** BoxSize is safe (filter skipped). **⛔ blocks** when present-but-collapsed. | Permissive box, e.g. `BoxSize -1000000 1000000 -1000000 1000000`, or omit it. *FF Parameters Reference* |
 | **Min/MaxOmeSpotIDsToIndex** | Seed ω-window (degrees). Both default to **0.0** with no auto-derivation → a degenerate single-point window at ω=0° keeps no spots → empty `SpotsToIndex.csv` → **0 indexing seeds → 0 grains** (a 4-byte `IndexBest_all.bin`), independent of RingToIndex. Looks like the indexer "ran" (loads all spots) but seeds = 0. **⛔ blocks** when both missing or Min ≥ Max; one-sided is a ⚠ warning. | Open to the full ω sweep, e.g. `MinOmeSpotIDsToIndex -180` / `MaxOmeSpotIDsToIndex 180`. *FF Parameters Reference* |
 | **LatticeConstant + SpaceGroup** | Left as the **calibrant's** on a sample run — "the single most common copy-paste error." CeO₂ 5.4116 → the indexer looks for the wrong rings. | Replace with the **sample's**: e.g. gold 4.0782 (both SG 225). *FF §6* |
@@ -313,17 +310,17 @@ values right the first time.
 
 Typical APEXA session for FF-HEDM (FF Handbook order):
 
-1. **Calibrate** — `midas_auto_calibrate` → produces `refined_MIDAS_params_CeO2.txt`
+1. **Calibrate** — `midas_auto_calibrate` → produces `refined_MIDAS_params_v2.txt` (cite `calibrated_parameters_file`)
 2. **Integrate** — `midas_integrate_2d_to_1d` → produces `*_lineout.xy`, `*_caked.hdf.zarr.zip`
 3. **Ring thresholds** — `calibrate_ring_thresholds(zarr_file=<...>.MIDAS.zip)` → paste-ready
    `RingThresh` lines from the data (FF §6b). Set these in the parameter file BEFORE
    reconstructing — never copy RingThresh from a template (→ 0 peaks). Also run
    `diagnose_parameter_file` and read its `handbook_traps` list (SkipFrame, dark loc,
    MinPeakSNR, Rsample-as-bound, calibrant lattice, ω-sign).
-4. **Reconstruct** — `run_ff_hedm_full_workflow` (default `process_grains=True`). Use
-   `refine_backend="c-omp"` to produce `LayerNr_<N>/Grains.csv` +
-   `processgrains_diagnostics.h5` (FF §8); the python refiner only yields
-   `IndexBest.bin` (see backend bug note above). Check `report_ready` in the result.
+4. **Reconstruct** — `run_ff_hedm_full_workflow` (default `process_grains=True`, c-omp
+   backends) → `LayerNr_<N>/Grains.csv` + `processgrains_diagnostics.h5` (FF §8).
+   Check `report_ready` in the result; on a 0-grain or suspicious run,
+   `verify_ff_reconstruction(result_folder)` checks the on-disk artifacts stage by stage.
 5. **Report** — `generate_ff_reconstruction_report(run_dir="<result>/LayerNr_1")` →
    self-contained `report.html` (FF §9). Needs `Grains.csv`; the diagnostics H5 adds
    spot-residual plates.
@@ -363,7 +360,7 @@ on a gate survives a full APEXA restart — start APEXA again and your next mess
 resumes it mid-procedure. The checkpoint thread is the active session name, so
 `session switch` swaps between in-flight workflows.
 
-Design + rationale: `docs/LANGGRAPH_FF_HEDM_SPEC.md`. Default mode (unset) keeps the
+Design + rationale: `docs/ARCHITECTURE.md#ff-hedm-workflow-graph`. Default mode (unset) keeps the
 single-loop agent behavior described above.
 
 ---
@@ -372,9 +369,8 @@ single-loop agent behavior described above.
 
 | Feature | Command |
 |---|---|
-| GPU indexing | `--device cuda` |
+| GPU device (peakfit etc.; indexing/refinement stay c-omp CPU) | `--device cuda` |
 | Checkpoint resume | `--resume auto` |
-| Python differentiable refiner | `--refine-backend python` |
 | Consolidated HDF5 | `--generate-h5` |
 | Synthetic forward model | `midas-pipeline simulate` |
 | V-map (volumetric) | `--vmap-run` |

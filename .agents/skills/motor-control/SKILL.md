@@ -39,7 +39,7 @@ They wrap `caget` / `caput` commands for standard EPICS motorRecord PVs.
 - Do NOT start the IOC via the AI agent.
 - Motors: `m1` through `m8` (standard 8-motor crate)
 
-### Available tools (12)
+### Available tools (13)
 
 | Tool | Purpose | Key fields used |
 |---|---|---|
@@ -53,6 +53,7 @@ They wrap `caget` / `caput` commands for standard EPICS motorRecord PVs.
 | `tweak_motor` | Small step forward/reverse | `.TWV`, `.TWF` / `.TWR` |
 | `get_motor_limits` | Read all limit fields | `.HLM`, `.LLM`, `.DHLM`, `.DLLM`, `.HLS`, `.LLS` |
 | `set_motor_limits` | Set user soft limits | `.HLM`, `.LLM` |
+| `set_motor_description` | Set the description string (1–39 bytes) | `.DESC` |
 | `list_motors` | Read positions for multiple motors | bulk `.RBV`, `.DMOV`, `.EGU`, `.DESC` |
 | `home_motor` | Home a motor | `.HOMF` / `.HOMR` |
 
@@ -93,10 +94,21 @@ After the move, the tool returns the final RBV. If `wait=True` (default), the to
 
 ### Safety rules — never violate
 
-- **Soft limit check**: `move_motor_absolute` reads HLM/LLM and rejects out-of-range targets before issuing caput.
-- **Large move guard**: Moves >50% of travel range require `confirm_large_move=True`.
-- **Limit switch guard**: If HLS=1 or LLS=1, the motor cannot move further in that direction.
-- **STOP is always allowed**: `stop_motor` executes immediately with no checks.
+- **Read-only by default**: every write (move, jog, tweak, velocity, limits, description,
+  home) is refused with `motor_not_commissioned` unless the exact base PV
+  (e.g. `20idMotSim:m1`) is in the operator-set `APEXA_EPICS_WRITE_PVS`. Do not ask the
+  user to add it to get past a refusal — that is an operator commissioning step.
+- **Motion preflight**: before any move the tool reads RBV/HLM/LLM/HLS/LLS/DMOV/LVIO/SEVR
+  and refuses on a non-finite value, unordered limits, a target outside HLM/LLM, an alarm,
+  a motor already moving, or an active limit switch (HLS=1 or LLS=1 needs operator recovery).
+- **Large move guard**: a move larger than `APEXA_EPICS_MAX_MOVE_FRACTION` (default 0.5)
+  of the soft-limit travel is refused. `confirm_large_move=True` is kept for compatibility
+  but **never** authorizes the move.
+- **Limits/description and homing need extra operator flags**: `APEXA_EPICS_ALLOW_CONFIG_WRITES=1`
+  (`set_motor_limits`, `set_motor_description`) and `APEXA_EPICS_ALLOW_HOMING=1` (`home_motor`).
+- **STOP skips motion checks**: `stop_motor` runs on its own I/O lane with no motion-state
+  checks, but the exact base PV must be in `APEXA_EPICS_WRITE_PVS` or `APEXA_EPICS_STOP_PVS`.
+  An acknowledged STOP is not a verified stop — check DMOV and RBV afterwards.
 - **Never set STOP=0** (arming) — only set STOP=1 (stopping).
 - **Never home without explicit user instruction**.
 - **Never start the IOC** — the user starts it manually in a separate session.

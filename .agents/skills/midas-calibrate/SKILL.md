@@ -45,9 +45,18 @@ midas_auto_calibrate(
 ```
 
 Every argument is optional except `image_file`. Other real parameters:
-`template_param_file`, `detector`, `strain_gate_ue`, `ignore_calibration_gate`,
+`template_param_file`, `detector`, `px_um`, `strain_gate_ue`, `ignore_calibration_gate`,
 `image_transform`, `data_loc`, `energy_kev`, `wavelength_angstrom`, `lsd_guess`,
-`bc_x_guess`/`bc_y_guess`, `n_iterations`, `seed_from_params`, `host`.
+`lsd_tol_um`, `tol_tilts_deg`, `refine_distortion` (`full`|`radial`|`none`|p-key list),
+`trust_seed_lsd`, `device`, `bc_x_guess`/`bc_y_guess`, `n_iterations`, `seed_from_params`,
+`host`, `calibration_pipeline` (`four-stage` default, or `tilted` — see
+`phase-4c-tilted.md`; CPU, one phase, square pixels, PASS/WARN/FAIL ring-position gate)
+and the frame controls `skip_frame` / `frame_count` / `frame_reduce` (`median` default;
+v2 only). Pass the original image — do not pre-average it.
+
+**Many calibrant frames (a rotation series, a sweep) → `midas_calibrate_series(images=<glob
+or dir>, ...)`, once.** Do not loop `midas_auto_calibrate` per file; the series tool runs
+each frame through the same path and gates, in parallel.
 
 > There is **no** `param_file`, `bad_px_intensity` or `gap_intensity` argument.
 > (Earlier versions of this skill documented all three; a literal copy failed.)

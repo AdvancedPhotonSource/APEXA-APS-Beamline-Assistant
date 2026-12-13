@@ -242,7 +242,7 @@ def create_ui():
         # Footer
         gr.Markdown("""
         ---
-        **APEXA** - Powered by MCP Servers | [User Manual](USER_MANUAL.md) | [GitHub](https://github.com/AdvancedPhotonSource/APS-Beamline-Assistant)
+        **APEXA** - Powered by MCP Servers | [User guide](docs/USER_GUIDE.md) | [GitHub](https://github.com/AdvancedPhotonSource/APS-Beamline-Assistant)
         """)
 
     return demo

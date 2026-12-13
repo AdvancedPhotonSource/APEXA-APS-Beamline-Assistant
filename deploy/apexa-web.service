@@ -16,7 +16,7 @@
 # SYSTEM service variant (starts at boot without any user logged in; needs sudo):
 #   copy to /etc/systemd/system/apexa-web.service, uncomment User=/Group= below,
 #   change WantedBy to multi-user.target, then: sudo systemctl enable --now apexa-web
-#   (see docs/DEPLOYMENT.md).
+#   (see docs/INSTALL.md#multi-user-and-shared-deployments).
 
 [Unit]
 Description=APEXA beamline assistant (FastAPI web UI + MCP servers)

@@ -25,7 +25,7 @@ or a staged snapshot. It does not silently download and execute an unpinned
 model on the first query. Legacy indexes without verified embedding provenance
 must be rebuilt under the selected configuration.
 
-Follow [the retrieval maintenance guide](../docs/RETRIEVAL_MAINTENANCE.md), then run:
+Follow [the retrieval maintenance guide](../docs/DEVELOPER_GUIDE.md#techniques-skills-and-the-knowledge-base), then run:
 
 ```sh
 python knowledge_base/index_knowledge.py

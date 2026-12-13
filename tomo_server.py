@@ -35,9 +35,9 @@ from pathlib import Path
 
 import logging
 
-# The MCP client spawns servers with env=None (minimal env), so shell exports don't
-# reach here — .env is the channel. APEXA_TOMO_PYTHON (and other settings) must be
-# read from it. (Same fix midas/synthesis/core use.)
+# The APEXA client now passes its own environment to servers, but other MCP clients
+# may spawn this one with a minimal env, so .env stays the reliable channel for
+# APEXA_TOMO_PYTHON and other settings. (Same pattern midas/synthesis/core use.)
 try:
     from dotenv import load_dotenv
     load_dotenv()
@@ -81,7 +81,7 @@ def _env_ok() -> Optional[str]:
     py = Path(DEFAULT_TOMO_PYTHON)
     if not py.exists():
         return (f"TomoPy python not found at {py}. Set APEXA_TOMO_PYTHON to a conda env "
-                f"that has tomopy + dxchange (the APS tomo stack). See docs/TOMO_SETUP.md.")
+                f"that has tomopy + dxchange (the APS tomo stack). See docs/INSTALL.md#optional-runtimes.")
     if _ENV_PROBE_CACHE is None:
         try:
             p = subprocess.run(

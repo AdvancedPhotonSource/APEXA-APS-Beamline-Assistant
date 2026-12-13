@@ -1,8 +1,8 @@
 site_name: APEXA Documentation
 site_description: Advanced Photon EXperiment Assistant for synchrotron diffraction analysis, tomography workflows, and instrument control
 site_author: Pawan Tripathi, Advanced Photon Source
-repo_url: https://github.com/AdvancedPhotonSource/APS-Beamline-Assistant
-repo_name: AdvancedPhotonSource/APS-Beamline-Assistant
+repo_url: https://github.com/AdvancedPhotonSource/APEXA-APS-Beamline-Assistant
+repo_name: AdvancedPhotonSource/APEXA-APS-Beamline-Assistant
 
 theme:
   name: material
@@ -52,39 +52,14 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Getting Started:
-      - Quick Start: getting-started/quickstart.md
-      - Windows Setup: WINDOWS_SETUP.md
-  - User Guide:
-      - Canvas Workspace: CANVAS_WORKSPACE.md
-      - Feature Requests: FEATURE_REQUESTS.md
-      - Scientific Workflows: SCIENTIFIC_WORKFLOWS.md
-      - Powder Refinement: powder-refinement.md
-      - GSAS-II Canvas Workbench: gsas2-workbench.md
-      - Diffraction Software Survey: diffraction-software-survey.md
-      - Phase-Transformation Dynamics: phase-transformation-dynamics.md
-      - Shared Sessions: SESSIONS.md
-      - Tomography Setup: TOMO_SETUP.md
-  - Technical Reference:
-      - Compute Dispatch: COMPUTE_DISPATCH.md
-      - Compute Reservations: COMPUTE_RESERVATIONS.md
-      - Acquisition Runtime: ACQUISITION_RUNTIME.md
-      - Alignment Runtime: ALIGNMENT_RUNTIME.md
-      - Runtime and Retrieval: OPERATIONS_AND_RETRIEVAL.md
-      - APS Readiness: APS_READINESS.md
-  - Setup & Deployment:
-      - LLM Connection: CONNECTION_SETUP.md
-      - Beamline Setup: setup/beamline-setup.md
-      - Deployment Guide: setup/deployment.md
-      - Fix Calibration: setup/fix-calibration.md
-      - MIDAS Setup: MIDAS_SETUP.md
-      - Deployment Modes: DEPLOYMENT_MODES.md
-      - Offline Deployment: OFFLINE_DEPLOYMENT.md
-  - Development:
-      - CVPR Study Plan: CVPR_STUDY_PLAN.md
-      - Repository Layout: REPOSITORY_LAYOUT.md
-      - Quality Gates: development/quality-gates.md
-      - Architecture: development/architecture.md
-      - Adding New Servers: development/adding-servers.md
-      - Web UI Review: WEBUI_REVIEW.md
-      - Product Audit: PRODUCT_AUDIT.md
+  - Install: INSTALL.md
+  - User guide: USER_GUIDE.md
+  - Architecture: ARCHITECTURE.md
+  - Developer guide: DEVELOPER_GUIDE.md
+  - Reference:
+      - Execution policy: reference/EXECUTION_POLICY.md
+      - Web runtime policy: reference/WEB_RUNTIME_POLICY.md
+      - Calibration contracts: reference/CALIBRATION_CONTRACTS.md
+      - Plan schema: reference/PLAN_SCHEMA.md
+      - Powder refinement: reference/powder-refinement.md
+      - GSAS-II workbench: reference/gsas2-workbench.md

@@ -19,6 +19,7 @@ do not turn M20 into a calibrated probability or assume the top candidate is cor
 | Tool | Use |
 |---|---|
 | `refine_pattern` | One pattern with supplied CIFs and calibration |
+| `plan_refinement` | Before refining: which parameters the pattern supports, as a staged plan with reasons |
 | `propose_structures` | Retrieve and rank COD candidates |
 | `powder_refine_submit` | Structured independent, sequential, joint, search or optimize jobs |
 | `powder_review_prepare` | Import without solving; prepare editable range/parameter plans for scientist review |
@@ -206,7 +207,7 @@ checks policy, revision, snapshot, artifacts and recomputed scientific evidence.
 
 The advisor must cite only images actually transmitted and retain their hashes.
 Model aliases are not immutable model versions; missing version metadata stays
-unavailable. Follow `docs/powder-refinement.md` and its source-hashed audit snapshot:
+unavailable. Follow the powder-refinement capsule (`knowledge_base/capsules/powder-refinement/`), `docs/reference/powder-refinement.md`, and the source-hashed audit snapshot:
 1,676 numerical records (1,510 completed blocked, 161 provisional, five errors).
 No end-to-end vision advantage or sustained live throughput is established.
 The complete surveyed-source inventory lives in the manuscript supplement.

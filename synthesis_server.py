@@ -28,7 +28,7 @@ ROUTE-TO-NATIVE
 Like tomo (`APEXA_TOMO_PYTHON`) and GSAS-II (`APEXA_GSASII_PYTHON`), the heavy stack
 lives in its own interpreter, `APEXA_SYNTH_PYTHON` (Python 3.12: gemmi, lmfit,
 numpy>=2, h5py, pandas+tables, deap). Nothing enters APEXA's base `.venv`. Absent env →
-structured error, never a crash. Setup: docs/SYNTHESIS_SETUP.md.
+structured error, never a crash. Setup: docs/INSTALL.md#optional-runtimes.
 
 NOTHING IS ACTUATED. `synth_recommend_step` is advisory; APEXA has no furnace or gas
 channel.
@@ -83,7 +83,7 @@ def _env_ok(need_engine: bool = False) -> Optional[str]:
     if not py.exists():
         return (f"Synthesis python not found at {py}. Set APEXA_SYNTH_PYTHON to a Python "
                 "3.12 env with gemmi, lmfit, numpy>=2, h5py, pandas, tables, deap. "
-                "See docs/SYNTHESIS_SETUP.md.")
+                "See docs/INSTALL.md#optional-runtimes.")
     if _ENV_PROBE_CACHE is None:
         try:
             p = subprocess.run(

@@ -39,7 +39,7 @@ structure or quantitative composition.
 
 ## Current evidence contract
 
-See [the current workflow guide](../../../docs/powder-refinement.md) and
+See [the current workflow guide](../../../docs/reference/powder-refinement.md) and
 [source-hashed benchmark snapshot](../../../docs/data/powder-benchmark-20261015.json).
 The engine has no `qualified` output path. `blocked` means a configured check
 failed; `provisional` can include unavailable checks. Approximate instrument files

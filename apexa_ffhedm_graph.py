@@ -6,7 +6,7 @@ calibrate → verify → in-plane tx → ring overlay → reconstruct → verify
 as *deterministic Python control flow* with *human-in-the-loop gates* at the
 handbook's decision points.
 
-Why this exists (see docs/LANGGRAPH_FF_HEDM_SPEC.md): the open-ended agent loop
+Why this exists (see docs/ARCHITECTURE.md#ff-hedm-workflow-graph): the open-ended agent loop
 re-decided the plan from free text every iteration, which produced duplicate
 calibration, no "ask which calibrant" prompt, and out-of-order steps. Moving the
 *sequence* into a graph (edges, not prompts) fixes that structurally; the LLM is

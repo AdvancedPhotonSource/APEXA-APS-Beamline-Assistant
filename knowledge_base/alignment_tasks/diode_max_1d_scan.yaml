@@ -6,7 +6,7 @@ implementation:
   recipe: bounded_grid_gaussian_v1
   modes: [simulation, replay, shadow]
   hardware_execution: false
-  contract: docs/ALIGNMENT_RUNTIME.md
+  contract: docs/ARCHITECTURE.md#alignment-runtime
 beamline: "1-ID-E"
 technique: beam_steering
 scope:

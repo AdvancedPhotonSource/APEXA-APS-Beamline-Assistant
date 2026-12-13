@@ -3,7 +3,7 @@
 A **plan** is a reviewable, reproducible YAML record of an integration/scattering
 run: inputs, geometry, dark handling, grid, compute target, plus the assumptions
 the planner *inferred* and why. It is the artifact the **acquisition watcher**
-([`apexa_acquisition_watcher.py`](../apexa_acquisition_watcher.py)) writes when a
+(`apexa_acquisition_watcher.py`) writes when a
 live scan completes, and the data model it uses to project a
 `midas_integrate_series` call.
 
@@ -14,7 +14,7 @@ gate.
 
 ### Scope — this vs. the FF-HEDM graph
 
-Read this together with `docs/LANGGRAPH_FF_HEDM_SPEC.md`. The two do **not**
+Read this together with [the FF-HEDM workflow graph section](../ARCHITECTURE.md#ff-hedm-workflow-graph). The two do **not**
 overlap:
 
 | | Owns |

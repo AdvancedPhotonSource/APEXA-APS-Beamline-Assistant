@@ -1,7 +1,7 @@
 ---
 name: midas-hedm
 description: Run full HEDM (High Energy Diffraction Microscopy) analysis pipelines using MIDAS v11. Use when the user asks for FF-HEDM, NF-HEDM, PF-HEDM, grain indexing, grain matching, strain mapping, microstructure reconstruction, or orientation mapping.
-compatibility: Requires MIDAS v11 + midas-suite ≥0.4.0 (midas-pipeline ≥0.6.1, midas-nf-pipeline ≥0.1.1). Install via pip install midas-suite. Calibrated detector parameters required.
+compatibility: Requires MIDAS v11 + midas-suite ≥0.7.3 (midas-pipeline ≥0.8.2, midas-nf-pipeline ≥0.6.1). Install via pip install midas-suite. Calibrated detector parameters required.
 metadata:
   author: pawan-tripathi
   version: "2.1"
@@ -21,8 +21,8 @@ In v11 every HEDM pipeline runs through a **pip-package CLI**, not the old
 | Step | APEXA tool | v11 engine |
 |---|---|---|
 | 0. Validate | `validate_parameter_file`, `inspect_dataset_file` | `midas-params` ([[midas-validate]]) |
-| 1. Calibration | `midas_auto_calibrate` | native `midas_calibrate` ([[midas-calibrate]]) |
-| 2. Integration | `midas_integrate_2d_to_1d`, `midas_batch_integrate` | native `midas_integrate` ([[midas-integrate]]) |
+| 1. Calibration | `midas_auto_calibrate` | canonical `midas_calibrate_v2` four-stage ([[midas-calibrate]]) |
+| 2. Integration | `midas_integrate_2d_to_1d`, `midas_integrate_series`, `midas_batch_integrate` | `midas-integrate-v2` (single frame) / native / `IntegratorZarrOMP` ([[midas-integrate]]) |
 | 3. FF-HEDM | `run_ff_hedm_full_workflow` | `midas-pipeline run --scan-mode ff` ([[midas-ff-hedm]]) |
 | 4. NF-HEDM | `run_nf_hedm_reconstruction` | `midas-nf-pipeline run` |
 | 5. PF-HEDM | `run_pf_hedm_workflow` | `midas-pipeline run --scan-mode pf` |
@@ -37,6 +37,13 @@ In v11 every HEDM pipeline runs through a **pip-package CLI**, not the old
 For deep FF detail see [[midas-ff-hedm]] (the canonical FF skill) and
 [[midas-ffpipeline]] (advanced solver/resume/sharding controls).
 
+Deciding what to measure / which analysis a frame needs: `plan_diffraction_measurement`
+(before measuring — per-ring expected spots and isolated fraction, FF vs smaller beam vs
+powder, with the beam size that would work), `classify_diffraction_pattern` (one calibrated
+frame → per ring spotty/HEDM vs smooth/powder vs textured; a rough grain size only where
+spots are resolved), and `validate_spot_counts` (checks a classification against a
+`Grains.csv` with MIDAS's forward model and fits the `acceptance_deg` to feed back).
+
 ---
 
 ### FF-HEDM — `run_ff_hedm_full_workflow`
@@ -46,28 +53,30 @@ run_ff_hedm_full_workflow(
     result_folder   = "<output dir>",
     param_file      = "<refined_MIDAS_params*.txt>",
     data_file       = "<.analysis.MIDAS.zip zarr archive>",
-    n_cpus          = 16,
+    n_cpus          = 0,          # 0 = auto (a quarter of the host's cores, 4–32)
     start_layer     = 1,
     end_layer       = 1,
-    indexer_backend = "python",   # "python" (in-process, GPU-ok) or "c-omp" (fast CPU)
-    refine_backend  = "python",   # "c-omp" → writes Grains.csv
-    detectors       = None,       # detectors.json for multi-detector/Hydra
-    resume_from     = None,       # stage name to restart from
-    process_grains  = True,       # run process_grains+consolidation (needs c-omp)
+    indexer_backend = "c-omp",    # default; the only backend current MIDAS accepts
+    refine_backend  = "c-omp",    # default; writes Grains.csv
+    device          = "cpu",      # cpu | cuda | mps
+    detectors_json  = "",         # detectors.json for multi-detector/Hydra
+    resume_from     = "",         # stage name to restart from
+    process_grains  = True,       # run process_grains+consolidation
 )
 ```
 
-- **`device`** is selected by the pipeline; pass GPU via the lower-level
-  [[midas-ffpipeline]] tool (`run_ff_pipeline(device="cuda", shard_gpus="auto")`).
-- **Grains.csv only with `refine_backend="c-omp"`** — the python refiner writes
-  `IndexBest.bin` / `OrientPosFit.bin`; read those for grain counts (see [[midas-ff-hedm]]).
-  With `c-omp` and `process_grains=True` (default) the run also writes
-  `processgrains_diagnostics.h5` and sets `report_ready`.
+- **`device`** (`cpu` default, `cuda`, `mps`) plus `machine` / `n_nodes` / `shard_gpus`
+  are on `run_ff_hedm_full_workflow` itself; [[midas-ffpipeline]]'s `run_ff_pipeline`
+  has the finer solver controls.
+- **Backends are `c-omp`.** The `"python"` indexer and refiner were removed upstream
+  (handbook rule 10b) and are rejected — do not pass them. With `process_grains=True`
+  (default) the run writes `Grains.csv` + `processgrains_diagnostics.h5` and sets
+  `report_ready`.
 - **Before the run (FF §6b):** `calibrate_ring_thresholds(zarr_file=<...>.MIDAS.zip)`
   → data-derived `RingThresh` (never copy from a template). Read
   `diagnose_parameter_file` → `handbook_traps` for the silent-corruption checklist.
 - **Silent-corruption traps (full table in [[midas-ff-hedm]]):** `Width` and
-  `MarginRadius` are in **µm** (defaults 1500 / 500 — never pixels; the px-for-µm
+  `MarginRadius` are in **µm** (`Width` default 1500; `MarginRadius` has no default, the Example uses 500 — never pixels; the px-for-µm
   mistake `Width 7.5` → empty `InputAll.csv`); `LatticeConstant`+`SpaceGroup` must
   be the **sample's**, not the calibrant's; `ImTransOpt` must match the calibration;
   a standalone dark `.h5` frame lives at `exchange/data`. The µm unit errors are
@@ -167,15 +176,18 @@ an existing `.mic`, callable via `run_command`:
 run_pf_hedm_workflow(
     result_folder   = "<output dir>",
     param_file      = "<params.txt>",
-    data_file       = "<PF scan zarr>",
-    n_scans         = <int>,          # number of scan positions
+    n_scans         = <int>,          # number of scan positions (scans found via RawFolder/FileStem)
     scan_step_um    = <float>,
     beam_size_um    = <float>,
-    n_cpus          = 16,
+    num_files_per_scan = <int>,       # pass for a per-frame series; MIDAS default 1 → 0-voxel layer
+    scan_work_dir   = "",             # default <result_folder>/scan_work — never the raw-data tree
+    n_cpus          = 0,
     indexer_backend = "c-omp",
     refine_backend  = "c-omp",
 )
 ```
+
+There is no `data_file` argument for PF.
 
 Adds PF-only stages on top of the FF chain: `merge_scans → seeding → find_grains
 → (voxel_cleanup) → sinogen → reconstruct → fuse → potts → em_refine`, plus the
@@ -192,9 +204,9 @@ and a `v_map.h5` voxel orientation/strain map.
 | `ff_MIDAS.py` driver | `midas-pipeline run --scan-mode ff` |
 | `pf_MIDAS.py` driver | `midas-pipeline run --scan-mode pf` |
 | `nf_MIDAS.py` driver | `midas-nf-pipeline run` |
-| `CalibrantPanelShiftsOMP` | archived → native `midas_calibrate` / `CalibrantIntegratorOMP` |
-| `Integrator` / `IntegratorZarrOMP` only | native `midas_integrate` in-process (OMP fallback) |
-| separate C binaries everywhere | 18 pip packages (`midas-suite`); binaries are the fallback |
+| `CalibrantPanelShiftsOMP` | archived → `midas_calibrate_v2` (four-stage) / `CalibrantIntegratorOMP` |
+| `Integrator` / `IntegratorZarrOMP` only | `midas-integrate-v2` (single frame) → native `midas_integrate` → `IntegratorZarrOMP` |
+| separate C binaries everywhere | ~36 pip packages (`midas-suite`); binaries are the fallback |
 | `IndexerGPU` requires manual flag | `--device cuda` (GPU build optional; CPU `c-omp` default) |
 | `--restartFrom` | `--resume {auto,none,from} --from <stage>` (FF/PF); `--restart-from <stage>` (NF) |
 | separate outputs | consolidated HDF5 (`--generate-h5`) |
@@ -210,8 +222,8 @@ BC               <Y> <Z>   beam center (pixels)
 Wavelength       <Å>
 px               <µm>      pixel size
 SpaceGroup       <int>
-LatticeParameter <a b c α β γ>
-tx ty tz         <rad>     detector tilts
+LatticeConstant  <a b c α β γ>   (alias LatticeParameter; NF files use LatticeParameter)
+tx ty tz         <deg>     detector tilts
 p0..p5                     distortion coefficients
 NrPixels / NrPixelsY / NrPixelsZ
 BadPxIntensity   -2        APS detector convention
@@ -224,9 +236,9 @@ GapIntensity     -1        APS detector convention
 
 | Step | Key output files |
 |---|---|
-| Calibration | `refined_MIDAS_params_CeO2.txt` (+ `autocal.log`, `*corr.csv`) |
+| Calibration | `refined_MIDAS_params_v2.txt` (canonical v2); `refined_MIDAS_params_<material>.txt` (+ `autocal.log`, `*corr.csv`) on the legacy path |
 | Integration | `*_lineout.xy`, `<stem>.zarr.zip` |
-| FF-HEDM | `IndexBest.bin`, `OrientPosFit.bin`, `InputAll.csv`; `Grains.csv` + `processgrains_diagnostics.h5` (c-omp refiner); `report.html` via `generate_ff_reconstruction_report` |
+| FF-HEDM | `IndexBest.bin`, `OrientPosFit.bin`, `InputAll.csv`; `Grains.csv` + `processgrains_diagnostics.h5`; `report.html` via `generate_ff_reconstruction_report` |
 | NF-HEDM | `<MicFileText>.mic`, `<stem>_consolidated.h5`, `GrainsLayer*.csv` |
 | PF-HEDM | per-layer `Grains.csv`, `v_map.h5` |
 

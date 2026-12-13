@@ -7,6 +7,51 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### Summary of September–December 2026
+
+**Documentation**
+- The documentation is now five files: [README](README.md), [docs/INSTALL.md](docs/INSTALL.md),
+  [docs/USER_GUIDE.md](docs/USER_GUIDE.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+  [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md). About 60 older guides, audits and decks
+  were merged or removed (they remain in git history). New architecture figure,
+  `docs/assets/architecture.py`, drawn from counts read out of the repository.
+
+**LLM transport**
+- Argo's native OpenAI-compatible `/v1` endpoint is the default, with structured tool calls on
+  every turn. The argo-proxy sidecar is gone; old settings migrate with a notice.
+- Startup preflight, and a strict mode that refuses to fall back silently to the text protocol.
+- Claude 5.5 and GPT-6 families added; retired models removed. No Chinese-origin models,
+  enforced in `apexa_model_policy.py`.
+
+**Science**
+- Calibration runs the handbook's four-stage recipe, feature-detects the MIDAS build, checks
+  energy and dark, and blocks on its strain gate. It no longer assumes energy or binning.
+  A station resolver proposes `ImTransOpt` and pixel size for confirmation.
+- Single-frame integration follows the MIDAS manual (`midas-integrate-v2` with a mask). Without
+  a usable GPU it goes to the C++ integrator. A driver/library mismatch no longer disables a GPU
+  that works.
+- `classify_diffraction_pattern`: powder, grain-resolved, textured or amorphous from one
+  calibrated image. Grain size only from resolved spots, corrected for overlap, with no guessed
+  angular acceptance.
+- `plan_diffraction_measurement`: per-ring crowding and limits, and a recommendation
+  (grain-resolved, smaller beam or powder).
+- `validate_spot_counts`: checks a classification against a grain map with MIDAS's forward model.
+  That check found the rotation spot-count term was π/2 too large, now fixed.
+- New servers: TomoPy tomography (`tomo`), beamline alignment (`alignment`), in-situ synthesis
+  (`synthesis`), and GSAS-II powder refinement (`gsas2`, below).
+- Run reports draw figures from a run's own files for calibration, integration series, FF, NF,
+  PF, tomography and PDF, and lead with a verdict.
+
+**Running safely on real systems**
+- Nothing writes into the beamline detector data store.
+- Approval prompts for deletion, stopping processes and submitting batch jobs.
+- Batch jobs on shared compute (`list_compute_targets`, `submit_job`, `job_status`, `cancel_job`)
+  check live queue limits before submitting.
+- `list_processes` / `stop_process`. A busy session names the process holding it.
+- `export_results`: pull-only, checksum-verified delivery of results.
+- Diagnosis mode, and a diagnosis benchmark of 8 incident scenarios.
+- Sessions shared between CLI and web; session rename; terminal recording on by default.
+
 ### Added — `gsas2` server: autonomous Rietveld refinement
 - New MCP server `gsas2_server.py` filling the slot `servers.config` had
   reserved. Five tools: `refine_pattern`, `propose_structures`,

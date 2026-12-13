@@ -1,0 +1,12 @@
+kind,name,count
+server,core,22
+server,midas,64
+server,motor,13
+server,alignment,14
+server,gsas2,28
+server,tomo,4
+server,synthesis,7
+knowledge,capsules,16
+knowledge,skills,15
+surface,core_tools,16
+surface,meta_tools,6

@@ -1,7 +1,7 @@
 ---
 name: midas-ffpipeline
-description: Run the MIDAS v11 differentiable PyTorch FF-HEDM pipeline (drop-in replacement for ff_MIDAS.py) with checkpoint/resume, multi-GPU sharding, and swappable solvers. Use when the user asks to run FF-HEDM via the new Python pipeline, resume an interrupted run, reprocess with a different solver, or shard across GPUs.
-compatibility: Requires MIDAS v11 + the midas_ff_pipeline package (packages/midas_ff_pipeline). PyTorch with CUDA recommended; CPU/MPS supported.
+description: Run FF-HEDM through run_ff_pipeline — the retired midas-ff-pipeline shim that delegates to midas-pipeline (checkpoint/resume, multi-GPU sharding, grains-file / NF-seeded runs), plus the refine_grain_lattice PyTorch refiner with swappable solvers. Use when the user asks for these lower-level controls, to resume an interrupted run, re-refine a block with a different solver, or shard across GPUs.
+compatibility: Requires MIDAS v11 + the midas_ff_pipeline shim and midas-pipeline it delegates to. Pipeline indexing/refinement are c-omp (CPU); PyTorch (CUDA/CPU/MPS) matters for refine_grain_lattice.
 metadata:
   author: pawan-tripathi
   version: "1.2"
@@ -15,32 +15,35 @@ metadata:
 > invocation: *"deprecated as of 0.4.0 and will be removed in 1.0.0. Use
 > `midas-pipeline run --scan-mode ff` (CLI) or `midas_pipeline.Pipeline(...)` (API)
 > instead — the FF path is the same code under the hood."* All FF-HEDM orchestration
-> has moved to **`midas-pipeline run --scan-mode ff`** (see
-> `packages/MIDAS_FF_PIPELINE_DEPRECATION_PLAN.md`). Because it is literally the same
+> has moved to **`midas-pipeline run --scan-mode ff`**. Because it is literally the same
 > code, its stage names, backends, and outputs are identical to [[midas-ff-hedm]] —
 > refer there for the canonical stage list and performance numbers.
 >
 > **Default to [[midas-ff-hedm]] (`run_ff_hedm_full_workflow`)** — it wraps
-> `midas-pipeline` and is the consolidated path. Use **this** skill's
-> `run_ff_pipeline` (which still wraps `midas-ff-pipeline run`) only for the
-> advanced controls not yet surfaced on `run_ff_hedm_full_workflow`: explicit
-> solver/loss selection, multi-GPU sharding, NF-seeded cross-checks, and the
-> `status`/`reprocess`/`inspect`/`simulate` companion subcommands. As those land
-> in `midas-pipeline`, prefer [[midas-ff-hedm]].
+> `midas-pipeline` and is the consolidated path. `midas-ff-pipeline` is now a
+> **retired argv shim**: it rewrites its argv and delegates to `midas-pipeline run
+> --scan-mode ff`, **dropping `--solver`, `--loss` and `--mode`** with a warning (the
+> c-omp refiner has none of them). Use **this** skill's `run_ff_pipeline` only for
+> the flags not surfaced on `run_ff_hedm_full_workflow` (`--group-size`, `--batch`,
+> `--grains-file`, `--nf-result-dir`, `--raw-dir`, `--generate-h5`, `--only`).
+>
+> **Always pass `pg_mode="c_parity"`.** The tool's default `pg_mode="spot_aware"` is
+> rejected by current MIDAS (`--pg-mode` accepts `legacy`/`paper_claim`/`c_parity`;
+> ff-hedm capsule `phase-3-run.md` §7).
 
 ## When to use this vs. `run_ff_hedm_full_workflow`
 
 | Use **`run_ff_pipeline`** (this skill) when... | Use **`run_ff_hedm_full_workflow`** ([[midas-ff-hedm]]) when... |
 |---|---|
-| Sharding across multiple GPUs (`--shard-gpus`) | Standard FF reconstruction (the default) |
-| Trying alternative solvers (LM, Adam, Nelder-Mead, batched LM) | Standard L-BFGS / c-omp refinement is fine |
-| Trying alternative losses (angular / internal_angle) | Pixel residual is fine |
+| `--group-size` / `--batch` / `--generate-h5` / `--only` | Standard FF reconstruction (the default) |
+| Seeding from a known grain list (`--grains-file`) | Standard c-omp refinement (the only refiner) |
 | Mixing FF-HEDM with NF cross-checks (`--nf-result-dir`) | FF-only, no NF companion data |
-| Single-block re-refinement via `refine_grain_lattice` | Whole-pipeline run |
+| Single-block re-refinement via `refine_grain_lattice` (alternative solvers/losses live here) | Whole-pipeline run |
+| — | Multi-GPU (`shard_gpus`) — `run_ff_hedm_full_workflow` has it too |
 
-> **The MCP tool is `run_ff_pipeline`.** It wraps `midas-ff-pipeline run` (the
-> package being consolidated into `midas-pipeline`). Both tools support
-> `--resume auto/from`; resume alone is not a reason to pick one over the other.
+> **The MCP tool is `run_ff_pipeline`.** It invokes `midas_ff_pipeline.cli` (the
+> retired shim → `midas-pipeline`). Both tools support `--resume auto/from`; resume
+> alone is not a reason to pick one over the other.
 
 ---
 
@@ -52,9 +55,8 @@ run_ff_pipeline(
     result       = "/data/runs/sample_001",
     layers       = "1-1",
     n_cpus       = 16,
-    device       = "cuda",
-    solver       = "lbfgs",
-    loss         = "pixel",
+    device       = "auto",       # cuda only if a real CUDA GPU is present, else cpu
+    pg_mode      = "c_parity",   # required: the tool default spot_aware is rejected
     generate_h5  = True,
 )
 ```
@@ -84,12 +86,12 @@ em_refine, grain_geometry, calc_radius_v, refine_vmap`). See [[midas-ff-hedm]].
 
 Run a single stage:
 ```python
-run_ff_pipeline(params=..., result=..., only=["refine"])
+run_ff_pipeline(params=..., result=..., pg_mode="c_parity", only=["refinement"])
 ```
 
 Skip a stage:
 ```python
-run_ff_pipeline(params=..., result=..., skip=["integrate"])
+run_ff_pipeline(params=..., result=..., pg_mode="c_parity", skip=["process_grains"])
 ```
 
 ---
@@ -102,7 +104,7 @@ run_ff_pipeline(
     device       = "cuda",
     shard_gpus   = "auto",          # or "0,1,2,3"
     group_size   = "auto",          # per-grain batch size
-    pg_mode      = "spot_aware",    # peak-group mode
+    pg_mode      = "c_parity",      # process-grains mode (spot_aware is rejected)
     batch        = True,
 )
 ```
@@ -113,15 +115,20 @@ run_ff_pipeline(
 
 ## Solver / loss matrix
 
+**In `run_ff_pipeline` these have no effect** — the shim drops `--solver`/`--loss`/`--mode`
+because pipeline refinement is c-omp only (vendored Nelder-Mead). They apply to
+`refine_grain_lattice` (the PyTorch `midas_fit_grain` CLI) below:
+
 | `solver` | `loss` | When |
 |---|---|---|
-| `lbfgs` | `pixel` | C-binary parity; default |
-| `lm_batched` | `pixel` | Fastest GPU path for many small grains |
-| `lm` | `pixel` | Single-grain LM (debug / few seeds) |
+| `lbfgs` | `full3d` | C-binary parity; default |
+| `lm_batched` | `full3d` | Fastest GPU path for many small grains |
+| `lm` | `full3d` | Single-grain LM (debug / few seeds) |
 | `nelder_mead` | `angular` | Derivative-free; useful when grains are noisy |
 | `adam` | `internal_angle` | Curriculum-style refinement experiments |
 
-`mode` is usually left empty (auto from params); set `"iterative"` or `"all_at_once"` to override.
+`loss="pixel"` was renamed `full3d` in midas-fit-grain 0.5.x. `mode` is usually left
+empty (auto from params); `"iterative"`, `"all_at_once"` or `"c_recipe"` to override.
 
 ---
 
@@ -155,12 +162,12 @@ This skips FF indexing and refines against NF-seeded grain orientations.
 | `resume_from` | `--from` | required when `resume="from"` |
 | `only` | `--only` | repeatable allow-list |
 | `skip` | `--skip` | repeatable skip-list |
-| `solver` | `--solver` | see matrix above |
-| `loss` | `--loss` | `pixel` / `angular` / `internal_angle` |
-| `mode` | `--mode` | usually empty |
+| `solver` | `--solver` | dropped by the shim (no effect) |
+| `loss` | `--loss` | dropped by the shim (no effect) |
+| `mode` | `--mode` | dropped by the shim (no effect) |
 | `group_size` | `--group-size` | per-grain batch size |
 | `shard_gpus` | `--shard-gpus` | `auto` or comma list |
-| `pg_mode` | `--pg-mode` | peak-group mode |
+| `pg_mode` | `--pg-mode` | `legacy` / `paper_claim` / `c_parity` — pass `c_parity`; default `spot_aware` is rejected |
 | `raw_dir` | `--raw-dir` | when not in params |
 | `grains_file` | `--grains-file` | skip indexing |
 | `nf_result_dir` | `--nf-result-dir` | NF cross-check companion |
@@ -172,17 +179,17 @@ This skips FF indexing and refines against NF-seeded grain orientations.
 
 ## Companion subcommands (call via `run_command`)
 
-The `midas-ff-pipeline` CLI also exposes these — not yet wrapped as MCP tools:
+Call these on `midas-pipeline` (the shim forwards to it anyway) — not wrapped as MCP tools:
 
 ```
-midas-ff-pipeline status   <result_dir>            # which stages have completed
-midas-ff-pipeline resume   <result_dir> --from <stage> ...
-midas-ff-pipeline reprocess <result_dir>           # re-run with different solver/dtype
-midas-ff-pipeline inspect  <layer_dir>             # checkpoint / file listing
-midas-ff-pipeline simulate --out ... --params ... --n-grains N   # synthetic data
+midas-pipeline status    <result_dir> [--json]      # which stages have completed
+midas-pipeline resume    <result_dir> --from <stage> [--params P]
+midas-pipeline reprocess <result_dir>               # rerun consolidation (device/dtype/n-cpus)
+midas-pipeline inspect   <layer_dir> [--json]       # per-stage timings + grain count
+midas-pipeline simulate  --out ... --params ... --n-grains N   # synthetic data
 ```
 
-For routine status checks, prefer `run_command(command="midas-ff-pipeline status <dir> --json")`.
+For routine status checks, prefer `run_command(command="midas-pipeline status <dir> --json")`.
 
 ---
 
@@ -195,7 +202,7 @@ refine_grain_lattice(
     block_nr   = 0,
     num_blocks = 1,
     solver     = "lbfgs",
-    loss       = "pixel",
+    loss       = "full3d",       # C parity (was "pixel" before fit-grain 0.5.x)
     csv        = True,           # also write FitBest.csv
 )
 ```

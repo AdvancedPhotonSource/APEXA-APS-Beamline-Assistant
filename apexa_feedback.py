@@ -13,7 +13,7 @@ Design constraints that are specific to APEXA, not generic product advice:
   and may reach nothing outside ANL. Feedback is appended to JSONL under
   ``~/.apexa/feedback/`` and never leaves the machine. There is no service to be
   down and nothing to fail closed.
-* **The web UI has no authentication** (``docs/ALCF_MULTIUSER.md`` says so
+* **The web UI has no authentication** (``docs/INSTALL.md#multi-user-and-shared-deployments`` says so
   plainly), so a record states the OS user it was written by and is not treated as
   an identity claim.
 * **Paths are the payload.** A beamline path can name an unpublished experiment,

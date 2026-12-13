@@ -1010,7 +1010,7 @@ def run_python_script(script_name: str, args: list, cwd: str = None,
 
 # =============================================================================
 # COMPUTE DISPATCH — tier work to local CPU / local GPU / remote GPU endpoint.
-# Standard-practice policy: docs/COMPUTE_DISPATCH.md
+# Standard-practice policy: docs/ARCHITECTURE.md#remote-execution-and-compute
 # =============================================================================
 # Cost = frames x megapixels. Ceiling below which a CPU-only host stays local;
 # above it, a large job is routed to a GPU endpoint when one is configured.
@@ -1511,7 +1511,7 @@ async def run_ff_hedm_full_workflow(
 
         # Compute dispatch: send large jobs to a GPU cluster/endpoint via parsl.
         # --machine selects a midas_parsl_configs endpoint (e.g. 'polaris');
-        # --shard-gpus fans grain seeds across GPUs. See docs/COMPUTE_DISPATCH.md.
+        # --shard-gpus fans grain seeds across GPUs. See docs/ARCHITECTURE.md#remote-execution-and-compute.
         if machine:
             cmd += ["--machine", machine]
         if n_nodes and n_nodes > 1:
@@ -1999,7 +1999,7 @@ async def run_pf_hedm_workflow(
         ]
         if num_files_per_scan and num_files_per_scan > 0:
             cmd += ["--num-files-per-scan", str(num_files_per_scan)]
-        # Compute dispatch (see docs/COMPUTE_DISPATCH.md): route to a GPU cluster.
+        # Compute dispatch (see docs/ARCHITECTURE.md#remote-execution-and-compute): route to a GPU cluster.
         if machine:
             cmd += ["--machine", machine]
         if n_nodes and n_nodes > 1:
