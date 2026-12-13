@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 __all__ = [
     "LogbookEntry", "LogbookRead", "LogbookSource",
-    "FileLogbookSource", "WebLogbookSource",
+    "FileLogbookSource", "WebLogbookSource", "GoogleDocViaHostLogbookSource",
     "resolve_logbook_source", "parse_entries",
 ]
 
@@ -265,6 +265,64 @@ class WebLogbookSource(LogbookSource):
         return out
 
 
+class GoogleDocViaHostLogbookSource(LogbookSource):
+    """A live Google Doc logbook, read THROUGH an internet-capable relay host.
+
+    The primary beamline host (copland) is air-gapped — it cannot reach
+    googleapis.com. But it *can* SSH to a host that can (chiltepin). So instead of
+    copland touching the internet (which its network tier forbids and would hang on),
+    it delegates: ``ssh <relay> 'python gdoc_fetch.py <doc_id>'`` returns the doc as
+    text over the SAME SSH channel as run_remote_command. The web never enters
+    copland; this stays valid at the `internal` tier.
+
+    The relay must have: (1) ``scripts/gdoc_fetch.py`` reachable (same repo checkout,
+    or APEXA_GDOC_FETCH points at it), (2) the Google client libs, and (3) a
+    service-account / OAuth credential with the logbook shared to it. Absent any of
+    those, the fetch fails CLOSED with the relay's own error — never a fabricated log.
+    """
+
+    kind = "gdoc-relay"
+
+    def __init__(self, doc_id: str, relay_host: str = "", fetch_script: str = "",
+                 timeout: int = 60):
+        self.doc_id = str(doc_id).strip()
+        self.relay_host = (relay_host or os.environ.get("APEXA_GDOC_RELAY_HOST", "")
+                           or os.environ.get("APEXA_ANALYSIS_HOST", "") or "chiltepin").strip()
+        # Where gdoc_fetch.py lives on the relay. Default: the repo's scripts/ dir,
+        # resolved on the relay via the same path APEXA runs from.
+        self.fetch_script = (fetch_script
+                             or os.environ.get("APEXA_GDOC_FETCH", "")
+                             or "scripts/gdoc_fetch.py").strip()
+        self.timeout = int(timeout)
+
+    def read(self, n_entries: int = DEFAULT_ENTRIES) -> LogbookRead:
+        out = LogbookRead(source=f"gdoc:{self.doc_id}", host=self.relay_host)
+        try:
+            from apexa_remote_exec import remote_run, ssh_hint
+        except Exception as e:  # noqa: BLE001
+            out.error = f"relay transport unavailable: {e}"
+            return out
+        # Build the remote command: run the fetcher under a login shell so the
+        # relay's python + Google libs resolve, printing the doc text to stdout.
+        cmd = (f"python3 {shlex.quote(self.fetch_script)} "
+               f"--doc-id {shlex.quote(self.doc_id)}")
+        r = remote_run(self.relay_host, cmd, timeout=self.timeout)
+        if not r.get("success"):
+            if r.get("ssh_failed"):
+                out.error = ssh_hint(self.relay_host)
+            else:
+                # The fetcher prints an actionable reason (no creds / not shared /
+                # libs missing) to stderr; surface it verbatim, never a guess.
+                out.error = (r.get("stderr") or
+                             f"gdoc_fetch failed on {self.relay_host} for doc {self.doc_id}")
+            return out
+        text = r.get("stdout", "")
+        out.bytes_read = len(text.encode(errors="replace"))
+        entries = parse_entries(text)
+        out.entries = entries[-n_entries:] if n_entries > 0 else entries
+        return out
+
+
 def _office_text(path: Path) -> str:
     """Text out of a .docx/.xlsx/.pdf logbook. Lazy imports, clear failures."""
     ext = path.suffix.lower()
@@ -314,7 +372,9 @@ def resolve_logbook_source(spec: str = "", *, host: str = "",
 
         /data/logbook.md              local file
         copland:/data/logbook.md      that file, over SSH
-        https://…/export?format=txt   web backend
+        gdoc:<doc_id>                 live Google Doc, fetched via an internet relay
+        https://docs.google.com/document/d/<id>/…  same (doc id extracted)
+        https://…/export?format=txt   generic web backend
         (empty)                       $APEXA_LOGBOOK, else None
 
     A Windows drive letter is not a host, so `C:\\log.md` stays local.
@@ -322,6 +382,14 @@ def resolve_logbook_source(spec: str = "", *, host: str = "",
     spec = (spec or os.environ.get("APEXA_LOGBOOK", "")).strip()
     if not spec:
         return None
+    # Google Doc: 'gdoc:<id>' or a docs.google.com URL → relay through an
+    # internet-capable host (copland can't reach Google; chiltepin can).
+    if spec.startswith("gdoc:"):
+        return GoogleDocViaHostLogbookSource(spec[len("gdoc:"):].strip())
+    if "docs.google.com/document/" in spec:
+        m = re.search(r"/document/d/([A-Za-z0-9_-]+)", spec)
+        if m:
+            return GoogleDocViaHostLogbookSource(m.group(1))
     if spec.startswith(("http://", "https://")):
         return WebLogbookSource(spec)
     h = (host or os.environ.get("APEXA_LOGBOOK_HOST", "")).strip()
