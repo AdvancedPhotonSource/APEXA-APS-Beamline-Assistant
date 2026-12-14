@@ -104,8 +104,8 @@ After the move, the tool returns the final RBV. If `wait=True` (default), the to
 - **Large move guard**: a move larger than `APEXA_EPICS_MAX_MOVE_FRACTION` (default 0.5)
   of the soft-limit travel is refused. `confirm_large_move=True` is kept for compatibility
   but **never** authorizes the move.
-- **Limits/description and homing need extra operator flags**: `APEXA_EPICS_ALLOW_CONFIG_WRITES=1`
-  (`set_motor_limits`, `set_motor_description`) and `APEXA_EPICS_ALLOW_HOMING=1` (`home_motor`).
+- **Velocity/limits/description and homing need extra operator flags**: `APEXA_EPICS_ALLOW_CONFIG_WRITES=1`
+  (`set_motor_velocity`, `set_motor_limits`, `set_motor_description`) and `APEXA_EPICS_ALLOW_HOMING=1` (`home_motor`).
 - **STOP skips motion checks**: `stop_motor` runs on its own I/O lane with no motion-state
   checks, but the exact base PV must be in `APEXA_EPICS_WRITE_PVS` or `APEXA_EPICS_STOP_PVS`.
   An acknowledged STOP is not a verified stop — check DMOV and RBV afterwards.

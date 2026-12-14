@@ -36,7 +36,7 @@ By default, one request cannot move more than half of the current soft-limit ran
 
 Jog uses positive finite `JVEL` and `JAR` to check a conservative travel-plus-braking estimate against the same limits before starting. The jog field is cleared and STOP requested on completion, exceptions and cancellation. Tweak is implemented through the same checked relative-position route rather than bypassing checks through `TWF/TWR`.
 
-Velocity updates require a registered stationary motor and a finite positive `VMAX` covering the requested velocity. Limit and description changes require a separate operator setting:
+Velocity updates require a registered stationary motor and a finite positive `VMAX` covering the requested velocity. Velocity, limit and description changes all require a separate operator setting:
 
 ```text
 APEXA_EPICS_ALLOW_CONFIG_WRITES=1

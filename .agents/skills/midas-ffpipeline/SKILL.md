@@ -27,9 +27,10 @@ metadata:
 > the flags not surfaced on `run_ff_hedm_full_workflow` (`--group-size`, `--batch`,
 > `--grains-file`, `--nf-result-dir`, `--raw-dir`, `--generate-h5`, `--only`).
 >
-> **Always pass `pg_mode="c_parity"`.** The tool's default `pg_mode="spot_aware"` is
-> rejected by current MIDAS (`--pg-mode` accepts `legacy`/`paper_claim`/`c_parity`;
-> ff-hedm capsule `phase-3-run.md` §7).
+> **`pg_mode` defaults to `"c_parity"`** (`legacy`/`paper_claim` also accepted). The
+> removed `"spot_aware"` is refused before anything runs (ff-hedm capsule
+> `phase-3-run.md` §7). `solver`/`loss`/`mode` have no effect and are reported back
+> under `ignored_arguments`.
 
 ## When to use this vs. `run_ff_hedm_full_workflow`
 
@@ -56,7 +57,7 @@ run_ff_pipeline(
     layers       = "1-1",
     n_cpus       = 16,
     device       = "auto",       # cuda only if a real CUDA GPU is present, else cpu
-    pg_mode      = "c_parity",   # required: the tool default spot_aware is rejected
+    pg_mode      = "c_parity",   # the default; spot_aware is refused
     generate_h5  = True,
 )
 ```
@@ -104,7 +105,7 @@ run_ff_pipeline(
     device       = "cuda",
     shard_gpus   = "auto",          # or "0,1,2,3"
     group_size   = "auto",          # per-grain batch size
-    pg_mode      = "c_parity",      # process-grains mode (spot_aware is rejected)
+    pg_mode      = "c_parity",      # process-grains mode (default; spot_aware is refused)
     batch        = True,
 )
 ```
@@ -167,7 +168,7 @@ This skips FF indexing and refines against NF-seeded grain orientations.
 | `mode` | `--mode` | dropped by the shim (no effect) |
 | `group_size` | `--group-size` | per-grain batch size |
 | `shard_gpus` | `--shard-gpus` | `auto` or comma list |
-| `pg_mode` | `--pg-mode` | `legacy` / `paper_claim` / `c_parity` — pass `c_parity`; default `spot_aware` is rejected |
+| `pg_mode` | `--pg-mode` | `legacy` / `paper_claim` / `c_parity` (default); `spot_aware` is refused |
 | `raw_dir` | `--raw-dir` | when not in params |
 | `grains_file` | `--grains-file` | skip indexing |
 | `nf_result_dir` | `--nf-result-dir` | NF cross-check companion |

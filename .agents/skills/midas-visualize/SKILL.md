@@ -41,7 +41,7 @@ automatically.
 | `plot_phase_id_results` | Qt GUI | phase-id dir |
 | `interactiveFFplotting` | Dash web | FF result dir + zarr |
 | `PlotFFNF` | Qt GUI | FF+NF dir |
-| `live_viewer` | Qt/CLI | `lineout.bin` (+ `extra_args="--nRBins N"`, required) |
+| `live_viewer` | Qt GUI | `lineout.bin` (+ `extra_args="--nRBins N"`, required; the tool refuses without it) |
 | `plotGrains3d` | Plotly HTML | FF/PF result dir (`Grains.csv`) |
 | `plotFFSpots3d` | Plotly HTML | result dir (`InputAll.csv`) |
 | `plotFFSpots3dGrains` | Plotly HTML | result dir (`SpotMatrix.csv`+`Grains.csv`) |
@@ -195,8 +195,7 @@ python ~/Git/MIDAS/gui/viewers/viz_caking.py \
     -fn scan_01.caked.hdf.zarr.zip
 ```
 
-`-fn` is required. `run_midas_viewer(viewer="viz_caking")` passes the file positionally,
-which this script rejects — launch it with `run_command` as above.
+`-fn` is required; `run_midas_viewer(viewer="viz_caking", data_file=...)` passes it for you.
 
 ---
 

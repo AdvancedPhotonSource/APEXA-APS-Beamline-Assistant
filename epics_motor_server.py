@@ -457,11 +457,15 @@ async def stop_motor(motor: str, prefix: str = DEFAULT_PREFIX) -> str:
 
 @mcp.tool()
 async def set_motor_velocity(motor: str, velocity: float, prefix: str = DEFAULT_PREFIX) -> str:
-    """Set positive finite VELO on a registered stationary motor, bounded by a readable VMAX."""
+    """Set positive finite VELO on a registered stationary motor, bounded by a readable VMAX.
+
+    Speed is motor configuration, so like limits and description it needs the PV in
+    APEXA_EPICS_WRITE_PVS **and** APEXA_EPICS_ALLOW_CONFIG_WRITES=1.
+    """
     try:
         _finite("velocity", velocity, positive=True)
         motor = await _resolve(prefix, motor)
-        base = _authorize(prefix, motor)
+        base = _authorize(prefix, motor, "configuration")
         async with _MOTION_LOCKS.setdefault(base, asyncio.Lock()):
             await _state(prefix, motor)
             ok, vmax = await _io(_get_float, prefix, motor, "VMAX")

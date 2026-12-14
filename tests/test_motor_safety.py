@@ -143,8 +143,15 @@ def test_partial_limit_write_failure_is_not_success(device, monkeypatch):
     assert result["updated"]["HLM"]["success"] and not result["updated"]["LLM"]["success"]
 
 
-def test_velocity_requires_vmax(device):
+def test_velocity_requires_config_write_flag(device):
+    _, writes = device
+    assert call(motor.set_motor_velocity, "m1", 1.)["error_code"] == "operation_disabled"
+    assert not writes
+
+
+def test_velocity_requires_vmax(device, monkeypatch):
     state, writes = device
+    monkeypatch.setenv("APEXA_EPICS_ALLOW_CONFIG_WRITES", "1")
     state["VMAX"] = None
     assert call(motor.set_motor_velocity, "m1", 1.)["error_code"] == "invalid_velocity_limit"
     assert not writes

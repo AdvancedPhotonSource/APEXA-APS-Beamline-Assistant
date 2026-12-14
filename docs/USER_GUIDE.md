@@ -1203,7 +1203,7 @@ Knowledge:
 | `move_motor_absolute` | Move a commissioned motor to a position |
 | `move_motor_relative` | Move a commissioned motor by a delta |
 | `stop_motor` | Stop a motor (independent path) |
-| `set_motor_velocity` | Set velocity on a stationary commissioned motor |
+| `set_motor_velocity` | Set velocity on a stationary commissioned motor (needs `APEXA_EPICS_ALLOW_CONFIG_WRITES=1`) |
 | `jog_motor` | Bounded jog |
 | `tweak_motor` | Checked small relative move |
 | `get_motor_limits` | Soft limits, hardware switches, units |

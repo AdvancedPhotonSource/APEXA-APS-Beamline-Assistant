@@ -4673,6 +4673,15 @@ async def midas_integrate_2d_to_1d(
         # Strip empty-value lines that crash ffGenerateZipRefactor.py
         _strip_empty_value_lines(param_path)
 
+        # Guard the output folder BEFORE any engine runs. The default
+        # (<image dir>/integration) lands inside the raw data tree when the image
+        # is in a data/ folder; the v2 engine below writes there directly.
+        _planned_out = (Path(result_folder).expanduser().absolute() if result_folder
+                        else image_path.parent / "integration")
+        _blocked = _guard_output_dir("midas_integrate_2d_to_1d", _planned_out)
+        if _blocked:
+            return _blocked
+
         # ── MIDAS manual engine (calibrate-integrate §5: midas-integrate-v2) ──
         _v2_fallback_reason = None
         _v2_ok_input = image_path.suffix.lower() in (".tif", ".tiff") or (
@@ -4691,8 +4700,7 @@ async def midas_integrate_2d_to_1d(
                          if v is not None}
                 _res = _v2.run(
                     image=image_path, params=param_path,
-                    out_dir=(Path(result_folder).expanduser().absolute() if result_folder
-                             else image_path.parent / "integration"),
+                    out_dir=_planned_out,
                     output_format=output_format,
                     dark=Path(dark_file).expanduser() if dark_file else None,
                     mask_file=mask_file, overrides=_over,
@@ -9366,10 +9374,10 @@ async def estimate_parameters_from_image(
 #                            flag:       --paramFN params.txt
 #   plot_integrator_peaks    positional: file.caked.hdf.zarr.zip [options]
 #   plot_caked_peaks         positional: /path/to/results/ OR zarr.zip — Qt GUI, detach
-#   viz_caking               positional: zarr.zip          — Dash web app, detach
-#   live_viewer              flags: --lineout lineout.bin [--fit fit.bin]
-#                                   [--nRBins N] [--nPeaks N]
-#   interactiveFFplotting    positional: directory         — Qt GUI, detach
+#   viz_caking               flag: -fn zarr.zip (required) — Dash web app, detach
+#   live_viewer              flags: --lineout lineout.bin --nRBins N (required)
+#                                   [--fit fit.bin] [--nPeaks N] — PyQt5 GUI, detach
+#   interactiveFFplotting    flag: -resultFolder <dir> [-dataFileName zarr] — Dash app, detach
 #   ff_asym_qt               no required args (opens file dialog)
 #   nf_qt                    positional: [.mic file]       — Qt GUI, detach
 #   PlotFFNF                 positional: directory
@@ -9405,12 +9413,12 @@ _VIEWER_SCRIPTS = {
 # Viewers that are pure Qt GUIs: launched detached — do NOT wait for them.
 _GUI_VIEWERS = {
     "plot_calibrant_results", "plot_lineout_results", "plot_caked_peaks",
-    "interactiveFFplotting", "ff_asym_qt", "nf_qt", "PlotFFNF",
-    "plot_phase_id_results",
+    "ff_asym_qt", "nf_qt", "PlotFFNF",
+    "plot_phase_id_results", "live_viewer",
 }
 
 # Viewers launched as web apps (Dash/Plotly): also detached, open browser.
-_WEB_VIEWERS = {"viz_caking", "pfIntensityViewer"}
+_WEB_VIEWERS = {"viz_caking", "pfIntensityViewer", "interactiveFFplotting"}
 
 # Plotly viewers that write standalone .html into the result folder and exit.
 # Run to completion (cwd = result folder) and report the generated .html files.
@@ -9452,7 +9460,14 @@ def _build_viewer_cmd(viewer: str, script_path: Path,
                 cmd.extend(["--paramFN", str(pf)])
 
     elif viewer == "live_viewer":
-        # live_viewer uses --lineout / --fit flags, not positional args
+        # live_viewer uses --lineout / --fit flags, not positional args, and
+        # --nRBins is REQUIRED by its argparse. It cannot be derived from
+        # lineout.bin alone (the file is a stream of frames), so refuse rather
+        # than launch a window that exits at once with an argparse error.
+        if "--nRBins" not in (extra_args or ""):
+            raise ValueError(
+                "live_viewer requires the number of radial bins: pass "
+                "extra_args=\"--nRBins N\" (N = radial bins per lineout).")
         cmd = [str(script_path), "--lineout", str(data_path)]
         if param_file:
             # param_file repurposed as fit.bin path for live_viewer
@@ -9478,8 +9493,14 @@ def _build_viewer_cmd(viewer: str, script_path: Path,
         cmd = [str(script_path), str(data_path)]
 
     elif viewer == "viz_caking":
-        # Dash app — positional: zarr.zip
-        cmd = [str(script_path), str(data_path)]
+        # Dash app — its argparse requires -fn <zarr.zip>; a positional is ignored
+        # and the app exits with "the following arguments are required: -fn".
+        cmd = [str(script_path), "-fn", str(data_path)]
+
+    elif viewer == "interactiveFFplotting":
+        # Dash app — -resultFolder <dir> (defaults to cwd); a positional is ignored.
+        target = data_path if data_path.is_dir() else data_path.parent
+        cmd = [str(script_path), "-resultFolder", str(target)]
 
     elif viewer == "plot_lineout_results":
         # Takes a DIRECTORY and scans for *_lineout.xy files with a dropdown.
@@ -10233,8 +10254,8 @@ async def run_midas_viewer(
     - plot_integrator_peaks:   Peak fitting on caked data (*_caked.hdf.zarr.zip)
     - plot_caked_peaks:        Caked peak-fit viewer (*_caked.hdf.zarr.zip or dir) [Qt GUI]
     - viz_caking:              Dash web viewer for zarr caked data (*_caked.hdf.zarr.zip)
-    - live_viewer:             Real-time GPU stream viewer (--lineout lineout.bin)
-    - interactiveFFplotting:   FF-HEDM grain map viewer (directory with Grains.csv) [Qt GUI]
+    - live_viewer:             Real-time GPU stream viewer (--lineout lineout.bin; needs extra_args="--nRBins N") [Qt GUI]
+    - interactiveFFplotting:   FF-HEDM grain map viewer (directory with Grains.csv) [Dash web app]
     - ff_asym_qt:              Raw 2D diffraction image viewer [Qt GUI]
     - nf_qt:                   NF-HEDM microstructure viewer (.mic file) [Qt GUI]
     - PlotFFNF:                FF+NF overlay viewer (directory) [Qt GUI]
@@ -10293,8 +10314,13 @@ async def run_midas_viewer(
             })
 
         midas_python = find_midas_python()
-        viewer_args = _build_viewer_cmd(viewer, script_path,
-                                        str(data_path), param_file, extra_args)
+        try:
+            viewer_args = _build_viewer_cmd(viewer, script_path,
+                                            str(data_path), param_file, extra_args)
+        except ValueError as exc:
+            return format_result({"tool": "run_midas_viewer", "status": "error",
+                                  "nothing_was_run": True, "viewer": viewer,
+                                  "error": str(exc)})
         cmd = [midas_python] + viewer_args
         env = get_midas_env()
 
@@ -13862,7 +13888,8 @@ async def invert_pink_beam(
 
 def _lint_mask_request(mode_list: list, ny: int, nz: int, param_file: str,
                        sentinels: str, module_gaps_json: str,
-                       detector: str) -> list:
+                       detector: str, combine_files: str = "",
+                       image_path: str = "", output_path: str = "") -> list:
     """Deterministic pre-run lint for build_detector_mask requests.
 
     Returns {severity, key, message, section} dicts (same shape as
@@ -13890,6 +13917,17 @@ def _lint_mask_request(mode_list: list, ny: int, nz: int, param_file: str,
                                   "has no module_gaps geometry in the registry — this "
                                   "mode will no-op (flat panel, or gaps not sourced in "
                                   "MIDAS)."), "section": S})
+    if "combine" in mode_list:
+        if not [f for f in combine_files.split(",") if f.strip()]:
+            traps.append({"severity": "error", "key": "combine_files",
+                          "message": ("combine mode needs combine_files: a comma-separated "
+                                      "list of existing mask TIFFs (1 = masked)."),
+                          "section": S})
+        if not (image_path or output_path):
+            traps.append({"severity": "error", "key": "output_path",
+                          "message": ("combine mode with no image_path needs an explicit "
+                                      "output_path; there is no image to name the mask "
+                                      "after."), "section": S})
     need_dims = {"module_gap"} & set(mode_list)
     if need_dims and not (ny and nz):
         traps.append({"severity": "error", "key": "dims",
@@ -13953,6 +13991,7 @@ async def build_detector_mask(
     diff_smoothness: float = 0.0,
     diff_crop_rings: bool = True,
     write_param: bool = False,
+    combine_files: str = "",
 ) -> str:
     """Build a detector MaskFile (uint8 TIFF, 1=masked) for MIDAS FF/NF/integration.
 
@@ -13993,6 +14032,9 @@ async def build_detector_mask(
         diff_crop_rings: focus the η-uniformity loss on ring bands (default True).
         write_param: if True, back up param_file → param_file.bak.<n> then insert/
             replace its `MaskFile` line. Default False (report-only).
+        combine_files: for `combine` mode, comma-separated paths of existing mask
+            TIFFs (1 = masked, same shape) to OR together. With no image_path,
+            output_path is required.
 
     Returns:
         JSON with output_path, mask stats (n_masked/pct/per-mode breakdown), the
@@ -14026,7 +14068,8 @@ async def build_detector_mask(
 
         # Pre-dispatch lint (hard-block on `error` traps).
         traps = _lint_mask_request(mode_list, ny, nz, param_file, sent,
-                                   module_gaps_json, detector)
+                                   module_gaps_json, detector, combine_files,
+                                   image_path, output_path)
         errors = [t for t in traps if t.get("severity") == "error"]
         if errors:
             return format_result({
@@ -14045,6 +14088,15 @@ async def build_detector_mask(
             if not v:
                 return format_result({"tool": "build_detector_mask",
                                       "status": "error", "error": msg})
+
+        combine_list = [f.strip() for f in combine_files.split(",") if f.strip()] \
+            if "combine" in mode_list else []
+        for _cf in combine_list:
+            v, msg = validate_file(_cf)
+            if not v:
+                return format_result({"tool": "build_detector_mask",
+                                      "status": "error", "nothing_was_run": True,
+                                      "error": f"combine_files: {msg}"})
 
         # Never write the mask TIFF into the raw-data tree. Guard the explicit
         # output_path, and the implicit default (<image_stem>_mask.tif next to the
@@ -14074,6 +14126,9 @@ async def build_detector_mask(
             cargs += [f"--module-gaps={module_gaps_json}"]
         if param_file:
             cargs += ["--param-file", str(Path(param_file).expanduser())]
+        if combine_list:
+            cargs += ["--combine-files=" + ",".join(
+                str(Path(f).expanduser()) for f in combine_list)]
         cargs += [
             f"--diff-iterations={diff_iterations}",
             f"--diff-lr={diff_lr}",
@@ -14349,7 +14404,7 @@ async def run_ff_pipeline(
     mode: str = "",
     group_size: str = "auto",
     shard_gpus: str = "auto",
-    pg_mode: str = "spot_aware",
+    pg_mode: str = "c_parity",
     raw_dir: str = None,
     grains_file: str = None,
     nf_result_dir: str = None,
@@ -14357,18 +14412,14 @@ async def run_ff_pipeline(
     generate_h5: bool = False,
     extra_args: list = None,
 ) -> str:
-    """Run the differentiable PyTorch FF-HEDM pipeline (midas_ff_pipeline.run).
+    """Run the FF-HEDM pipeline through the retired ``midas-ff-pipeline`` shim.
 
-    Wraps the v11 ``midas-ff-pipeline run`` console script — the new PyTorch port
-    of the FF-HEDM workflow with checkpoint/resume, multi-GPU sharding, and
-    swappable solvers/losses. Drop-in replacement for legacy ``ff_MIDAS.py``.
-
-    NOTE: ``midas-ff-pipeline`` is DEPRECATED as of MIDAS 0.4.0 (removed in 1.0.0);
-    the FF path is now the same code under the unified ``midas-pipeline run
-    --scan-mode ff`` CLI exposed by ``run_ff_hedm_full_workflow`` — prefer that
-    tool. This wrapper still works (the deprecated CLI keeps its own ``--loss
-    pixel`` choice; the unified CLI renamed it to ``--refine-loss full3d``) and is
-    kept for its lower-level flags (``--pg-mode``, ``--raw-dir``, ``--batch``).
+    ``midas-ff-pipeline`` no longer orchestrates anything: it rewrites its argv
+    into ``midas-pipeline run --scan-mode ff`` and drops ``--solver``/``--loss``/
+    ``--mode`` (refinement is c-omp only). Prefer ``run_ff_hedm_full_workflow``,
+    which calls ``midas-pipeline`` directly with the handbook lint gate. This
+    wrapper is kept for its lower-level flags (``--pg-mode``, ``--raw-dir``,
+    ``--batch``).
 
     Args:
         params: Path to Parameters.txt (required).
@@ -14387,12 +14438,16 @@ async def run_ff_pipeline(
         resume_from: Stage to resume from when resume="from".
         only: Stage allow-list (one per --only flag).
         skip: Stage skip-list (one per --skip flag).
-        solver: "lbfgs" | "lm" | "nelder_mead" | "adam" | "lm_batched".
-        loss: "pixel" | "angular" | "internal_angle".
-        mode: Optional mode override.
+        solver: NO EFFECT. Kept for call compatibility. The retired shim drops
+            ``--solver``: refinement is c-omp only. For solver choice use
+            ``refine_grain_lattice``.
+        loss: NO EFFECT (dropped by the shim, same reason).
+        mode: NO EFFECT (dropped by the shim, same reason).
         group_size: Per-grain batch group size or "auto".
         shard_gpus: GPU sharding spec or "auto".
-        pg_mode: Peak-group mode (default "spot_aware").
+        pg_mode: Grain-determination algorithm: "c_parity" (default; replicates C
+            ProcessGrains), "legacy" or "paper_claim". "spot_aware" was removed
+            from midas-pipeline and is refused here.
         raw_dir: Raw data directory (when not in params).
         grains_file: Pre-computed grains file (skip indexing).
         nf_result_dir: Companion NF reconstruction directory (for FF↔NF cross-checks).
@@ -14400,6 +14455,15 @@ async def run_ff_pipeline(
         generate_h5: Emit consolidated HDF5 output.
         extra_args: Any additional argv to forward verbatim (advanced).
     """
+    _PG_MODES = ("legacy", "paper_claim", "c_parity")
+    if pg_mode not in _PG_MODES:
+        return format_result({
+            "tool": "run_ff_pipeline", "status": "error", "nothing_was_run": True,
+            "error": (f"pg_mode={pg_mode!r} is not accepted by midas-pipeline; "
+                      f"use one of {', '.join(_PG_MODES)} (c_parity is the default)."),
+        })
+    ignored = [k for k, v, d in (("solver", solver, "lbfgs"), ("loss", loss, "pixel"),
+                                 ("mode", mode, "")) if v != d]
     n_cpus, _cpu_note = _auto_cpus(n_cpus)
     print(f"[run_ff_pipeline] n_cpus={n_cpus} ({_cpu_note})", file=sys.stderr)
     # Resolve device="auto" to a concrete backend the host actually has. Resolve
@@ -14413,13 +14477,12 @@ async def run_ff_pipeline(
 
     args = ["run", "--params", params, "--result", result, "--layers", layers,
             "--n-cpus", n_cpus, "--device", device, "--dtype", dtype,
-            "--resume", resume, "--solver", solver, "--loss", loss,
+            "--resume", resume,
             "--group-size", group_size, "--shard-gpus", shard_gpus,
             "--pg-mode", pg_mode]
     if zarr:           args += ["--zarr", zarr]
     if detectors:      args += ["--detectors", detectors]
     if resume_from:    args += ["--from", resume_from]
-    if mode:           args += ["--mode", mode]
     if raw_dir:        args += ["--raw-dir", raw_dir]
     if grains_file:    args += ["--grains-file", grains_file]
     if nf_result_dir:  args += ["--nf-result-dir", nf_result_dir]
@@ -14431,6 +14494,10 @@ async def run_ff_pipeline(
 
     out = await asyncio.to_thread(_run_midas_module, "midas_ff_pipeline.cli", args, timeout=14400)
     payload = {"tool": "run_ff_pipeline", "result_dir": str(Path(result).expanduser().absolute()), **out}
+    if ignored:
+        payload["ignored_arguments"] = {
+            k: "dropped: midas-ff-pipeline is a retired shim and refinement is c-omp only"
+            for k in ignored}
     return format_result(payload)
 
 

@@ -228,7 +228,7 @@ async def run_tomo_reconstruction(
     Normalizes against the measured flats/darks, takes -log, optionally retrieves phase
     (Paganin, required before thresholding a propagation scan), finds or sweeps the
     rotation center (the axis is an OUTPUT — the chosen shift is recorded), reconstructs
-    (`gridrec`/`fbp`/`astra` per `algorithm`), and writes the volume (plus a binary mask
+    (`gridrec`/`fbp`/`sirt`/`art` per `algorithm`, passed straight to `tomopy.recon`), and writes the volume (plus a binary mask
     if `threshold` is given). Honest status: `success` only when a fresh, non-degenerate
     volume was written.
 
