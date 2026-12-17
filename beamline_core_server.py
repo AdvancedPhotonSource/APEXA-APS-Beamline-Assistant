@@ -878,11 +878,13 @@ async def read_esaf(esaf_id: str, host: str = "", station: str = "",
 
     Args:
         esaf_id: The ESAF number (digits). Ask the user for it; never guess one.
-        host: Host with the DM install. Default $APEXA_ESAF_HOST, else
-              $APEXA_ANALYSIS_HOST. "local" runs it on this machine.
-        station: DM station name. Default: whatever the DM setup on that host
-              configures.
-        beamline: Beamline name, used when no station is given.
+        host: Host with the DM install. Default: the station's host in
+              $APEXA_ESAF_HOSTS (1ID=copland, 20ID=lyapunov), else
+              $APEXA_ESAF_HOST, else $APEXA_ANALYSIS_HOST. "local" runs it here.
+              Each DM host serves only its own station's ESAFs.
+        station: DM station, e.g. "1ID" or "20ID". Default: whatever the DM
+              setup on that host configures.
+        beamline: Beamline name (e.g. "20-ID-D,E"), used when no station is given.
 
     Returns:
         JSON with the ESAF fields, or an error saying exactly what failed

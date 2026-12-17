@@ -351,6 +351,30 @@ class FileESAFSource(ESAFSource):
 # credentials and only reads. The service is ANL-internal, so this works at the
 # default `internal` network tier.
 DM_SETUP_DEFAULT = "/home/dm/etc/dm.setup.sh"
+# Where APS DM installs its setup script. Sector 1 hosts use /home/dm,
+# 20-ID's DM host (lyapunov) uses /home/dm_id. With no explicit setup the
+# command sources the first one that exists on the target host.
+DM_SETUP_CANDIDATES = (DM_SETUP_DEFAULT, "/home/dm_id/etc/dm.setup.sh")
+
+
+def _station_key(station: str = "", beamline: str = "") -> str:
+    """'20ID' from station '20ID' or beamline '20-ID-D,E'; '' if neither."""
+    if station:
+        return re.sub(r"[^0-9A-Za-z]", "", station).upper()
+    m = re.match(r"\s*(\d+)\s*-?\s*([A-Za-z]{2})", beamline or "")
+    return f"{m.group(1)}{m.group(2).upper()}" if m else ""
+
+
+def _esaf_host_map() -> dict:
+    """APEXA_ESAF_HOSTS='1ID=copland,20ID=lyapunov' -> {'1ID': 'copland', ...}."""
+    out = {}
+    for part in os.environ.get("APEXA_ESAF_HOSTS", "").split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k, v = _station_key(k.strip()), v.strip()
+            if k and v:
+                out[k] = v
+    return out
 
 # Only identity fields leave the DM record. An ESAF also carries badge numbers,
 # e-mail addresses and hazard declarations; none of that belongs in a report
@@ -419,8 +443,11 @@ class DmESAFSource(ESAFSource):
 
     Runs ``dm-get-esaf`` on a host that has the DM install (a beamline DM host
     such as copland), over SSH unless ``host`` is "local". Host precedence:
-    explicit ``host`` → ``APEXA_ESAF_HOST`` → the registry host that owns
-    ``run_dir`` → ``APEXA_ANALYSIS_HOST``.
+    explicit ``host`` → the station's entry in ``APEXA_ESAF_HOSTS``
+    (``1ID=copland,20ID=lyapunov``; the station comes from ``station`` or from
+    ``beamline``) → ``APEXA_ESAF_HOST`` → the registry host that owns
+    ``run_dir`` → ``APEXA_ANALYSIS_HOST``. Each DM host only serves its own
+    station's ESAFs, so a beamline must be read from that beamline's DM host.
     """
 
     def __init__(self, esaf_id, *, host: str = "", station: str = "",
@@ -429,7 +456,7 @@ class DmESAFSource(ESAFSource):
         self.host = host
         self.station = station
         self.beamline = beamline
-        self.setup = setup or os.environ.get("APEXA_DM_SETUP", "") or DM_SETUP_DEFAULT
+        self.setup = setup or os.environ.get("APEXA_DM_SETUP", "")
         self.timeout = int(timeout)
         self.last_error: Optional[str] = None
 
@@ -440,12 +467,20 @@ class DmESAFSource(ESAFSource):
             args += ["--station", self.station]
         elif self.beamline:
             args += ["--beamline", self.beamline]
-        return (f"source {shlex.quote(self.setup)} >/dev/null 2>&1; "
-                + " ".join(shlex.quote(a) for a in args))
+        if self.setup:
+            prelude = f"source {shlex.quote(self.setup)} >/dev/null 2>&1; "
+        else:
+            cands = " ".join(shlex.quote(c) for c in DM_SETUP_CANDIDATES)
+            prelude = (f"for f in {cands}; do [ -f \"$f\" ] && "
+                       f"{{ source \"$f\" >/dev/null 2>&1; break; }}; done; ")
+        return prelude + " ".join(shlex.quote(a) for a in args)
 
     def _host_for(self, run_dir) -> str:
         if self.host:
             return self.host
+        key = _station_key(self.station, self.beamline)
+        if key and key in _esaf_host_map():
+            return _esaf_host_map()[key]
         h = os.environ.get("APEXA_ESAF_HOST", "").strip()
         if h:
             return h

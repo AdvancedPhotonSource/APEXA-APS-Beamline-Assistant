@@ -422,7 +422,20 @@ def test_dm_source_parses_output_after_setup_chatter(monkeypatch):
     assert r is not None and r.pi == "Alan Turing" and src.last_error is None
     assert seen["host"] == "copland"
     assert "dm-get-esaf --id 123456 --display-format json -a" in seen["cmd"]
-    assert seen["cmd"].startswith("source /home/dm/etc/dm.setup.sh")
+    assert "/home/dm/etc/dm.setup.sh" in seen["cmd"]
+    assert "/home/dm_id/etc/dm.setup.sh" in seen["cmd"]
+
+
+def test_dm_source_routes_station_to_its_host(monkeypatch):
+    monkeypatch.setenv("APEXA_ESAF_HOSTS", "1ID=copland, 20ID=lyapunov")
+    monkeypatch.setenv("APEXA_ESAF_HOST", "elsewhere")
+    assert X.DmESAFSource("1", station="20ID")._host_for(None) == "lyapunov"
+    assert X.DmESAFSource("1", beamline="20-ID-D,E")._host_for(None) == "lyapunov"
+    assert X.DmESAFSource("1", beamline="1-ID-B,C,E")._host_for(None) == "copland"
+    assert X.DmESAFSource("1")._host_for(None) == "elsewhere"
+    assert X.DmESAFSource("1", station="20ID", host="h")._host_for(None) == "h"
+    src = X.DmESAFSource("1", setup="/opt/x.sh")
+    assert src.command().startswith("source /opt/x.sh")
 
 
 def test_dm_source_reports_failure_and_rejects_non_numeric(monkeypatch):

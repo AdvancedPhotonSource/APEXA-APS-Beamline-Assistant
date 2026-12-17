@@ -836,12 +836,16 @@ APEXA quotes entries rather than paraphrasing them; any summary is labelled as o
 ### ESAF from the APS database
 
 `read_esaf(esaf_id)` reads an ESAF from the APS Data Management service with
-`dm-get-esaf`, on a host that has DM installed (copland at 1-ID, station `1ID`). It is
+`dm-get-esaf`, on that beamline's DM host. Each DM host serves only its own station:
+copland reads 1-ID (station `1ID`), lyapunov reads 20-ID (station `20ID`). Set
+`APEXA_ESAF_HOSTS=1ID=copland,20ID=lyapunov` and pass `station` or `beamline`. It is
 read-only, uses the station's own DM login, and keeps only identity fields: number, title,
 status, sector, GUP, dates, PI and experimenter names. Badge numbers, e-mails, hazards and
 materials are dropped. `generate_run_report(run_dir, esaf_id=...)` uses the same source
-for the report header and filename. Settings: `APEXA_ESAF_HOST` (default
-`APEXA_ANALYSIS_HOST`) and `APEXA_DM_SETUP` (default `/home/dm/etc/dm.setup.sh`). If the
+for the report header and filename. `APEXA_ESAF_HOST` (default
+`APEXA_ANALYSIS_HOST`) is used when no station is given; `APEXA_DM_SETUP` overrides the
+setup script (default: the first of `/home/dm/etc/dm.setup.sh` and
+`/home/dm_id/etc/dm.setup.sh` that exists). If the
 ESAF cannot be read, APEXA says so and asks; it never fills the fields in itself.
 
 ### Other reports
@@ -1028,7 +1032,8 @@ Set in `.env` or before launch. Connection and MIDAS paths are covered in
 | `APEXA_TOOL_DISCLOSURE` | on | `0` sends every tool schema on every request instead of a core set |
 | `APEXA_ANALYSIS_HOST` | unset | Default remote analysis host |
 | `APEXA_LOGBOOK`, `APEXA_LOGBOOK_HOST` | unset | Default logbook location for `read_logbook` and reports |
-| `APEXA_ESAF_HOST`, `APEXA_DM_SETUP` | `APEXA_ANALYSIS_HOST`, `/home/dm/etc/dm.setup.sh` | Host and DM setup script for `read_esaf` |
+| `APEXA_ESAF_HOSTS` | unset | DM host per station for `read_esaf`, e.g. `1ID=copland,20ID=lyapunov` |
+| `APEXA_ESAF_HOST`, `APEXA_DM_SETUP` | `APEXA_ANALYSIS_HOST`, auto | DM host when no station is given; setup-script override |
 | `APEXA_EXPORT_DIR`, `APEXA_EXPORT_ROUTE`, `APEXA_EXPORT_ACCOUNT` | unset | `export_results` destination and SSH route |
 | `APEXA_MIDAS_DEVICE` | `auto` | `cpu`, `cuda` or `auto` for PyTorch MIDAS engines; `auto` uses a GPU only when it is measurably faster |
 | `APEXA_CALIB_TIMEOUT` | `7200` (canonical v2), `1800` (older engines) | Calibration subprocess timeout (s) |

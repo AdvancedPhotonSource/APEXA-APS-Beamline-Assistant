@@ -93,7 +93,8 @@ Export the ESAF to a file beside the data (`esaf.json`, `.csv`, `.txt`, `.pdf`,
 
 **Or read it from the APS database.** Given an ESAF number, `read_esaf(esaf_id)` and
 `generate_run_report(run_dir, esaf_id=...)` read it from APS Data Management
-(`dm-get-esaf`) on a DM host — copland serves station `1ID`. Only identity fields come
+(`dm-get-esaf`) on that beamline's DM host — copland serves station `1ID`, lyapunov
+serves `20ID`; pass `station="20ID"` (or `beamline`) and `APEXA_ESAF_HOSTS` picks the host. Only identity fields come
 back (no badges, e-mails or hazards). If the read fails, the error says why; report it
 and ask — never fill the header in from memory.
 
