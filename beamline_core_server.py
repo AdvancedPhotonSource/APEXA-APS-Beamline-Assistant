@@ -862,6 +862,50 @@ def _extract_rtf(path):
 
 
 @mcp.tool()
+async def read_esaf(esaf_id: str, host: str = "", station: str = "",
+                    beamline: str = "") -> str:
+    """Read one experiment's ESAF (title, PI, experimenters, dates) from the APS database.
+
+    Use this when the user gives an ESAF number, or asks who is on an experiment,
+    what it is called, or when it runs. It reads the live record through the APS
+    Data Management command `dm-get-esaf` on a beamline DM host (copland for
+    1-ID), which signs in with the station's own login, so it needs no password
+    from the user. Read-only. Works on the internal network; no public internet.
+
+    Only identity fields are returned: number, title, status, PI, experimenters,
+    dates, sector, proposal. Badge numbers, e-mail addresses and hazard details
+    in the ESAF are deliberately dropped.
+
+    Args:
+        esaf_id: The ESAF number (digits). Ask the user for it; never guess one.
+        host: Host with the DM install. Default $APEXA_ESAF_HOST, else
+              $APEXA_ANALYSIS_HOST. "local" runs it on this machine.
+        station: DM station name. Default: whatever the DM setup on that host
+              configures.
+        beamline: Beamline name, used when no station is given.
+
+    Returns:
+        JSON with the ESAF fields, or an error saying exactly what failed
+        (SSH, DM not installed on that host, no such ESAF, not authorized).
+    """
+    try:
+        from apexa_experiment import DmESAFSource
+        src = DmESAFSource(esaf_id, host=host, station=station, beamline=beamline)
+        rec = await asyncio.to_thread(src.fetch)
+        if rec is None:
+            return format_result({"tool": "read_esaf", "status": "error",
+                                  "esaf_id": str(esaf_id), "error": src.last_error,
+                                  "note": "No ESAF was read. Do not fill in its fields "
+                                          "from memory; ask the user."})
+        out = rec.to_dict()
+        out.pop("raw", None)
+        return format_result({"tool": "read_esaf", "status": "success", **out})
+    except Exception as e:
+        return format_result({"tool": "read_esaf", "status": "error",
+                              "error": f"{type(e).__name__}: {e}"})
+
+
+@mcp.tool()
 async def read_logbook(path: str = "", host: str = "", n_entries: int = 12,
                        tail_bytes: int = 262144) -> str:
     """Read the experiment logbook — the running log the team keeps during beamtime.

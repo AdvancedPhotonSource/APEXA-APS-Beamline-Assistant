@@ -91,6 +91,12 @@ Export the ESAF to a file beside the data (`esaf.json`, `.csv`, `.txt`, `.pdf`,
 123456_Ceria_calibration_000269_20261014-1346.html
 ```
 
+**Or read it from the APS database.** Given an ESAF number, `read_esaf(esaf_id)` and
+`generate_run_report(run_dir, esaf_id=...)` read it from APS Data Management
+(`dm-get-esaf`) on a DM host — copland serves station `1ID`. Only identity fields come
+back (no badges, e-mails or hazards). If the read fails, the error says why; report it
+and ask — never fill the header in from memory.
+
 **With no ESAF, ask.** Do not infer the experiment or the sample from a path and
 present it as fact — the same rule as energy. Unknown fields are omitted.
 

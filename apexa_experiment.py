@@ -8,8 +8,9 @@ is named after whatever directory it landed in.
 The ESAF already carries exactly this: the number, the title, the PI, who is on
 the floor, the beamline, the dates. Here it is read from a **file exported
 beside the data** -- no credentials, no network, works on an air-gapped host.
-``ESAFSource`` is an interface so a web-service backend can be added later
-without touching anything that consumes a record.
+``ESAFSource`` has two backends: ``FileESAFSource`` (an export beside the data)
+and ``DmESAFSource`` (the live ESAF database through the APS Data Management
+``dm-get-esaf`` command on a beamline DM host, read-only, no credentials held).
 
 Nothing here invents a value. A field the ESAF does not carry stays ``None`` and
 is omitted downstream, because a report header that quietly guesses the PI is
@@ -24,6 +25,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -31,7 +33,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 __all__ = [
-    "ESAF", "ESAFSource", "FileESAFSource", "load_esaf", "find_esaf_file",
+    "ESAF", "ESAFSource", "FileESAFSource", "DmESAFSource", "esaf_from_dm",
+    "load_esaf", "find_esaf_file",
     "report_filename", "unique_path", "slug",
 ]
 
@@ -338,6 +341,160 @@ class FileESAFSource(ESAFSource):
             # report is still worth having without a header.
             return None
         return None if rec.is_empty else rec
+
+
+# ── APS Data Management backend (the live ESAF database) ─────────────────────
+# esaf.aps.anl.gov is a browser front end behind ANL sign-in. The supported
+# programmatic route is the APS Data Management (DM) ESAF API, already installed
+# on beamline DM hosts: `dm-get-esaf --id N` after sourcing the DM setup, which
+# authenticates with the station's own login file. APEXA therefore holds no
+# credentials and only reads. The service is ANL-internal, so this works at the
+# default `internal` network tier.
+DM_SETUP_DEFAULT = "/home/dm/etc/dm.setup.sh"
+
+# Only identity fields leave the DM record. An ESAF also carries badge numbers,
+# e-mail addresses and hazard declarations; none of that belongs in a report
+# header or a model's context, so it is dropped here rather than filtered later.
+_DM_KEEP = ("esafId", "esafTitle", "esafStatus", "sector", "gupId",
+            "experimentStartDate", "experimentEndDate")
+
+
+def _dm_date(v: Any) -> Optional[str]:
+    """DM dates look like '2026-12-01 08:00:00' (GMT); the header wants the day."""
+    if not v:
+        return None
+    s = str(v).strip()
+    m = re.match(r"(\d{4}-\d{2}-\d{2})", s)
+    return m.group(1) if m else s
+
+
+def esaf_from_dm(d: Dict[str, Any], *, beamline: Optional[str] = None) -> ESAF:
+    """Map one DM ESAF record (dm-get-esaf --display-format json) onto ESAF."""
+    users = d.get("experimentUsers") or []
+    names: List[str] = []
+    pi = None
+    for u in users if isinstance(users, list) else []:
+        if not isinstance(u, dict):
+            continue
+        nm = re.sub(r"\s+", " ", f"{u.get('firstName') or ''} {u.get('lastName') or ''}").strip()
+        if not nm:
+            continue
+        names.append(nm)
+        if pi is None and str(u.get("piFlag") or "").upper().startswith("Y"):
+            pi = nm
+    sector = d.get("sector")
+    rec = ESAF(
+        esaf_id=str(d["esafId"]) if d.get("esafId") not in (None, "") else None,
+        title=(str(d.get("esafTitle")).strip() or None) if d.get("esafTitle") else None,
+        pi=pi,
+        experimenters=names,
+        # The ESAF names a sector, not a beamline; the caller knows which
+        # station/beamline it asked for, so that wins when given.
+        beamline=beamline or (f"Sector {sector}" if sector not in (None, "") else None),
+        start_date=_dm_date(d.get("experimentStartDate")),
+        end_date=_dm_date(d.get("experimentEndDate")),
+        proposal=str(d["gupId"]) if d.get("gupId") not in (None, "") else None,
+        raw={k: d[k] for k in _DM_KEEP if k in d},
+    )
+    rec.source_path = f"dm:esaf/{rec.esaf_id}" if rec.esaf_id else "dm:esaf"
+    return rec
+
+
+def _first_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """dm-* CLIs may print setup chatter before the record; take the first object."""
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, _ = json.JSONDecoder().raw_decode(text[i:])
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            pass
+        i = text.find("{", i + 1)
+    return None
+
+
+class DmESAFSource(ESAFSource):
+    """Read one ESAF by number from the APS Data Management service.
+
+    Runs ``dm-get-esaf`` on a host that has the DM install (a beamline DM host
+    such as copland), over SSH unless ``host`` is "local". Host precedence:
+    explicit ``host`` → ``APEXA_ESAF_HOST`` → the registry host that owns
+    ``run_dir`` → ``APEXA_ANALYSIS_HOST``.
+    """
+
+    def __init__(self, esaf_id, *, host: str = "", station: str = "",
+                 beamline: str = "", setup: str = "", timeout: int = 60):
+        self.esaf_id = str(esaf_id).strip()
+        self.host = host
+        self.station = station
+        self.beamline = beamline
+        self.setup = setup or os.environ.get("APEXA_DM_SETUP", "") or DM_SETUP_DEFAULT
+        self.timeout = int(timeout)
+        self.last_error: Optional[str] = None
+
+    def command(self) -> str:
+        import shlex
+        args = ["dm-get-esaf", "--id", self.esaf_id, "--display-format", "json", "-a"]
+        if self.station:
+            args += ["--station", self.station]
+        elif self.beamline:
+            args += ["--beamline", self.beamline]
+        return (f"source {shlex.quote(self.setup)} >/dev/null 2>&1; "
+                + " ".join(shlex.quote(a) for a in args))
+
+    def _host_for(self, run_dir) -> str:
+        if self.host:
+            return self.host
+        h = os.environ.get("APEXA_ESAF_HOST", "").strip()
+        if h:
+            return h
+        try:
+            from apexa_remote_exec import resolve_host_for_path
+            if run_dir:
+                h = resolve_host_for_path(str(run_dir)) or ""
+        except Exception:
+            h = ""
+        return h or os.environ.get("APEXA_ANALYSIS_HOST", "").strip() or "local"
+
+    def fetch(self, run_dir=None) -> Optional[ESAF]:
+        """Return the record, or None with ``last_error`` saying why."""
+        self.last_error = None
+        if not re.fullmatch(r"\d{1,9}", self.esaf_id):
+            self.last_error = f"ESAF number must be digits, got {self.esaf_id!r}"
+            return None
+        host = self._host_for(run_dir)
+        cmd = self.command()
+        if host == "local":
+            import subprocess
+            try:
+                r = subprocess.run(["bash", "-lc", cmd], capture_output=True,
+                                   text=True, timeout=self.timeout)
+                out, err, ok = r.stdout, r.stderr, r.returncode == 0
+            except Exception as exc:
+                self.last_error = f"could not run dm-get-esaf locally: {exc}"
+                return None
+        else:
+            from apexa_remote_exec import remote_run, ssh_hint
+            r = remote_run(host, cmd, timeout=self.timeout)
+            out, err, ok = r.get("stdout", ""), r.get("stderr", ""), r.get("success")
+            if r.get("ssh_failed"):
+                self.last_error = f"SSH to {host} failed. {ssh_hint(host)}"
+                return None
+        obj = _first_json_object(out or "")
+        if not ok or obj is None:
+            tail = (err or out or "").strip().splitlines()[-3:]
+            self.last_error = (f"dm-get-esaf --id {self.esaf_id} on {host} returned no "
+                               f"record: {' | '.join(tail) or 'no output'}")
+            return None
+        rec = esaf_from_dm(obj, beamline=self.beamline or self.station or None)
+        if rec.is_empty:
+            self.last_error = f"ESAF {self.esaf_id} came back with no identity fields"
+            return None
+        return rec
+
+    def get(self, run_dir, explicit=None) -> Optional[ESAF]:
+        return self.fetch(run_dir)
 
 
 # ── naming ────────────────────────────────────────────────────────────────────

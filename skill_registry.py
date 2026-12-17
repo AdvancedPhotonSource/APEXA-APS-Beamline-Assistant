@@ -34,6 +34,7 @@ SKILLS_DIR = Path(__file__).resolve().parent / ".agents" / "skills"
 SKILL_FOR_TOOL = {
     "generate_run_report": "apexa-report",
     "read_logbook": "apexa-report",
+    "read_esaf": "apexa-report",
     # calibration
     "midas_auto_calibrate": "midas-calibrate",
     "run_ff_calibration": "midas-calibrate",

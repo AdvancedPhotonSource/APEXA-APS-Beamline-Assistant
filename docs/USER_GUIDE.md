@@ -833,6 +833,17 @@ web-capable host. It returns the **most recent** entries verbatim with timestamp
 `APEXA_LOGBOOK` (and `APEXA_LOGBOOK_HOST`) so you do not have to give the path each time.
 APEXA quotes entries rather than paraphrasing them; any summary is labelled as one.
 
+### ESAF from the APS database
+
+`read_esaf(esaf_id)` reads an ESAF from the APS Data Management service with
+`dm-get-esaf`, on a host that has DM installed (copland at 1-ID, station `1ID`). It is
+read-only, uses the station's own DM login, and keeps only identity fields: number, title,
+status, sector, GUP, dates, PI and experimenter names. Badge numbers, e-mails, hazards and
+materials are dropped. `generate_run_report(run_dir, esaf_id=...)` uses the same source
+for the report header and filename. Settings: `APEXA_ESAF_HOST` (default
+`APEXA_ANALYSIS_HOST`) and `APEXA_DM_SETUP` (default `/home/dm/etc/dm.setup.sh`). If the
+ESAF cannot be read, APEXA says so and asks; it never fills the fields in itself.
+
 ### Other reports
 
 | Report | Tool |
@@ -1017,6 +1028,7 @@ Set in `.env` or before launch. Connection and MIDAS paths are covered in
 | `APEXA_TOOL_DISCLOSURE` | on | `0` sends every tool schema on every request instead of a core set |
 | `APEXA_ANALYSIS_HOST` | unset | Default remote analysis host |
 | `APEXA_LOGBOOK`, `APEXA_LOGBOOK_HOST` | unset | Default logbook location for `read_logbook` and reports |
+| `APEXA_ESAF_HOST`, `APEXA_DM_SETUP` | `APEXA_ANALYSIS_HOST`, `/home/dm/etc/dm.setup.sh` | Host and DM setup script for `read_esaf` |
 | `APEXA_EXPORT_DIR`, `APEXA_EXPORT_ROUTE`, `APEXA_EXPORT_ACCOUNT` | unset | `export_results` destination and SSH route |
 | `APEXA_MIDAS_DEVICE` | `auto` | `cpu`, `cuda` or `auto` for PyTorch MIDAS engines; `auto` uses a GPU only when it is measurably faster |
 | `APEXA_CALIB_TIMEOUT` | `7200` (canonical v2), `1800` (older engines) | Calibration subprocess timeout (s) |
@@ -1033,7 +1045,7 @@ Operator-only settings (do not change without beamline staff): `APEXA_ALLOW_DATA
 
 ## Tool reference
 
-Generated from the `@mcp.tool` functions of the servers in `servers.config`: 152 tools on
+Generated from the `@mcp.tool` functions of the servers in `servers.config`: 153 tools on
 7 servers. Not every tool is ready on every host (optional engines, environments,
 hardware). The CLI `tools` command lists what loaded in your session. To keep requests
 small, a turn starts with a core set and loads others on demand.
@@ -1051,7 +1063,7 @@ small, a turn starts with a core set and loads others on demand.
 | `prepare_scientific_workflow` | Prepare an immutable plan for review; runs nothing |
 | `get_scientific_workflow` | Read a workflow's stages, receipts and pending gate |
 
-### core (`beamline_core_server.py`, 22 tools)
+### core (`beamline_core_server.py`, 23 tools)
 
 | Tool | Purpose |
 |---|---|
@@ -1059,6 +1071,7 @@ small, a turn starts with a core set and loads others on demand.
 | `list_directory` | List a directory |
 | `read_file` | Read a text file |
 | `read_logbook` | Read the most recent logbook entries, locally, over SSH or from a URL |
+| `read_esaf` | Read an ESAF's identity fields from the APS DM database (read-only) |
 | `read_document` | Extract text from documents (logbooks, slides, spreadsheets, PDF) |
 | `write_file` | Write a file (blocked inside raw `data/`) |
 | `load_calibration_contract` | Pin supplied calibration facts for this query |

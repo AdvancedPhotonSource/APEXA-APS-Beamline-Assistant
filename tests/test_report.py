@@ -380,3 +380,57 @@ def test_the_distortion_lever_fires_on_real_manifest_names():
                  {"parameter": name, "value": v, "bounds": bounds}]}}
         acts = R.build_report(m, with_plates=False).actions
         assert any("refine_distortion" in a.instruction for a in acts), name
+
+
+# ── live ESAF via APS Data Management (dm-get-esaf) ──────────────────────────
+
+_DM_RECORD = {
+    "esafId": 123456, "esafTitle": "Ni superalloy FF-HEDM", "esafStatus": "Approved",
+    "sector": "1", "experimentStartDate": "2026-12-01 08:00:00",
+    "experimentEndDate": "2026-12-04 08:00:00",
+    "experimentUsers": [
+        {"firstName": "Ada", "lastName": "Lovelace", "piFlag": "N",
+         "badgeNumber": "999", "email": "a@x"},
+        {"firstName": "Alan", "lastName": "Turing", "piFlag": "Yes",
+         "badgeNumber": "998", "email": "t@x"}],
+    "materials": [{"materialName": "Ni", "toxic": "N"}],
+}
+
+
+def test_dm_record_maps_identity_and_drops_personal_fields():
+    r = X.esaf_from_dm(_DM_RECORD, beamline="1-ID-E")
+    assert (r.esaf_id, r.title, r.pi) == ("123456", "Ni superalloy FF-HEDM", "Alan Turing")
+    assert r.experimenters == ["Ada Lovelace", "Alan Turing"]
+    assert (r.start_date, r.end_date, r.beamline) == ("2026-12-01", "2026-12-04", "1-ID-E")
+    blob = json.dumps(r.to_dict())
+    for leaked in ("badgeNumber", "email", "materials", "999", "a@x"):
+        assert leaked not in blob
+
+
+def test_dm_source_parses_output_after_setup_chatter(monkeypatch):
+    import apexa_remote_exec as RE
+    seen = {}
+
+    def fake_run(host, cmd, timeout=0, remote_dir=None):
+        seen["host"], seen["cmd"] = host, cmd
+        return {"success": True, "ssh_failed": False,
+                "stdout": "Using DM station 1ID\n" + json.dumps(_DM_RECORD), "stderr": ""}
+
+    monkeypatch.setattr(RE, "remote_run", fake_run)
+    src = X.DmESAFSource("123456", host="copland")
+    r = src.fetch()
+    assert r is not None and r.pi == "Alan Turing" and src.last_error is None
+    assert seen["host"] == "copland"
+    assert "dm-get-esaf --id 123456 --display-format json -a" in seen["cmd"]
+    assert seen["cmd"].startswith("source /home/dm/etc/dm.setup.sh")
+
+
+def test_dm_source_reports_failure_and_rejects_non_numeric(monkeypatch):
+    import apexa_remote_exec as RE
+    monkeypatch.setattr(RE, "remote_run", lambda *a, **k: {
+        "success": False, "ssh_failed": False, "stdout": "",
+        "stderr": "ObjectNotFound: Esaf 1 not found"})
+    src = X.DmESAFSource("1", host="copland")
+    assert src.fetch() is None and "not found" in src.last_error
+    bad = X.DmESAFSource("12; rm -rf /", host="copland")
+    assert bad.fetch() is None and "digits" in bad.last_error

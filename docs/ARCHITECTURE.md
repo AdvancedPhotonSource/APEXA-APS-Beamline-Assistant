@@ -74,7 +74,7 @@ and the startup banner are the live source.
 
 | Server | File | Tools | Owns |
 |---|---|---:|---|
-| `core` | `beamline_core_server.py` | 22 | File read/write, local and SSH shell commands, process listing/stop, batch-job submission/status/cancel, logbook reading, calibration-contract loading, result finalization/export, X-ray calculations, environment checks |
+| `core` | `beamline_core_server.py` | 23 | File read/write, local and SSH shell commands, process listing/stop, batch-job submission/status/cancel, logbook and ESAF reading, calibration-contract loading, result finalization/export, X-ray calculations, environment checks |
 | `midas` | `midas_comprehensive_server.py` | 64 | FF/NF/PF-HEDM workflows, detector calibration (single and series), integration (single, batch, series), forward simulation, masking, parameter lint/diagnosis, pattern classification and measurement planning, run reports, RAG (`query_hedm_knowledge`), stress/slip, the MIDAS capability packages |
 | `motor` | `epics_motor_server.py` | 13 | EPICS motor read, move, jog, tweak, stop, limits, homing through `caget`/`caput`, behind an exact-PV write registry |
 | `alignment` | `apexa_alignment_server.py` | 14 | Alignment history ingest, rotation-axis fit, single-frame PVA analysis, and the bounded alignment runtime (simulation, replay, read-only shadow) |
@@ -82,7 +82,7 @@ and the startup banner are the live source.
 | `tomo` | `tomo_server.py` | 4 | TomoPy stack survey and reconstruction, HDF5 recipes, in a native tomography environment (`APEXA_TOMO_PYTHON`) |
 | `synthesis` | `synthesis_server.py` | 7 | In-situ synthesis XRD: series ingest, PCA, per-phase fits, kinetics, advisory temperature-step recommendation, report (`APEXA_SYNTH_PYTHON`) |
 
-Total: 152 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
+Total: 153 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
 (see [Tool surface and knowledge](#tool-surface-and-knowledge)).
 
 **Interpreter isolation.** Engines that need their own Python stack run as clean
@@ -689,6 +689,15 @@ the wrong timestamp. It does not reuse `remote_read_text`, which reads with
 a shared document and fails closed below the `web` tier. Entries reach the report
 verbatim, and any summary is labelled as generated. Skill:
 `.agents/skills/apexa-report/SKILL.md`.
+
+**ESAF from the database.** `DmESAFSource` (`apexa_experiment.py`) runs the APS Data
+Management CLI `dm-get-esaf --display-format json` on a DM host (copland: station
+`1ID`), after sourcing `APEXA_DM_SETUP`. It authenticates with the station's existing DM
+login file, so APEXA holds no credential. `esaf_from_dm` keeps identity fields only (id,
+title, status, sector, GUP, dates, PI and experimenter names); badges, e-mails, hazards
+and materials never enter the record. It backs the `read_esaf` core tool and
+`generate_run_report(esaf_id=...)`. The website `esaf.aps.anl.gov` is not used: it does
+not resolve from the beamline hosts.
 
 ---
 

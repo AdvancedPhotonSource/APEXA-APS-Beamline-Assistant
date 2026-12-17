@@ -10629,7 +10629,8 @@ async def validate_spot_counts(
 async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
                               logbook: str = "", logbook_host: str = "",
                               logbook_entries: int = 8, title: str = "",
-                              open_it: bool = False) -> str:
+                              open_it: bool = False, esaf_id: str = "",
+                              esaf_host: str = "") -> str:
     """Write ONE self-contained HTML report for a finished run, for a human to glance at.
 
     Use this after a calibration, an integration series, or any run that left a
@@ -10651,6 +10652,11 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
              <esaf>_<sample>_<stage>_<scans>_<timestamp>.html.
         esaf_file: Exported ESAF (.json/.csv/.txt/.pdf/.docx) for the report
              header. Default: searched for at and above run_dir.
+        esaf_id: ESAF number. Reads the live record from the APS Data
+             Management service (dm-get-esaf on the beamline DM host) instead
+             of a file. Ask the user for it; never guess one.
+        esaf_host: Host with the DM install for esaf_id. Default
+             $APEXA_ESAF_HOST, else the host that owns run_dir.
         logbook: Logbook path, "host:/path", or URL. Default $APEXA_LOGBOOK.
         logbook_host: Remote host for the logbook, if not inline.
         logbook_entries: How many recent logbook entries to embed verbatim.
@@ -10684,7 +10690,14 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
                         f"No APEXA manifest found in {rp}. "
                         f"{len(files)} file(s) present.", "files": files}
 
-        esaf = FileESAFSource().get(rp, esaf_file or None)
+        esaf_note = None
+        if str(esaf_id).strip():
+            from apexa_experiment import DmESAFSource
+            _dm = DmESAFSource(esaf_id, host=esaf_host)
+            esaf = _dm.fetch(rp)
+            esaf_note = _dm.last_error
+        else:
+            esaf = FileESAFSource().get(rp, esaf_file or None)
 
         lb = None
         try:
@@ -10756,6 +10769,8 @@ async def generate_run_report(run_dir: str, out: str = "", esaf_file: str = "",
             "n_findings": len(spec.findings),
             "actions": [a.label for a in spec.actions],
             "esaf": esaf.to_dict() if esaf else None,
+            **({"esaf_note": esaf_note + " The report was written without an ESAF "
+                             "header; do not fill one in from memory."} if esaf_note else {}),
             # The spec as well as the path: the written file is the deliverable,
             # but a UI cannot open a path, and shipping the spec means the live
             # view needs no file-serving endpoint (there is none today, and
