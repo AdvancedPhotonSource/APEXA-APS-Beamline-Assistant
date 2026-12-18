@@ -5067,6 +5067,40 @@ def _probe_dark_dataset(h5_path, explicit=None, data_location=None):
     return (explicit or data_location or "exchange/data", None)
 
 
+def _in_file_dark_dataset(h5_path, explicit="", data_location=""):
+    """Dataset inside an image file that holds a real dark, or "".
+
+    Only dark-named datasets are candidates (``exchange/data_dark``,
+    ``exchange/dark``, or the caller's ``explicit`` path) -- never the image's
+    own data. A dataset that exists but reads all-zero is rejected: some
+    layouts ship ``data_dark``/``data_white`` as zero placeholders, and
+    subtracting one is a silent no-op.
+    """
+    try:
+        import h5py
+        import numpy as _np
+    except Exception:
+        return ""
+    img_key = (data_location or "exchange/data").strip("/")
+    cands = [c for c in (explicit, "exchange/data_dark", "exchange/dark") if c]
+    try:
+        with h5py.File(str(Path(h5_path).expanduser()), "r") as h:
+            for c in cands:
+                key = c.strip("/")
+                if key == img_key or key not in h:
+                    continue
+                d = h[key]
+                try:
+                    frame = d[-1] if getattr(d, "ndim", 2) == 3 else d[()]
+                    if float(_np.asarray(frame, dtype=float).mean()) != 0.0:
+                        return key
+                except Exception:
+                    continue
+    except Exception:
+        return ""
+    return ""
+
+
 @mcp.tool()
 async def combine_detector_backgrounds(
     images: list = None,
@@ -6093,9 +6127,10 @@ def _resolve_midas_cli(console_name: str, legacy_script=None):
 
 def _detect_calibrant_from_name(stem: str):
     """Best-effort calibrant id from a filename stem (CeO2, LaB6, Si, …)."""
-    low = stem.lower()
-    for name in _CALIBRANT_DB:
-        if name.lower() in low:
+    # Whole-word match only. A substring test read "ss_cal_sam" (stainless
+    # steel) as Al, and would read any "sim" as Si and any "w" as W.
+    for name in sorted(_CALIBRANT_DB, key=len, reverse=True):
+        if re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![a-z])", stem, re.IGNORECASE):
             return name
     return "CeO2"   # overwhelmingly the default beamline calibrant
 
@@ -6686,7 +6721,8 @@ def _write_integration_outcome(out_dir, payload: dict,
         "image_transform", "data_loc", "template_param_file", "detector",
         "strain_gate_ue", "ignore_calibration_gate", "px_um",
         "lsd_tol_um", "trust_seed_lsd", "refine_distortion", "tol_tilts_deg",
-        "calibration_pipeline", "skip_frame", "frame_count", "frame_reduce")},
+        "calibration_pipeline", "skip_frame", "frame_count", "frame_reduce",
+        "dark_location")},
 )
 @_report_elapsed
 async def midas_auto_calibrate(
@@ -6729,6 +6765,7 @@ async def midas_auto_calibrate(
     skip_frame: int = 0,
     frame_count: int = 0,
     frame_reduce: str = "median",
+    dark_location: str = "",           # HDF5 dataset of a dark stored INSIDE the image file
 ) -> str:
     """Calibrate a powder diffraction detector with MIDAS and save geometry plus validation.
 
@@ -6854,6 +6891,9 @@ async def midas_auto_calibrate(
         # the box stayed [-3, 3], and the test was another default run that
         # nobody could tell apart from a real result. Now the payload says so.
         _seed_tilt_note = ""
+        # lsd_guess defaults to 1,000,000 um, which is also a real 1 m setup; a
+        # value from the caller or a seed file must not be mistaken for "unset".
+        _lsd_given = float(lsd_guess) != 1000000.0
         if seed_from_params:
             _sp = Path(seed_from_params).expanduser().absolute()
             if not _sp.exists():
@@ -6871,8 +6911,9 @@ async def midas_auto_calibrate(
                         _seed["lsd"] = float(_p[1])
                     elif _p[0] in ("ty", "tz") and len(_p) >= 2:
                         _seed[_p[0]] = float(_p[1])
-                if lsd_guess >= 1000000.0 and "lsd" in _seed:
+                if not _lsd_given and "lsd" in _seed:
                     lsd_guess = _seed["lsd"]            # µm, as written in the params file
+                    _lsd_given = True
                 if bc_x_guess == 0.0 and "bc_x" in _seed:
                     bc_x_guess = _seed["bc_x"]
                 if bc_y_guess == 0.0 and "bc_y" in _seed:
@@ -7173,11 +7214,10 @@ async def midas_auto_calibrate(
                 print(f"✓ Auto-resolved dark frame (none passed): {dark_file}",
                       file=sys.stderr)
             else:
-                print("  ⚠ No dark frame passed or found in the dataset tree — "
-                      "calibrating WITHOUT dark subtraction. On attenuated "
-                      "calibrants the rings may be too weak to fit (v2 E-step may "
-                      "report 'no fitted points'); pass dark_file explicitly if so.",
-                      file=sys.stderr)
+                print("  ⚠ No separate dark file passed or found beside the data; "
+                      "an HDF5 image is checked next for a dark stored inside it "
+                      "(exchange/data_dark). Without either, the fit runs on raw "
+                      "counts.", file=sys.stderr)
 
         # Output location is GENERIC: if the caller gives output_dir, use it;
         # otherwise fall back to the MIDAS-natural default (the image's dir, as
@@ -7349,6 +7389,23 @@ async def midas_auto_calibrate(
 
             _dark_abs = (str(Path(dark_file).expanduser().absolute())
                          if dark_file and Path(dark_file).expanduser().exists() else "")
+            # No separate dark: many HDF5 layouts (APS exchange, Varex at 20-ID)
+            # carry the dark inside the image file. Use it rather than fitting raw
+            # counts; a caller-named dataset is still checked for real counts.
+            _dark_loc = ""
+            if not _dark_abs and image_path.suffix.lower() in (".h5", ".hdf5", ".nxs"):
+                _dark_loc = await asyncio.to_thread(
+                    _in_file_dark_dataset, image_path, dark_location, data_loc)
+                if _dark_loc:
+                    print(f"✓ Using the dark stored in the image file: {_dark_loc}",
+                          file=sys.stderr)
+                elif dark_location:
+                    return format_result({
+                        "tool": "midas_auto_calibrate", "status": "error",
+                        "nothing_was_run": True,
+                        "error": (f"dark_location {dark_location!r} is absent from "
+                                  f"{image_path.name} or holds no counts."),
+                        "fix": "Name the dataset that holds real dark counts, or omit it."})
             _run_started = time.time()
             # Pixel size precedence: explicit argument > the template's own `px`
             # line > a detector preset > the shape guess. Never let the guess
@@ -7398,7 +7455,7 @@ async def midas_auto_calibrate(
             # basin -- 20-ID measured a 900 mm setup seeding 595 mm. Passing the
             # known distance is hard rule 9's lever, and it is the difference
             # between that and 894 mm on the same frame.
-            _exp_lsd = (float(lsd_guess) if lsd_guess and lsd_guess < 1_000_000
+            _exp_lsd = (float(lsd_guess) if lsd_guess and _lsd_given
                         else (float(lsd_from_filename) if lsd_match else 0.0))
             if _exp_lsd > 0:
                 _cmd_v2 += ["--expected-lsd-um", f"{_exp_lsd:.1f}"]
@@ -7414,6 +7471,12 @@ async def midas_auto_calibrate(
                 _cmd_v2 += ["--im-trans", str(_tr)]
             if _dark_abs:
                 _cmd_v2 += ["--dark", _dark_abs]
+            elif _dark_loc:
+                _cmd_v2 += ["--dark-loc", _dark_loc]
+            # The beam centre of an earlier calibration of this setup (bc_*_guess,
+            # or seed_from_params). MIDAS BC order is (Y, Z) = (bc_y_guess, bc_x_guess).
+            if bc_x_guess and bc_y_guess:
+                _cmd_v2 += ["--bc-guess", f"{float(bc_y_guess):.4f}", f"{float(bc_x_guess):.4f}"]
             if data_loc:
                 _cmd_v2 += ["--data-loc", data_loc]
             if ignore_calibration_gate:

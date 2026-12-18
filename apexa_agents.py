@@ -2844,6 +2844,9 @@ class AgentRunner:
                 blocks.append(f"### Canonical procedure: {s}\n{body}")
         if not blocks:
             return None
+        # Injections are otherwise invisible, which reads as "APEXA never looked
+        # at the procedure". One dim line says which one is now in context.
+        print(f"  \033[2m📘 procedure loaded: {', '.join(new)}\033[0m")
         return {
             "role": "system",
             "content": (
@@ -2963,6 +2966,7 @@ class AgentRunner:
             return None
         body = _cap_procedure(body, f"call learn_technique('{tech}') or open_phase")
         halt_block = (HALT_HEADER + halt) if halt else ""
+        print(f"  \033[2m📘 handbook loaded: {tech}\033[0m")
         return {
             "role": "system",
             "content": (

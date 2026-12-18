@@ -70,6 +70,17 @@ def phase_provenance(path):
         "SpaceGroup", "LatticeConstant", "PhaseNr", "NumPhases", "Phase"}]
 
 
+def seed_is_unusable(seed_info, ny, nz, *, min_radii=4, margin=0.25):
+    """A ring seed too weak to start from: under ``min_radii`` ring radii AND a
+    beam centre more than ``margin`` of the frame outside it. Either alone is
+    allowed -- offset detectors legitimately put the centre off the frame, and a
+    weak seed with an on-frame centre still usually converges."""
+    by, bz = float(seed_info.get("BC_y", 0)), float(seed_info.get("BC_z", 0))
+    off = not (-margin * ny <= by <= (1 + margin) * ny
+               and -margin * nz <= bz <= (1 + margin) * nz)
+    return off and int(seed_info.get("n_measured", 0)) < min_radii
+
+
 def calibration_sampling_defaults(params, template_path, defaults):
     """Restore omitted calibration sampling defaults lost by the v1 parser.
 
@@ -190,6 +201,14 @@ def build_parser():
                         "template's tolTilts, which CalibrationParams sets to 3.0 "
                         "— too tight for a rotation series that sweeps the "
                         "detector further than that.")
+    p.add_argument("--bc-guess", type=float, nargs=2, default=None,
+                   metavar=("BC_Y", "BC_Z"),
+                   help="beam centre in px (MIDAS BC order, the oriented frame), e.g. "
+                        "from a refined calibration of the same setup. Replaces the "
+                        "ring-pattern seed, as upstream's BC_guess does.")
+    p.add_argument("--dark-loc", default="",
+                   help="HDF5 dataset holding the dark INSIDE the image file (e.g. "
+                        "exchange/data_dark); used when --dark is not given")
     p.add_argument("--trust-seed-lsd", action="store_true",
                    help="take the seeder's distance even when it disagrees with "
                         "--expected-lsd-um")
@@ -409,13 +428,21 @@ def main(argv=None):
     # erase that evidence before its clean_frame() builds the integration mask.
 
     dark = None
-    if args.dark:
+    if args.dark or args.dark_loc:
         try:
-            # A raw-image skip must not discard frames from a separate dark stack.
-            dark = read_image(args.dark, **dict(read_kw, skip_frame=0))
+            if args.dark:
+                # A raw-image skip must not discard frames from a separate dark stack.
+                dark = read_image(args.dark, **dict(read_kw, skip_frame=0))
+            else:
+                # Dark stored in the image file itself (20-ID Varex: exchange/
+                # data_dark). Same acquisition, so the same frame skip applies.
+                dark = read_image(args.image, **dict(read_kw, data_loc=args.dark_loc,
+                                                     skip_frame=args.skip_frame))
+                notes.append(f"dark read from {args.dark_loc} inside the image file")
             dark = np.asarray(dark, dtype=float)
         except Exception as e:
-            _fail(f"could not read the dark frame: {e}", dark=args.dark, capabilities=caps)
+            _fail(f"could not read the dark frame: {e}", dark=args.dark or
+                  f"{args.image}:{args.dark_loc}", capabilities=caps)
         if not np.isfinite(dark).all():
             _fail("the dark frame contains NaN or inf — one non-finite pixel poisons "
                   "the whole subtracted frame and the fit will not fail, it will "
@@ -501,16 +528,29 @@ def main(argv=None):
         # segfaulted on one platform and hung a Windows kernel at import; scipy's
         # median filter is the safe path and is what 0.22.0 uses.
         seed_kw["use_diplib"] = False
-    try:
-        seed = make_seed(img, wavelength_A=float(v1.Wavelength),
-                         px_um=float(v1.pxY), calibrant=seed_calibrant, **seed_kw)
-    except Exception as e:
-        _fail(f"make_seed failed: {e}",
-              calibrant=seed_calibrant, wavelength_A=float(v1.Wavelength),
-              px_um=float(v1.pxY), capabilities=caps,
-              fix="Common causes, in archive order: the frame is a dark/shutter-closed "
-                  "exposure; the dark is wrong for this frame; sentinels are still in "
-                  "the frame; the wavelength is wrong.")
+    class _GuessSeed:   # the operator's beam centre, in make_seed's shape
+        pass
+    if args.bc_guess:
+        seed = _GuessSeed()
+        seed.BC_y, seed.BC_z = float(args.bc_guess[0]), float(args.bc_guess[1])
+        seed.Lsd_um = float(args.expected_lsd_um or v1.Lsd or 0.0)
+        seed.rms_px, seed.n_measured, seed.threshold_rung = float("nan"), 0, 0
+        seed.calibrant_name = seed_calibrant
+        seed.notes = "beam centre supplied by the caller (--bc-guess); ring seeder not run"
+    else:
+        try:
+            # Seed on the dark-subtracted frame: the fit subtracts the dark, and a
+            # seeder looking at raw counts sees the detector offset, not the rings.
+            _seed_img = img if dark is None else np.clip(img - dark, 0, None)
+            seed = make_seed(_seed_img, wavelength_A=float(v1.Wavelength),
+                             px_um=float(v1.pxY), calibrant=seed_calibrant, **seed_kw)
+        except Exception as e:
+            _fail(f"make_seed failed: {e}",
+                  calibrant=seed_calibrant, wavelength_A=float(v1.Wavelength),
+                  px_um=float(v1.pxY), capabilities=caps,
+                  fix="Common causes, in archive order: the frame is a dark/shutter-closed "
+                      "exposure; the dark is wrong for this frame; sentinels are still in "
+                      "the frame; the wavelength is wrong.")
 
     seed_info = {
         "BC_y": float(seed.BC_y), "BC_z": float(seed.BC_z),
@@ -519,9 +559,25 @@ def main(argv=None):
         "n_measured": int(getattr(seed, "n_measured", 0)),
         "threshold_rung": int(getattr(seed, "threshold_rung", 0)),
         "calibrant": getattr(seed, "calibrant_name", seed_calibrant),
-        "method": "make_seed",
+        "method": "bc_guess" if args.bc_guess else "make_seed",
         "notes": getattr(seed, "notes", ""),
     }
+    # A weak seed whose beam centre is off the frame is not a starting point.
+    # Measured at 20-ID (CeO2, no dark): 2 ring radii, BC (2938, -3286) on a
+    # 2880x2880 frame whose true centre is (1432, 1342). The fit built its
+    # integration map around that centre, no pixel landed in a bin, and MIDAS
+    # died with a misleading "build_csr was called without 'bilinear'".
+    _ny0, _nz0 = int(img.shape[1]), int(img.shape[0])
+    if not args.bc_guess and seed_is_unusable(seed_info, _ny0, _nz0):
+        _fail(f"the ring seed is unusable: beam centre ({seed_info['BC_y']:.0f}, "
+              f"{seed_info['BC_z']:.0f}) px lies well off the {_ny0}x{_nz0} frame and "
+              f"rests on only {seed_info['n_measured']} ring radii.",
+              seed=seed_info, capabilities=caps,
+              fix="Pass the beam centre of an earlier calibration of this setup "
+                  "(bc_y_guess/bc_x_guess, or seed_from_params=<refined params file>); "
+                  "check that a dark is subtracted (an in-file dark is at "
+                  "exchange/data_dark on Varex files) and that frames without beam "
+                  "are skipped.")
     rule_refs.add(14)
     if seed_info["threshold_rung"] > 0:
         notes.append(
@@ -875,7 +931,8 @@ def main(argv=None):
         "recipe": "calibrate-integrate phase-4-calibrate.md §4",
         "capabilities": caps,
         "image": os.path.abspath(args.image),
-        "dark": os.path.abspath(args.dark) if args.dark else None,
+        "dark": (os.path.abspath(args.dark) if args.dark else
+                 (f"{os.path.abspath(args.image)}:{args.dark_loc}" if args.dark_loc else None)),
         "template": os.path.abspath(args.template),
         "output_dir": os.path.abspath(args.output_dir),
         "paramstest_file": paramstest,

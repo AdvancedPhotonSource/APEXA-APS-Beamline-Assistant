@@ -54,6 +54,20 @@ Every argument is optional except `image_file`. Other real parameters:
 and the frame controls `skip_frame` / `frame_count` / `frame_reduce` (`median` default;
 v2 only). Pass the original image — do not pre-average it.
 
+**Dark.** With no `dark_file`, APEXA looks for a dark beside the data, then for one
+stored inside an HDF5 image (`exchange/data_dark`, `exchange/dark`; all-zero
+placeholders are rejected). `dark_location` names a different in-file dataset. Fitting
+raw counts is what lets the ring seeder lock onto the detector offset.
+
+**Seed.** The ring seeder runs on the dark-subtracted frame. If it finds fewer than 4
+ring radii AND puts the beam centre well off the frame, the run is refused
+(`nothing_was_run`) instead of building a fit around it — MIDAS then dies with a
+misleading "build_csr was called without 'bilinear'". When an earlier calibration of the
+same setup exists, pass its beam centre: `seed_from_params=<refined params file>` (or
+`bc_y_guess`/`bc_x_guess` = the file's `BC Y Z`). It replaces the ring seeder on v2, and
+the file's `Lsd` becomes the distance hint. Check the first frames too: a frame without
+beam (mean at dark level) belongs out of the stack — `skip_frame`.
+
 **Many calibrant frames (a rotation series, a sweep) → `midas_calibrate_series(images=<glob
 or dir>, ...)`, once.** Do not loop `midas_auto_calibrate` per file; the series tool runs
 each frame through the same path and gates, in parallel.
