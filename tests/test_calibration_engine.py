@@ -14,6 +14,7 @@ silent, so they cannot regress quietly:
 They use no MIDAS data and no network.
 """
 import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -672,3 +673,27 @@ def test_runner_restricts_distortion_after_stage2_thaw_and_checks_it():
     assert "_frozen_distortion = sorted(n for n in _PCN" in src          # read from the spec
     assert "coefficients meant to stay frozen moved" in src               # post-fit check
     assert '"distortion_frozen": _frozen_distortion' in src
+
+
+def test_merge_drops_the_templates_fit_products_and_anchors_its_paths(tmp_path):
+    """A template written by an earlier fit carries that fit's residual map; it
+    must not ride along onto the new geometry. Relative inputs it keeps must
+    still resolve from the new run folder."""
+    tdir = tmp_path / "old_calibration"
+    tdir.mkdir()
+    (tdir / "mask.tif").write_bytes(b"")
+    template = _write(tdir / "ps_ceo2_ome0.txt", "\n".join([
+        "Lsd 1003728.6", "BC 1431.97 1341.53", "px 150", "RhoD 316700",
+        "ResidualCorrectionMap calib_ome0/residual_corr.bin",
+        "MaskFile mask.tif",
+    ]) + "\n")
+    paramstest = _write(tmp_path / "paramstest_v2.txt",
+                        "Lsd 1003993.15\nBC 1431.76 1341.56\npx 150\n")
+    run = tmp_path / "new_run"
+    run.mkdir()
+    path, notes = M._merge_refined_params(template, paramstest,
+                                          run / "refined_MIDAS_params_v2.txt")
+    text = Path(path).read_text()
+    assert "ResidualCorrectionMap" not in text
+    assert f"MaskFile {tdir / 'mask.tif'}" in text
+    assert any("not carried over" in n for n in notes), notes

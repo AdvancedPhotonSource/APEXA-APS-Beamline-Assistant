@@ -6659,6 +6659,10 @@ def _choose_calibration_engine(requested, image_path, resolved_wavelength):
     return _pick("native", "auto: fell back to the v1 cascade")
 
 
+_FIT_PRODUCT_KEYS = ("ResidualCorrectionMap", "PanelShiftsFile")
+_TEMPLATE_PATH_KEYS = ("MaskFile",)
+
+
 def _merge_refined_params(template_path, paramstest_path, out_path):
     """Merge the refined geometry onto the full template and write it where every
     downstream consumer already looks.
@@ -6694,6 +6698,26 @@ def _merge_refined_params(template_path, paramstest_path, out_path):
         merged.update(refined)          # refined geometry wins over the template
         for k in ("bc_x", "bc_y", "lsd_um"):
             merged.pop(k, None)         # read_params conveniences, not file keys
+        # Products of the fit that WROTE the template describe that geometry, not
+        # this one. Carried over, a residual-correction map from an earlier
+        # calibration would be applied on top of the new geometry -- and its
+        # relative path no longer resolves from the new run folder anyway (20-ID:
+        # 'ResidualCorrectionMap calib_ome0/residual_corr.bin' in six new files).
+        dropped = [k for k in _FIT_PRODUCT_KEYS if k in merged and k not in refined]
+        for k in dropped:
+            merged.pop(k, None)
+        if dropped:
+            notes.append("not carried over from the template (products of the fit "
+                         "that wrote it): " + ", ".join(dropped))
+        # Inputs that ARE carried over must still resolve from the new folder.
+        tdir = Path(template_path).expanduser().absolute().parent
+        for k in _TEMPLATE_PATH_KEYS:
+            v = merged.get(k)
+            if isinstance(v, str) and v and not Path(v).expanduser().is_absolute():
+                cand = tdir / v
+                merged[k] = str(cand)
+                notes.append(f"{k} made absolute against the template folder: {cand}"
+                             + ("" if cand.exists() else " (NOT FOUND)"))
         write_params(merged, out_path)
         restored = [k for k in ("MaskFile", "MinRingRad", "MaxRingRad", "Width",
                                 "EtaBinSize", "RBinSize")
