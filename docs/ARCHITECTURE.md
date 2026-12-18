@@ -80,10 +80,10 @@ and the startup banner are the live source.
 | `alignment` | `apexa_alignment_server.py` | 14 | Alignment history ingest, rotation-axis fit, single-frame PVA analysis, and the bounded alignment runtime (simulation, replay, read-only shadow) |
 | `gsas2` | `gsas2_server.py` | 28 | Agentic-GSAS-II powder refinement: jobs, sessions, isolated trials, advice, review stages, evidence, reports |
 | `tomo` | `tomo_server.py` | 4 | TomoPy stack survey and reconstruction, HDF5 recipes, in a native tomography environment (`APEXA_TOMO_PYTHON`) |
-| `bcdi` | `bcdi_server.py` | 5 | BCDI with cohere: FF reflections to targets, experiment setup and lint against the installed build's detected defects, GPU phasing, result summary (`APEXA_COHERE_PYTHON`) |
+| `bcdi` | `bcdi_server.py` | 6 | BCDI with cohere: FF reflections to targets, fringe sizing of a measured scan, experiment setup and lint against the installed build's detected defects, GPU phasing, result summary (`APEXA_COHERE_PYTHON`) |
 | `synthesis` | `synthesis_server.py` | 7 | In-situ synthesis XRD: series ingest, PCA, per-phase fits, kinetics, advisory temperature-step recommendation, report (`APEXA_SYNTH_PYTHON`) |
 
-Total: 158 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
+Total: 159 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
 (see [Tool surface and knowledge](#tool-surface-and-knowledge)).
 
 **Interpreter isolation.** Engines that need their own Python stack run as clean

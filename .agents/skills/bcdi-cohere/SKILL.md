@@ -5,7 +5,7 @@ compatibility: Routes to a native cohere env via APEXA_COHERE_PYTHON (cohere_cor
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run
+  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run, estimate_bcdi_fringes
   backend: cohere
 ---
 
@@ -17,8 +17,15 @@ metadata:
 2. `pick_bcdi_targets(layer_dir, grain_ids=[...])` — the grain's reflections with signed
    hkl, ω, η, 2θ and FF spot ID (scan names like `gr9386_s2105` come from these). An hkl
    with `hkl_confident: false` is not to be used for strain.
-3. `setup_bcdi_experiment(...)` — writes `conf/` and lints. **energy_kev and detector are
-   required**: read them from the scan (20-ID h5: `HEM/Energy`, DetX/DetY/DetZ) or ask.
+3. `estimate_bcdi_fringes(scan_file, pixel_um=..., detector_xyz_mm=[DetX, DetY, DetZ] or
+   detector_distance_m=..., output_dir=...)` — crystal size and pixels per fringe from the
+   measured scan, BEFORE phasing. **Use it for any "how big is the crystal" question; never
+   an FFT of a crop in run_command** (its peaks follow the crop size). λL/p is the pixel
+   limit, not a size. Distance and pixel size come from config_instr, the logbook or the
+   user — the 20-ID Lambda files carry no Det* motors.
+3b. `setup_bcdi_experiment(...)` — writes `conf/` and lints. **energy_kev and detector are
+   required**: read them from the scan (20-ID h5: `instrument/HEM/Energy`; DetX/DetY/DetZ are NOT in the current Lambda
+   files and cohere does not find energy there either — put both in `instrument`) or ask.
    Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
    twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
    `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.

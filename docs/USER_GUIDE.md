@@ -695,6 +695,10 @@ FF-HEDM reconstruction of the same sample. Requires a cohere env
 2. `pick_bcdi_targets` (optional): a grain's reflections from an FF layer
    (`SpotMatrix.csv`, `Grains.csv`, `hkls.csv`) with signed hkl, ω, η, 2θ and FF spot ID.
    Detector motor positions for the BCDI detector are not computed.
+   `estimate_bcdi_fringes` on a measured scan gives the crystal size along detector x, y
+   and the rocking direction, and the pixels per fringe (phasing needs at least 2), from
+   band-summed profiles with minima at least 3σ above Poisson noise. Distance and pixel
+   size are never assumed.
 3. `setup_bcdi_experiment`: writes the cohere `conf/` files (single or multi-peak), runs
    cohere's verifier and the lint. **Energy and detector are required**; they are never
    guessed.
@@ -1080,7 +1084,7 @@ Operator-only settings (do not change without beamline staff): `APEXA_ALLOW_DATA
 
 ## Tool reference
 
-Generated from the `@mcp.tool` functions of the servers in `servers.config`: 158 tools on
+Generated from the `@mcp.tool` functions of the servers in `servers.config`: 159 tools on
 8 servers. Not every tool is ready on every host (optional engines, environments,
 hardware). The CLI `tools` command lists what loaded in your session. To keep requests
 small, a turn starts with a core set and loads others on demand.
@@ -1333,7 +1337,7 @@ Knowledge:
 | `synth_fit_kinetics` | Avrami kinetics over a heating ramp |
 | `synth_report` | Report for a series fit |
 
-### bcdi (`bcdi_server.py`, 5 tools)
+### bcdi (`bcdi_server.py`, 6 tools)
 
 | Tool | Purpose |
 |---|---|
@@ -1342,6 +1346,7 @@ Knowledge:
 | `setup_bcdi_experiment` | Write and lint a cohere experiment's `conf/` (single or multi-peak) |
 | `run_bcdi` | Preprocess, GPU phasing, post-processing |
 | `summarize_bcdi_run` | Error, metrics, weights and findings from `results_phasing*/` |
+| `estimate_bcdi_fringes` | Crystal size and oversampling from a measured scan's fringes, before phasing |
 
 ---
 

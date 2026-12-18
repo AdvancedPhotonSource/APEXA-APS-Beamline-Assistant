@@ -344,6 +344,17 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
             "pixel mask is applied. Pass darkfield_filename explicitly.",
             "Traps: 20-ID dark"))
 
+    if str(instr.get("diffractometer", "")) == "20ide" or beamline == "aps_20ide":
+        gone = [k for k in ("DetX", "DetY", "DetZ") if k not in instr]
+        if gone:
+            traps.append(_trap(
+                "warning", "DetZ",
+                f"config_instr has no {', '.join(gone)}: cohere's 20ide reader then looks for "
+                "DMS/DetX|DetY|DetZ at the scan file's root and silently skips them when "
+                "absent (20-ID Lambda files keep motors under instrument/ and carry no Det* "
+                "motors). Give the detector position in mm from the logbook or the alignment.",
+                "Traps: 20-ID metadata"))
+
     if defects and not defects.get("deterministic"):
         traps.append(_trap(
             "info", "reproducibility",
@@ -455,3 +466,404 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
     flagged = any(f["severity"] == "warn" for r in out for f in r["findings"])
     return {"status": "success", "verdict": "look", "flagged": flagged,
             "n_results": len(out), "results": out}
+
+
+# ── fringe sizing (before phasing) ──────────────────────────────────────────
+#
+# A crystal of extent D along a direction perpendicular to the exit beam puts
+# fringes on the detector with period  Δx = λL/D.  Along the rocking direction
+# the period is  Δω = λ/(2·sinθ·D)  (Δq = 2π/D, q = 4π·sinθ/λ).  Phasing needs at
+# least two pixels per fringe (oversampling ≥ 2), so λL/(2p) is the largest
+# crystal this geometry can phase — a limit of the detector, not a size.
+#
+# Why each step is done this way (each was a real failure on 20-ID data):
+# * hot pixels are found from the dark and from pixels that stay bright through
+#   the whole rocking scan — never from a data frame's own brightness, which
+#   masks the Bragg peak itself and punches fake minima into it;
+# * frames inside the rocking-curve FWHM are summed and the lineout is a band,
+#   not a single pixel row: a photon-counting detector away from the peak holds
+#   0–3 counts per pixel, and minima of such a line are shot noise;
+# * a minimum counts only if it is ≥ 3σ below both neighbouring maxima, judged
+#   after the Anscombe transform (Poisson → unit variance);
+# * an FFT of a crop is not used: its peaks follow the crop size.
+
+_MIN_SIG = 3.0        # minimum depth, in Poisson σ, for a fringe minimum
+
+
+def _anscombe(counts: np.ndarray) -> np.ndarray:
+    return 2.0 * np.sqrt(np.clip(counts, 0, None) + 0.375)
+
+
+def fringe_minima(counts: np.ndarray, center: int, *, sig: float = _MIN_SIG) -> Dict[str, Any]:
+    """Significant minima of a 1-D count profile and the fringe period they imply.
+
+    ``counts`` are summed raw counts (dark-subtracted), NaN where masked.
+    Returns the minima positions, the central-lobe period (half the distance
+    between the first minimum on each side of ``center``), the median spacing of
+    the outer minima, and a status: ``resolved`` (both estimates agree within
+    40 %), ``inconsistent``, ``central_lobe_only`` or ``not_resolved``."""
+    from scipy.signal import find_peaks
+    c = np.asarray(counts, float)
+    good = np.isfinite(c)
+    if good.sum() < 8:
+        return {"status": "not_resolved", "minima_px": [], "reason": "profile has < 8 unmasked pixels"}
+    x = np.arange(c.size)
+    c = np.interp(x, x[good], c[good])            # bridge masked pixels, never invent a dip
+    a = _anscombe(c)
+    mins, _ = find_peaks(-a, prominence=sig)
+    mins = [int(m) for m in mins if good[m]]
+    lo_c, hi_c = max(0, center - 3), min(c.size, center + 4)
+    center = lo_c + int(np.argmax(c[lo_c:hi_c]))    # the profile's own maximum
+    left = [m for m in mins if m < center]
+    right = [m for m in mins if m > center]
+    out: Dict[str, Any] = {"minima_px": mins, "center_px": int(center),
+                           "peak_counts": float(c[center]),
+                           "significance_sigma": sig}
+    p_central = None
+    if left and right:
+        p_central = (right[0] - left[-1]) / 2.0
+        out["central_lobe_px"] = [left[-1], right[0]]
+        out["period_central_px"] = p_central
+    outer = np.r_[np.diff(left[::-1]) * -1 if len(left) > 1 else [],
+                  np.diff(right) if len(right) > 1 else []]
+    outer = outer[outer > 0]
+    p_outer = float(np.median(outer)) if outer.size else None
+    if outer.size:
+        out["outer_spacings_px"] = [float(s) for s in outer]
+        out["period_outer_px"] = p_outer
+    if p_central and p_outer:
+        r = p_central / p_outer
+        out["central_over_outer"] = round(r, 3)
+        if 1 / 1.4 <= r <= 1.4:
+            out["status"] = "resolved"
+            out["period_px"] = float(np.median([p_central] + list(outer)))
+        else:
+            out["status"] = "inconsistent"
+            out["period_px"] = p_outer
+            out["reason"] = (f"central lobe gives {p_central:.1f} px per fringe but the outer "
+                             f"minima are {p_outer:.1f} px apart; a sinc-like profile has "
+                             "them equal. Shape, strain or noise — look at the plate.")
+    elif p_central:
+        out["status"] = "central_lobe_only"
+        out["period_px"] = p_central
+        out["reason"] = "only the first minimum on each side is significant"
+    else:
+        out["status"] = "not_resolved"
+        out["reason"] = (f"no minimum ≥ {sig:g}σ on both sides of the peak: fringes are "
+                         "finer than a pixel, or too faint for the counts collected")
+    return out
+
+
+def _fwhm(y: np.ndarray, x: np.ndarray) -> Optional[Tuple[float, float, float]]:
+    """(FWHM, left, right) of the main peak of ``y`` by linear interpolation."""
+    y = np.asarray(y, float)
+    if y.size < 3 or not np.isfinite(y).any():
+        return None
+    k = int(np.nanargmax(y))
+    base = float(np.nanmin(y))
+    half = base + (y[k] - base) / 2
+    i = k
+    while i > 0 and y[i] > half:
+        i -= 1
+    j = k
+    while j < y.size - 1 and y[j] > half:
+        j += 1
+    if y[i] > half or y[j] > half:
+        return None
+
+    def cross(a, b):
+        return x[a] + (half - y[a]) * (x[b] - x[a]) / (y[b] - y[a])
+    lo, hi = cross(i, i + 1), cross(j - 1, j)
+    return float(hi - lo), float(lo), float(hi)
+
+
+def mask_hot_pixels(frames: np.ndarray, dark: Optional[np.ndarray]) -> Tuple[np.ndarray, Dict[str, int]]:
+    """Bad-pixel mask (True = bad) from the dark and from pixels bright through the
+    whole scan. A pixel that is bright only in some frames is signal, not hot."""
+    n = frames.shape[0]
+    bad = np.zeros(frames.shape[1:], bool)
+    counts: Dict[str, int] = {}
+    if dark is not None:
+        d = np.asarray(dark, float)
+        med = float(np.median(d))
+        hot_d = d > med + 10.0 * math.sqrt(med + 1.0) + 5.0
+        bad |= hot_d
+        counts["hot_in_dark"] = int(hot_d.sum())
+    # persistent AND isolated: bright through the scan and much brighter than its
+    # own neighbours. Brightness alone is not enough — a strong peak's rocking
+    # tails keep its core above background in most frames, but its neighbours are
+    # bright too (fringes span >= 2 px when the scan is phaseable).
+    if n >= 5:
+        from scipy.ndimage import median_filter
+        pmed = np.empty(frames.shape[1:], np.float32)
+        for r0 in range(0, frames.shape[1], 128):      # row blocks: bounded memory
+            pmed[r0:r0 + 128] = np.median(frames[:, r0:r0 + 128], axis=0)
+        local = median_filter(pmed, size=3, mode="nearest")
+        pers = pmed > 5.0 * local + 5.0
+        counts["persistent"] = int((pers & ~bad).sum())
+        bad |= pers
+    counts["total"] = int(bad.sum())
+    return bad, counts
+
+
+def geometry_from(*, detector_distance_m: float = 0.0, two_theta_deg: float = 0.0,
+                  detector_xyz_mm: Optional[Sequence[float]] = None) -> Dict[str, Any]:
+    """L and 2θ from what was given. ``detector_xyz_mm`` is cohere's 20ide
+    (DetX, DetY, DetZ) in mm with the beam along +z: L = |r|, cos 2θ = z/|r|."""
+    g: Dict[str, Any] = {}
+    if detector_xyz_mm is not None and len(detector_xyz_mm) == 3:
+        r = np.asarray(detector_xyz_mm, float)
+        n = float(np.linalg.norm(r))
+        if n > 0:
+            g["L_m"] = n / 1000.0
+            g["two_theta_deg"] = math.degrees(math.acos(max(-1.0, min(1.0, r[2] / n))))
+            g["source"] = f"detector_xyz_mm {list(map(float, r))}"
+    if detector_distance_m:
+        g["L_m"] = float(detector_distance_m)
+        g["source"] = "detector_distance_m argument" + (" (overrides |xyz|)" if "source" in g else "")
+    if two_theta_deg:
+        g["two_theta_deg"] = float(two_theta_deg)
+    return g
+
+
+def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
+                omega_deg: Optional[np.ndarray] = None, wavelength_A: float = 0.0,
+                L_m: float = 0.0, two_theta_deg: float = 0.0, pixel_um: float = 0.0,
+                band_px: int = 2, roi_half_px: int = 20, window_px: int = 100) -> Dict[str, Any]:
+    """Crystal size from the fringes of one rocking scan (frames × rows × cols).
+
+    Sizes are given only for inputs that were supplied; periods in pixels and
+    frames are always reported."""
+    f = np.asarray(frames)
+    if f.ndim != 3 or f.shape[0] < 3:
+        return {"status": "error", "error": f"need a rocking scan (n ≥ 3, rows, cols); got {f.shape}"}
+    n, H, W = f.shape
+    bad, mcounts = mask_hot_pixels(f, dark)
+    d = np.asarray(dark, np.float32) if dark is not None else np.zeros((H, W), np.float32)
+    # dark-subtracted per-frame totals around the peak need the peak first
+    total = np.zeros((H, W), np.float64)
+    for k in range(n):
+        total += np.clip(f[k].astype(np.float32) - d, 0, None)
+    total[bad] = 0
+    from scipy.ndimage import uniform_filter
+    sm = uniform_filter(total, size=5)
+    cy, cx = (int(v) for v in np.unravel_index(int(np.argmax(sm)), sm.shape))
+    y0, y1 = max(0, cy - roi_half_px), min(H, cy + roi_half_px + 1)
+    x0, x1 = max(0, cx - roi_half_px), min(W, cx + roi_half_px + 1)
+    roi_bad = bad[y0:y1, x0:x1]
+    rock = np.array([float(np.clip(f[k, y0:y1, x0:x1].astype(np.float32) - d[y0:y1, x0:x1], 0, None)[~roi_bad].sum())
+                     for k in range(n)])
+    w = np.asarray(omega_deg, float) if omega_deg is not None and len(omega_deg) == n else np.arange(n, dtype=float)
+    w_unit = "deg" if omega_deg is not None and len(omega_deg) == n else "frame"
+    kpk = int(np.argmax(rock))
+    fw = _fwhm(rock, w)
+    if fw:
+        sel = np.where((w >= fw[1]) & (w <= fw[2]))[0]
+    else:
+        sel = np.array([kpk])
+    if sel.size == 0:
+        sel = np.array([kpk])
+    img = np.zeros((H, W), np.float64)
+    for k in sel:
+        img += np.clip(f[k].astype(np.float32) - d, 0, None)
+    img[bad] = np.nan
+    # re-centre on the summed frames (the rocking peak can drift a few pixels)
+    s2 = uniform_filter(np.nan_to_num(img), size=3)
+    cy, cx = (int(v) for v in np.unravel_index(int(np.argmax(s2)), s2.shape))
+    b = int(max(0, band_px))
+
+    def band(axis: int) -> Tuple[np.ndarray, int, int]:
+        if axis == 1:      # profile along columns (x), summed over rows cy±b
+            blk = img[max(0, cy - b):cy + b + 1, :]
+            lo, hi = max(0, cx - window_px), min(W, cx + window_px + 1)
+            prof = blk[:, lo:hi]
+            ctr = cx - lo
+        else:              # profile along rows (y), summed over cols cx±b
+            blk = img[:, max(0, cx - b):cx + b + 1].T
+            lo, hi = max(0, cy - window_px), min(H, cy + window_px + 1)
+            prof = blk[:, lo:hi]
+            ctr = cy - lo
+        nn = np.isfinite(prof).sum(axis=0)
+        s = np.where(nn > 0, np.nansum(prof, axis=0) * (prof.shape[0] / np.maximum(nn, 1)), np.nan)
+        return s, ctr, lo
+
+    res: Dict[str, Any] = {
+        "status": "success", "frames": int(n), "shape": [int(H), int(W)],
+        "peak_pixel_yx": [cy, cx], "masked_pixels": mcounts,
+        "masked_in_peak_roi": int(roi_bad.sum()),
+        "frames_summed": [int(sel[0]), int(sel[-1])], "band_px": b,
+        "rocking": {"axis_unit": w_unit, "axis": [float(v) for v in w],
+                    "counts": [float(v) for v in rock], "peak_index": kpk,
+                    "peak_at": float(w[kpk])},
+        "inputs": {"wavelength_A": wavelength_A or None, "L_m": L_m or None,
+                   "two_theta_deg": two_theta_deg or None, "pixel_um": pixel_um or None},
+    }
+    if fw:
+        res["rocking"]["fwhm"] = fw[0]
+    edge = kpk in (0, n - 1) or fw is None or fw[1] <= w[0] or fw[2] >= w[-1]
+    if edge:
+        res["rocking"]["truncated"] = True
+    lam_L = (wavelength_A * 1e-10 * L_m) if (wavelength_A and L_m) else None
+    if lam_L and pixel_um:
+        res["max_phaseable_size_um"] = lam_L / (2 * pixel_um * 1e-6) * 1e6
+        res["pixel_limit_um"] = lam_L / (pixel_um * 1e-6) * 1e6
+    for name, axis, label in (("along_x", 1, "detector columns (x)"),
+                              ("along_y", 0, "detector rows (y)")):
+        prof, ctr, lo = band(axis)
+        fm = fringe_minima(prof, ctr)
+        fm["profile"] = [None if not np.isfinite(v) else float(v) for v in prof]
+        fm["profile_start_px"] = int(lo)
+        fm["direction"] = label
+        if "period_px" in fm:
+            fm["pixels_per_fringe"] = fm["period_px"]
+            if lam_L and pixel_um:
+                fm["size_um"] = lam_L / (fm["period_px"] * pixel_um * 1e-6) * 1e6
+        res[name] = fm
+    # rocking direction: fringes if resolved, else the FWHM as a lower bound
+    rk = res["rocking"]
+    if w_unit == "deg":
+        rf = fringe_minima(rock, kpk)
+        rk["fringes"] = {k: v for k, v in rf.items() if k != "peak_counts"}
+        if two_theta_deg and wavelength_A:
+            s = math.sin(math.radians(two_theta_deg / 2))
+            if rf.get("period_px"):
+                step = float(np.median(np.diff(w)))
+                dw = math.radians(rf["period_px"] * step)
+                rk["size_um"] = wavelength_A * 1e-4 / (2 * s * dw)
+            if fw:
+                rk["size_from_fwhm_um_lower_bound"] = 0.886 * wavelength_A * 1e-4 / (2 * s * math.radians(fw[0]))
+    return res
+
+
+def fringe_findings(r: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Findings for a fringe_size result (severity bad | warn | solid)."""
+    out: List[Dict[str, str]] = []
+
+    def add(sev, title, body):
+        out.append({"severity": sev, "title": title, "body": body})
+    inp = r.get("inputs", {})
+    if not (inp.get("wavelength_A") and inp.get("L_m") and inp.get("pixel_um")):
+        add("warn", "No size: geometry incomplete",
+            "wavelength, detector distance and pixel size are all needed for D = λL/(period·p); "
+            "periods are given in pixels only. Supply them from the scan metadata, config_instr "
+            "or the logbook — not from a previous answer.")
+    if r.get("masked_in_peak_roi"):
+        add("warn", f"{r['masked_in_peak_roi']} masked pixels inside the peak",
+            "masked pixels are bridged, not zeroed, but a hole in the central lobe can hide a minimum. "
+            "Check the dark used for the mask.")
+    if r.get("rocking", {}).get("truncated"):
+        add("warn", "Rocking curve not fully covered",
+            "the peak or its half-maximum touches the first or last frame: the scan does not "
+            "cover the whole rocking curve, so the rocking-direction size is unreliable and "
+            "fringes on that side are missing.")
+    for key in ("along_x", "along_y"):
+        fm = r.get(key) or {}
+        st = fm.get("status")
+        d = fm.get("direction", key)
+        if st == "resolved":
+            sz = f", D ≈ {fm['size_um']:.2f} µm" if "size_um" in fm else ""
+            add("solid", f"Fringes resolved along {d}",
+                f"{fm['period_px']:.1f} px per fringe from {len(fm.get('minima_px', []))} minima "
+                f"≥ {fm.get('significance_sigma', _MIN_SIG):g}σ{sz}.")
+        elif st:
+            add("warn", f"Fringes {st.replace('_', ' ')} along {d}", fm.get("reason", ""))
+        ppf = fm.get("pixels_per_fringe")
+        if ppf is not None and ppf < 2:
+            add("bad", f"Undersampled along {d}",
+                f"{ppf:.1f} px per fringe < 2: this direction cannot be phased at this distance.")
+    return out
+
+
+# ── scan files ──────────────────────────────────────────────────────────────
+
+_H5_FRAMES = ("exchange/data", "entry/data/data", "data")
+_H5_OMEGA = ("exchange/theta",)
+_H5_DARK = ("exchange/data_dark",)
+# cohere's 20ide diffractometer reads these paths (diffractometers.py
+# parse_metadata); some 20-ID files keep the same groups under instrument/.
+_H5_ENERGY = ("HEM/Energy", "instrument/HEM/Energy")
+_H5_DET = {ax: (f"DMS/{ax}", f"instrument/DMS/{ax}") for ax in ("DetX", "DetY", "DetZ")}
+
+
+def _first(h5, paths):
+    for p in paths:
+        if p in h5:
+            return p
+    return None
+
+
+def _scan_number(name: str) -> Optional[int]:
+    m = re.search(r"_(\d+)(?:\.[^/]*)?$", name)
+    return int(m.group(1)) if m else None
+
+
+def nearest_darks(scan_file) -> List[str]:
+    """Dark files beside a scan: the nearest-numbered one before and after it."""
+    p = Path(scan_file)
+    n = _scan_number(p.name)
+    if n is None or not p.parent.is_dir():
+        return []
+    darks = [(q, _scan_number(q.name)) for q in p.parent.iterdir()
+             if "dark" in q.name.lower() and q.is_file() and q.suffix == p.suffix]
+    darks = [(q, k) for q, k in darks if k is not None]
+    before = sorted((k, q) for q, k in darks if k <= n)
+    after = sorted((k, q) for q, k in darks if k >= n)
+    out = []
+    if before:
+        out.append(str(before[-1][1]))
+    if after and str(after[0][1]) not in out:
+        out.append(str(after[0][1]))
+    return out
+
+
+def read_scan(scan_file, dark_files: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """Frames, ω, dark and metadata from an HDF5 scan; each value carries its source."""
+    import h5py
+    meta: Dict[str, Any] = {"sources": {}}
+    with h5py.File(scan_file, "r") as h:
+        fp = _first(h, _H5_FRAMES)
+        if fp is None:
+            raise ValueError(f"no frame dataset ({', '.join(_H5_FRAMES)}) in {scan_file}")
+        frames = h[fp][()]
+        meta["sources"]["frames"] = fp
+        op = _first(h, _H5_OMEGA)
+        if op is not None and h[op].shape[0] == frames.shape[0]:
+            meta["omega_deg"] = np.asarray(h[op][()], float)
+            meta["sources"]["omega"] = op
+        ep = _first(h, _H5_ENERGY)
+        if ep is not None:
+            meta["energy_kev"] = float(np.ravel(h[ep][()])[0])
+            meta["sources"]["energy"] = ep
+        det = {}
+        for ax, paths in _H5_DET.items():
+            dp = _first(h, paths)
+            if dp is not None:
+                det[ax] = float(np.ravel(h[dp][()])[0])
+                meta["sources"][ax] = dp
+        if det:
+            meta["detector_mm"] = det
+        meta["cohere_20ide_paths_present"] = {k: (k in h) for k in
+                                               ("HEM/Energy", "DMS/DetZ", "DMS/DetX", "DMS/DetY",
+                                                "SMS/E/HR/samRy")}
+        own_dark = h[_H5_DARK[0]][()] if _H5_DARK[0] in h else None
+    dark = None
+    used = []
+    for df in (dark_files or []):
+        with h5py.File(df, "r") as h:
+            dp = _first(h, _H5_FRAMES)
+            if dp is None:
+                continue
+            d = np.asarray(h[dp][()], np.float32)
+            d = d.mean(axis=0) if d.ndim == 3 else d
+            dark = d if dark is None else dark + d
+            used.append(df)
+    if dark is not None:
+        dark /= len(used)
+        meta["sources"]["dark"] = used
+    elif own_dark is not None:
+        d = np.asarray(own_dark, np.float32)
+        dark = d.mean(axis=0) if d.ndim == 3 else d
+        meta["sources"]["dark"] = f"{scan_file}:{_H5_DARK[0]}"
+    meta["frames"] = frames
+    meta["dark"] = dark
+    return meta

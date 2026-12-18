@@ -451,6 +451,107 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
 
 
 @mcp.tool()
+async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] = None,
+                                energy_kev: float = 0.0, detector_distance_m: float = 0.0,
+                                detector_xyz_mm: Optional[List[float]] = None,
+                                two_theta_deg: float = 0.0, pixel_um: float = 0.0,
+                                band_px: int = 2, output_dir: str = "") -> str:
+    """Crystal size from the fringes of one BCDI rocking scan, before phasing.
+
+    Use this — not an FFT in run_command — to answer "how big is the crystal" or
+    "are the fringes oversampled". It masks hot pixels from the dark and from pixels
+    bright through the whole scan (never from a frame's own brightness, which masks
+    the peak), sums the frames inside the rocking-curve FWHM, takes band-summed
+    profiles through the peak along detector x and y, and keeps only minima ≥ 3σ of
+    Poisson noise. Size D = λL/(period_px·pixel) per direction; rocking direction
+    D = λ/(2·sinθ·Δω). Also reports pixels per fringe (phasing needs ≥ 2) and the
+    largest phaseable size λL/(2p) — a detector limit, not a crystal size.
+
+    Every geometry input comes from an argument or from the file, and the result
+    says which. Missing ones are NOT assumed: periods are then given in pixels only.
+
+    Args:
+        scan_file: HDF5 rocking scan (frames at exchange/data; ω at exchange/theta).
+        dark_files: dark scans to average. Default: the nearest-numbered dark files
+            before and after this scan in the same folder, else the file's
+            exchange/data_dark.
+        energy_kev: beam energy. Default: HEM/Energy in the file.
+        detector_distance_m: sample–detector distance L.
+        detector_xyz_mm: cohere 20ide (DetX, DetY, DetZ) in mm, beam along +z; gives
+            both L = |r| and 2θ. Default: DMS/Det* in the file when present.
+        two_theta_deg: Bragg 2θ of this reflection (for the rocking-direction size).
+        pixel_um: detector pixel size in µm (Lambda 750K: 55). Never assumed.
+        band_px: half-width of the profile band (profile = sum over 2·band+1 lines).
+        output_dir: write bcdi_fringes_<scan>.json here (then generate_run_report on
+            the folder draws the plates). Empty = return only.
+    """
+    sf = Path(scan_file).expanduser()
+    if not sf.is_file():
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"{sf} not found on this host. Run APEXA where the data is."})
+    darks = list(dark_files or []) or B.nearest_darks(sf)
+    try:
+        m = await asyncio.to_thread(B.read_scan, str(sf), darks)
+    except Exception as e:
+        return fmt({"status": "error", "nothing_was_run": True, "error": f"{type(e).__name__}: {e}"})
+    src = dict(m["sources"])
+    e_kev = float(energy_kev) or m.get("energy_kev", 0.0)
+    src["energy"] = "energy_kev argument" if energy_kev else src.get("energy", "not found")
+    xyz = detector_xyz_mm
+    if xyz is None and len(m.get("detector_mm", {})) == 3:
+        d = m["detector_mm"]
+        xyz = [d["DetX"], d["DetY"], d["DetZ"]]
+    g = B.geometry_from(detector_distance_m=detector_distance_m, two_theta_deg=two_theta_deg,
+                        detector_xyz_mm=xyz)
+    src["L"] = g.get("source", "not given")
+    if xyz is not None and detector_xyz_mm is None:
+        src["L"] = "DMS/DetX,DetY,DetZ in the scan file"
+    lam = 12.398419843320026 / e_kev if e_kev else 0.0
+    r = await asyncio.to_thread(
+        B.fringe_size, m["frames"], dark=m["dark"], omega_deg=m.get("omega_deg"),
+        wavelength_A=lam, L_m=g.get("L_m", 0.0), two_theta_deg=g.get("two_theta_deg", 0.0),
+        pixel_um=float(pixel_um), band_px=int(band_px))
+    if r.get("status") != "success":
+        return fmt(r)
+    r["scan_file"] = str(sf)
+    r["sources"] = src
+    r["energy_kev"] = e_kev or None
+    missing = [k for k, v in (("energy", e_kev), ("detector distance", g.get("L_m")),
+                              ("pixel size", pixel_um)) if not v]
+    if missing:
+        r["no_size_because"] = (f"{', '.join(missing)} not given and not in the file; "
+                                "periods are in pixels. Supply them from config_instr, the "
+                                "logbook or the user — never from an earlier answer.")
+    if not g.get("two_theta_deg"):
+        r["no_rocking_size_because"] = "2θ not given (two_theta_deg or detector_xyz_mm)"
+    cp = m.get("cohere_20ide_paths_present") or {}
+    if cp and not all(cp.values()):
+        r["cohere_metadata_note"] = (
+            "cohere's aps_20ide reader looks for "
+            + ", ".join(k for k, v in cp.items() if not v)
+            + " at the file root and will not find them in this file (it fails silently). "
+              "Put energy and DetX/DetY/DetZ in config_instr for setup_bcdi_experiment.")
+    r["findings"] = B.fringe_findings(r)
+    if output_dir:
+        dest = Path(output_dir).expanduser() / f"bcdi_fringes_{sf.name.split('.')[0]}.json"
+        msg = _data_guard.check_write_target(str(dest), what="write fringe results to")
+        if msg:
+            r["write_refused"] = msg
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(r, indent=1))
+            r["written"] = str(dest)
+            r["next"] = f"generate_run_report(run_dir='{dest.parent}') for the plates"
+    slim = dict(r)
+    for key in ("along_x", "along_y"):
+        if isinstance(slim.get(key), dict):
+            slim[key] = {k: v for k, v in slim[key].items() if k != "profile"}
+    if isinstance(slim.get("rocking"), dict):
+        slim["rocking"] = {k: v for k, v in slim["rocking"].items() if k not in ("axis", "counts")}
+    return fmt(slim)
+
+
+@mcp.tool()
 async def summarize_bcdi_run(experiment_dir: str) -> str:
     """Summarize a finished cohere reconstruction from its files: final and minimum
     error, metrics (chi, sharpness, area), GA seeds, multi-peak weights, and

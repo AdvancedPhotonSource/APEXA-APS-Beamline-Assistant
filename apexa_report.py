@@ -671,6 +671,11 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                     spec.verdict = "look"
                     spec.verdict_note = (_meta or {}).get("verdict_note") or (
                         "figures drawn from the run's own files; see the findings")
+        if run_dir and not spec.plates:
+            # No provider knows this run (an ad-hoc analysis): show the figures the
+            # run itself saved rather than a report with none. Embedded as-is and
+            # labelled so — these are not drawn by APEXA from the data.
+            spec.plates.extend(saved_figure_plates(run_dir, manifest))
         if spec.verdict == "look" and not any(
                 f.severity in ("warn", "bad") for f in spec.findings):
             # A LOOK with nothing to look at reads as a bug. Say why it is not PASS.
@@ -686,6 +691,53 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
             if det:
                 spec.plates.append(det)
     return spec
+
+
+_SAVED_FIG_MAX = 12
+_SAVED_FIG_BYTES = 5 * 1024 * 1024
+
+
+def saved_figure_plates(run_dir: str, manifest: Optional[Dict[str, Any]] = None) -> List[Plate]:
+    """PNG figures a run saved in its folder (and any the manifest lists),
+    embedded verbatim. Used only when no plate provider recognised the run."""
+    import base64
+    run = Path(run_dir)
+    seen, files = set(), []
+    listed: List[str] = []
+
+    def walk(v):
+        if isinstance(v, str):
+            listed.append(v)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+    walk(manifest or {})
+    cands = [Path(s) for s in listed if s.lower().endswith(".png")]
+    if run.is_dir():
+        cands += sorted(p for p in run.iterdir() if p.suffix.lower() == ".png")
+    for p in cands:
+        p = p if p.is_absolute() else run / p
+        try:
+            key = p.resolve()
+            if key in seen or not p.is_file() or p.stat().st_size > _SAVED_FIG_BYTES:
+                continue
+        except OSError:
+            continue
+        seen.add(key)
+        files.append(p)
+        if len(files) >= _SAVED_FIG_MAX:
+            break
+    out = []
+    for i, p in enumerate(files):
+        b64 = base64.b64encode(p.read_bytes()).decode()
+        out.append(Plate(key=f"saved_fig_{i}", title=p.stem.replace("_", " "),
+                         subtitle=f"{p.name} · figure saved by the run, embedded as-is "
+                                  "(not redrawn by APEXA from the data)",
+                         png_b64=b64))
+    return out
 
 
 def _plate_providers():

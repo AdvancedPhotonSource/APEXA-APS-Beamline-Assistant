@@ -148,7 +148,7 @@ def test_cpu_processing_and_missing_dark():
 
 def test_unknown_build_runs_only_build_independent_checks():
     t = B.lint_experiment({"config": {"beamline": "aps_20ide"}, "config_instr": {}}, {})
-    assert _keys(t) == {"working_dir", "experiment_id", "scan", "data_dir"}
+    assert _keys(t) == {"working_dir", "experiment_id", "scan", "data_dir", "DetZ"}
 
 
 # ── results ─────────────────────────────────────────────────────────────────

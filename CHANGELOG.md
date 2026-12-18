@@ -33,6 +33,14 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   installed build carries, detected from its source. New `bcdi` capsule and skill, the
   cohere manuals vendored into the knowledge base, a `bcdi` workflow recipe, and BCDI plates
   in run reports.
+- `estimate_bcdi_fringes`: crystal size and pixels per fringe from a measured BCDI scan before
+  phasing — hot pixels masked by isolation (not brightness), frames inside the rocking FWHM
+  summed, band profiles, minima ≥ 3σ of Poisson noise; distance and pixel size never assumed.
+  Replaces hand-rolled FFTs of a crop, whose peaks follow the crop size.
+- Reports: a run no plate provider recognises now embeds the PNG figures it saved (labelled as
+  not redrawn), instead of a report with no figures.
+- BCDI lint warns when a 20-ID `config_instr` has no DetX/DetY/DetZ: cohere's 20ide reader
+  looks for them at the file root, and current Lambda files keep motors under `instrument/`.
 - Calibration runs the handbook's four-stage recipe, feature-detects the MIDAS build, checks
   energy and dark, and blocks on its strain gate. It no longer assumes energy or binning.
   A station resolver proposes `ImTransOpt` and pixel size for confirmation.

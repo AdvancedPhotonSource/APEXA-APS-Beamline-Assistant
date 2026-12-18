@@ -71,6 +71,9 @@ When you halt, say which row fired, what you measured, and what you need.
 | Traps: 20-ID dark — no `darkfield_filename` | the in-file `exchange/data_dark` fallback fails silently; no bad-pixel mask | lint warning |
 | Traps: CPU path — `processing = "np"` | crash mid-run | lint |
 | Traps: reproducibility — wall-clock seeding | "the same run" gives different voxels | lint info |
+| Traps: 20-ID metadata — cohere's 20ide reader looks for `DMS/DetX`, `DMS/DetY`, `DMS/DetZ`, `HEM/Energy`, `SMS/E/HR/samRy` at the file root | current Lambda files keep these groups under `instrument/` and have no Det* motors; cohere skips them silently | lint warning; give energy and DetX/DetY/DetZ (mm) in config_instr |
+| Traps: fringe sizing — FFT of a crop, single-pixel lineouts, or hot-pixel masking by frame brightness | the "period" follows the crop size, shot noise, or holes punched in the peak; a size off by 3× or more | `estimate_bcdi_fringes` (≥ 3σ Poisson minima on band-summed frames inside the rocking FWHM) |
+| Traps: pixel limit taken as a size — λL/p | a "size" that only says how big a crystal the detector could sample | it is a ceiling; phasing needs ≥ 2 px per fringe, so λL/(2p) is the largest phaseable crystal |
 | DetZ double-count in `get_q2` (cohere 4.5.x; absent from 4.4.0) | detector placed at 2× distance: wrong B_recip, wrong voxel size | the STO team writes per-peak geometry itself |
 
 ## 0. Verify the install
@@ -85,11 +88,12 @@ check_bcdi_environment(host="")   # versions, scripts, beamline modules, GPUs, d
 |---|---|---|---|
 | 0 | Probe the cohere build and GPUs | `check_bcdi_environment` | decides which traps apply |
 | 1 | Pick reflections of a grain from the FF layer | `pick_bcdi_targets` | hkl and spot ID must come from the orientation, not a guess |
-| 2 | Write the experiment's conf/ and lint it | `setup_bcdi_experiment` | errors refuse before any GPU time |
-| 3 | Preprocess (beamline + standard) | `run_bcdi(steps="preprocess")` | ROI, corrections and binning set what phasing sees |
-| 4 | Phase on a GPU | `run_bcdi(steps="reconstruct")` | the expensive step |
-| 5 | Post-process: VTK, strain | `run_bcdi(steps="postprocess")` | needs the geometry to be right |
-| 6 | Summarize and report | `summarize_bcdi_run`, `generate_run_report` | the error curve, support and weights decide whether to trust it |
+| 2 | Check fringes and oversampling of each measured scan | `estimate_bcdi_fringes` | a scan whose fringes are under 2 px, or that misses the rocking curve, cannot be phased; size the crystal from band-summed profiles, never an FFT of a crop |
+| 3 | Write the experiment's conf/ and lint it | `setup_bcdi_experiment` | errors refuse before any GPU time |
+| 4 | Preprocess (beamline + standard) | `run_bcdi(steps="preprocess")` | ROI, corrections and binning set what phasing sees |
+| 5 | Phase on a GPU | `run_bcdi(steps="reconstruct")` | the expensive step |
+| 6 | Post-process: VTK, strain | `run_bcdi(steps="postprocess")` | needs the geometry to be right |
+| 7 | Summarize and report | `summarize_bcdi_run`, `generate_run_report` | the error curve, support and weights decide whether to trust it |
 
 ## Sibling doc sets
 

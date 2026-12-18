@@ -6,7 +6,7 @@ server,alignment,14
 server,gsas2,28
 server,tomo,4
 server,synthesis,7
-server,bcdi,5
+server,bcdi,6
 knowledge,capsules,17
 knowledge,skills,16
 surface,core_tools,16

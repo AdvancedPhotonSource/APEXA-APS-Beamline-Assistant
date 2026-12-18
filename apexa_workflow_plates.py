@@ -24,6 +24,7 @@ integration series ``<frame>/*_lineout.xy`` (``midas_integrate_series``) or a
                    multi-frame ``profiles.h5`` (``midas-integrate-v2-batch``).
 BCDI (cohere)      ``results_phasing*/metrics.txt|errors.txt`` (+ ``image.npy`` or
                    ``shared_density.npy``/``shared_u*.npy``, ``peak_weights.txt``).
+BCDI fringes       ``bcdi_fringes*.json`` (``estimate_bcdi_fringes``).
 =================  =============================================================
 """
 from __future__ import annotations
@@ -599,4 +600,71 @@ def bcdi_plates(run_dir: str):
     return plates, finds, tiles, {"verdict_note": f"{len(dirs)} cohere reconstruction(s)"}
 
 
-PROVIDERS = (ff_plates, pf_plates, tomo_plates, pdf_plates, series_plates, bcdi_plates)
+def bcdi_fringe_plates(run_dir: str):
+    """``bcdi_fringes*.json`` from estimate_bcdi_fringes: the two detector
+    profiles with their significant minima, and the rocking curve."""
+    import json
+    import apexa_bcdi as B
+    run = Path(run_dir)
+    files = sorted(run.glob("bcdi_fringes*.json")) if run.is_dir() else []
+    if not files:
+        return None
+    Finding, Plate, Tile, plt_, _png, TEAL, COPPER, MUTED = _report()
+    plt = plt_()
+    plates, finds, tiles = [], [], []
+    for fp in files:
+        try:
+            r = json.loads(fp.read_text())
+        except Exception:
+            continue
+        tag = fp.stem
+        for f in B.fringe_findings(r):
+            finds.append(Finding(title=f"{tag}: {f['title']}", body=f["body"],
+                                 severity=f["severity"], tag="bcdi"))
+        fig, axes = plt.subplots(1, 3, figsize=(11.0, 3.2))
+        for ax, key in zip(axes[:2], ("along_x", "along_y")):
+            fm = r.get(key) or {}
+            prof = np.array([np.nan if v is None else v for v in fm.get("profile", [])], float)
+            if prof.size:
+                x0 = fm.get("profile_start_px", 0)
+                xs = np.arange(prof.size) + x0
+                ax.semilogy(xs, np.clip(prof, 0.5, None), lw=0.9, color=TEAL)
+                mins = [m for m in fm.get("minima_px", []) if 0 <= m < prof.size]
+                ax.plot(np.array(mins) + x0, np.clip(prof[mins], 0.5, None), "v", color=COPPER, ms=4)
+                per = fm.get("period_px")
+                ax.set_title(f"{fm.get('direction', key)}: "
+                             + (f"{per:.1f} px/fringe" if per else fm.get("status", "")), fontsize=8)
+            ax.set_xlabel("pixel"); ax.set_ylabel("summed counts"); _despine(ax)
+        rk = r.get("rocking") or {}
+        if rk.get("counts"):
+            ax = axes[2]
+            ax.plot(rk["axis"], rk["counts"], ".-", lw=0.8, ms=3, color=TEAL)
+            ax.set_xlabel("ω (deg)" if rk.get("axis_unit") == "deg" else "frame")
+            ax.set_ylabel("peak ROI counts")
+            if rk.get("fwhm"):
+                ax.set_title(f"rocking FWHM {rk['fwhm']:.4g}", fontsize=8)
+            _despine(ax)
+        plates.append(Plate(key=f"bcdi_fringes_{tag}", title="Fringes before phasing",
+                            subtitle=f"{fp.name} · band-summed profiles through the peak, "
+                                     f"frames {r.get('frames_summed')}; copper = minima "
+                                     f"≥ {B._MIN_SIG:g}σ (Poisson)",
+                            png_b64=_png(fig)))
+        for key, lab in (("along_x", "D along x"), ("along_y", "D along y")):
+            fm = r.get(key) or {}
+            if "size_um" in fm:
+                tiles.append(Tile(lab, f"{fm['size_um']:.2f} µm", f"{fm['period_px']:.1f} px/fringe"))
+            elif fm.get("status"):
+                tiles.append(Tile(lab, "—", fm["status"].replace("_", " ")))
+        if "size_um" in rk:
+            tiles.append(Tile("D rocking", f"{rk['size_um']:.2f} µm", "rocking fringes"))
+        elif "size_from_fwhm_um_lower_bound" in rk:
+            tiles.append(Tile("D rocking ≥", f"{rk['size_from_fwhm_um_lower_bound']:.2f} µm", "from FWHM"))
+        if "max_phaseable_size_um" in r:
+            tiles.append(Tile("max phaseable", f"{r['max_phaseable_size_um']:.2f} µm", "λL/2p"))
+    if not plates:
+        return None
+    return plates, finds, tiles, {"verdict_note": "fringe sizing before phasing"}
+
+
+PROVIDERS = (ff_plates, pf_plates, tomo_plates, pdf_plates, series_plates, bcdi_plates,
+             bcdi_fringe_plates)
