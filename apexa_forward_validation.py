@@ -163,24 +163,48 @@ def compare(classification: Dict[str, Any], fwd: Dict[str, Any], phase: str) -> 
             continue
         runs_c = [pred[a]["runs"]["mean"] for a in accs]
         runs_t = [fr["counts"][f"touching@{a:g}"]["runs"]["mean"] for a in accs]
-        a_fit = _interp_acceptance(accs, runs_c, mr["n_spots"])
-        row["acceptance_fit_deg"] = a_fit
-        if a_fit is None:
-            if mr["n_spots"] > max(runs_t):
-                row["note"] = (f"{mr['n_spots']} measured runs exceed the most the grain map gives "
+        n = mr["n_spots"]
+        # Illumination is bracketed: "centre" (grain centre in the beam) undercounts
+        # grains cut by the beam edge, "touching" (any overlap) overcounts those whose
+        # sliver is too weak to see. The acceptance lies between the two fits. With
+        # grains comparable to the beam, centre alone inflates the acceptance as the
+        # beam shrinks (20-ID/1-ID LSHR, Dec 2026: 0.17 -> 1.38 deg from 125 to 25 um).
+        a_c = _interp_acceptance(accs, runs_c, n)
+        a_t = _interp_acceptance(accs, runs_t, n)
+        if a_t is None and n < min(runs_t):
+            a_t = 0.0            # touching already gives too many at zero acceptance
+        row["acceptance_fit_deg"] = a_c
+        row["acceptance_fit_deg_touching"] = a_t
+        if a_c is not None or a_t is not None:
+            lo_b = a_t if a_t is not None else 0.0
+            hi_b = a_c if a_c is not None else max(accs)
+            row["acceptance_bracket_deg"] = [lo_b, hi_b]
+            fitted.append((lo_b, hi_b))
+        if a_c is None:
+            if n > max(runs_t):
+                row["note"] = (f"{n} measured runs exceed the most the grain map gives "
                                f"({max(runs_t):.0f}, grains touching the beam, acceptance "
                                f"{max(accs):g} deg)")
-            elif mr["n_spots"] < min(runs_c):
-                row["note"] = (f"{mr['n_spots']} measured runs are fewer than the grain map gives "
-                               f"even with no acceptance ({min(runs_c):.0f})")
-        else:
-            fitted.append(a_fit)
+            elif n < min(runs_c):
+                row["note"] = (f"{n} measured runs are fewer than the grain map gives even with no "
+                               f"acceptance ({min(runs_c):.0f}): the classifier probably merged "
+                               "overlapping spots, so its 'resolved' call on this ring is suspect")
+                row["hidden_overlap"] = True
         rows.append(row)
     verdict: Dict[str, Any] = {}
     if fitted:
-        lo, hi = min(fitted), max(fitted)
-        verdict["acceptance_deg_by_ring"] = fitted
-        verdict["rings_agree"] = len(fitted) >= 2 and hi <= 2 * max(lo, 1e-3)
+        lo = max(b[0] for b in fitted)
+        hi = min(b[1] for b in fitted)
+        verdict["acceptance_brackets_deg"] = [list(b) for b in fitted]
+        verdict["acceptance_deg_by_ring"] = [r["acceptance_fit_deg"] for r in rows
+                                             if r.get("acceptance_fit_deg") is not None]
+        # agree = one acceptance fits inside every ring's bracket
+        verdict["rings_agree"] = len(fitted) >= 2 and lo <= hi
+        if verdict["rings_agree"]:
+            verdict["acceptance_consistent_deg"] = [lo, hi]
+    hidden = [r["hkl"] for r in rows if r.get("hidden_overlap")]
+    if hidden:
+        verdict["hidden_overlap_rings"] = hidden
     if any("exceed the most" in r.get("note", "") for r in rows):
         verdict["excess"] = (
             "more spots than the grain map can produce. Candidates, each testable: the beam is "

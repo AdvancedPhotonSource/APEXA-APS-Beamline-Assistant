@@ -482,8 +482,16 @@ FF/NF-HEDM `Grains.csv` of the same sample. The grain map is cut to the beam foo
 forward-modelled with MIDAS (`midas-diffract`), merged at the measured spot width and
 counted per ring like the classifier.
 
-- It fits the angular acceptance per ring. Agreement between rings tests the model; the
-  fitted value can be passed back as `acceptance_deg` to the classifier.
+- It fits the angular acceptance per ring as a **bracket**: between the fit with grains
+  that touch the beam (overcounts edge slivers too weak to see) and with grains centred
+  in it (misses grains cut by the beam edge). With grains comparable to the beam, the
+  centred-only value grows as the beam shrinks; read the bracket. Rings agree when one
+  acceptance lies inside every bracket; that value can be passed back as `acceptance_deg`.
+- A ring with fewer measured spots than the grain map gives even at zero acceptance is
+  flagged `hidden_overlap`: the classifier merged overlapping spots and called the ring
+  resolved. High-multiplicity rings (311, 220 for FCC) show it first.
+- `generate_run_report` on a folder of validations (one per file, in subfolders) plots
+  the bracket per ring against beam size: a flat answer means the model holds.
 - More measured spots than the map can produce is reported with candidate causes.
 - Overlapped rings are not compared.
 - Give `beam_y_um`/`beam_z_um` (beam centre in grain-map coordinates) and

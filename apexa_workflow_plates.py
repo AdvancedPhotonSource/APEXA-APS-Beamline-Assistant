@@ -25,6 +25,8 @@ integration series ``<frame>/*_lineout.xy`` (``midas_integrate_series``) or a
 BCDI (cohere)      ``results_phasing*/metrics.txt|errors.txt`` (+ ``image.npy`` or
                    ``shared_density.npy``/``shared_u*.npy``, ``peak_weights.txt``).
 BCDI fringes       ``bcdi_fringes*.json`` (``estimate_bcdi_fringes``).
+spot validation    ``[*/]spot_count_validation.json`` + ``forward_job.json``
+                   (``validate_spot_counts``).
 =================  =============================================================
 """
 from __future__ import annotations
@@ -666,5 +668,96 @@ def bcdi_fringe_plates(run_dir: str):
     return plates, finds, tiles, {"verdict_note": "fringe sizing before phasing"}
 
 
+def spot_validation_plates(run_dir: str):
+    """``spot_count_validation.json`` (validate_spot_counts), in the folder or one
+    level down: the fitted angular-acceptance bracket per ring against beam height.
+    Acceptance is an instrument property — a fit that moves with beam size is a
+    model problem, not a measurement."""
+    import json
+    run = Path(run_dir)
+    if not run.is_dir():
+        return None
+    files = sorted(set(run.glob("spot_count_validation.json")) | set(run.glob("*/spot_count_validation.json")))
+    if not files:
+        return None
+    Finding, Plate, Tile, plt_, _png, TEAL, COPPER, MUTED = _report()
+    pts = []          # (label, beam_v, beam_h, hkl, lo, hi, centre_fit, measured, hidden)
+    for fp in files:
+        try:
+            v = json.loads(fp.read_text())
+            job = json.loads((fp.parent / "forward_job.json").read_text())
+        except Exception:
+            continue
+        bh, bv = float(job["beam"]["h_um"]), float(job["beam"]["v_um"])
+        label = fp.parent.name if fp.parent != run else run.name
+        for r in v.get("rings", []):
+            br = r.get("acceptance_bracket_deg")
+            meas = (r.get("measured") or {}).get("runs")
+            pts.append((label, bv, bh, tuple(r["hkl"]), br[0] if br else None, br[1] if br else None,
+                        r.get("acceptance_fit_deg"), meas, bool(r.get("hidden_overlap"))))
+    if not pts:
+        return None
+    plt = plt_()
+    rings = sorted({p[3] for p in pts}, key=lambda h: sum(x * x for x in h))
+    colors = [TEAL, COPPER, "#6b5b95", "#88b04b", MUTED, "#d65076"]
+    fig, ax = plt.subplots(figsize=(6.8, 3.6))
+    for k, h in enumerate(rings):
+        sel = sorted([p for p in pts if p[3] == h and p[4] is not None], key=lambda p: p[1])
+        if not sel:
+            continue
+        x = np.array([p[1] for p in sel]) * (1 + 0.03 * (k - len(rings) / 2))
+        lo = np.array([p[4] for p in sel]); hi = np.array([p[5] for p in sel])
+        c = colors[k % len(colors)]
+        ax.vlines(x, lo, hi, color=c, lw=2.2, alpha=0.6)
+        cf = [(xx, p[6]) for xx, p in zip(x, sel) if p[6] is not None]
+        if cf:
+            ax.plot([a for a, _ in cf], [b for _, b in cf], "o-", color=c, ms=4, lw=0.8,
+                    label="".join(map(str, h)))
+    ax.set_xlabel("beam height (µm)"); ax.set_ylabel("fitted acceptance (deg)")
+    ax.legend(frameon=False, fontsize=7, title="ring", title_fontsize=7); _despine(ax)
+    plates = [Plate(key="spot_validation_acceptance", title="Angular acceptance against beam size",
+                    subtitle="bar = bracket between grains touching the beam and grains centred in it; "
+                             "dot = centred-only fit. A flat answer means the model holds.",
+                    png_b64=_png(fig))]
+    finds, tiles = [], []
+    brs = [(p[4], p[5]) for p in pts if p[4] is not None]
+    if brs:
+        lo, hi = max(b[0] for b in brs), min(b[1] for b in brs)
+        if lo <= hi:
+            finds.append(Finding(title=f"One acceptance fits every ring and beam: {lo:.2f}–{hi:.2f}°",
+                                 body="Every fitted bracket contains this interval, so the grain map, "
+                                      "the forward model and the spot counts agree within illumination "
+                                      "uncertainty. Pass a value in it as acceptance_deg to the classifier.",
+                                 severity="solid", tag="validation"))
+            tiles.append(Tile("acceptance", f"{lo:.2f}–{hi:.2f}°", "consistent with all rings"))
+        else:
+            finds.append(Finding(title="No single acceptance fits every ring and beam",
+                                 body=f"The brackets do not overlap (tightest {hi:.2f}° < {lo:.2f}°). "
+                                      "Check the beam position on the grain map and the beam size first.",
+                                 severity="warn", tag="validation"))
+    cfit = [(p[1], p[6]) for p in pts if p[6] is not None]
+    hs = sorted({b for b, _ in cfit})
+    if len(hs) >= 3:
+        small = np.median([a for b, a in cfit if b == hs[0]])
+        large = np.median([a for b, a in cfit if b == hs[-1]])
+        if large > 0 and small / large > 2:
+            finds.append(Finding(
+                title="Centred-only fit grows as the beam shrinks",
+                body=f"Median centred-only acceptance {large:.2f}° at {hs[-1]:g} µm vs {small:.2f}° at "
+                     f"{hs[0]:g} µm. Acceptance does not depend on beam size: grains cut by the beam "
+                     "edge diffract but are not counted. Read the bracket, not the dot.",
+                severity="warn", tag="validation"))
+    hid = sorted({(p[0], "".join(map(str, p[3]))) for p in pts if p[8]})
+    if hid:
+        finds.append(Finding(
+            title=f"Hidden overlap on {len(hid)} file-ring(s)",
+            body="Fewer measured spots than the grain map gives even at zero acceptance: the classifier "
+                 "merged overlapping spots and still called the ring resolved. "
+                 + ", ".join(f"{a} ring {b}" for a, b in hid[:12]),
+            severity="warn", tag="validation"))
+    tiles.append(Tile("validations", str(len(files)), "spot_count_validation.json"))
+    return plates, finds, tiles, {"verdict_note": "classifier vs forward-modelled grain map"}
+
+
 PROVIDERS = (ff_plates, pf_plates, tomo_plates, pdf_plates, series_plates, bcdi_plates,
-             bcdi_fringe_plates)
+             bcdi_fringe_plates, spot_validation_plates)

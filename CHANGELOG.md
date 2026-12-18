@@ -53,6 +53,10 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 - `plan_diffraction_measurement`: per-ring crowding and limits, and a recommendation
   (grain-resolved, smaller beam or powder).
 - `validate_spot_counts`: checks a classification against a grain map with MIDAS's forward model.
+  The acceptance is now bracketed between grains touching and centred in the beam (the
+  centred-only fit inflated it as the beam shrank: 0.17° → 1.38° on LSHR from 125 to 25 µm);
+  rings agree only when one value fits every bracket (was: within 2×); counts below the
+  zero-acceptance model flag hidden overlap; reports plot acceptance against beam size.
   That check found the rotation spot-count term was π/2 too large, now fixed.
 - New servers: TomoPy tomography (`tomo`), beamline alignment (`alignment`), in-situ synthesis
   (`synthesis`), and GSAS-II powder refinement (`gsas2`, below).
