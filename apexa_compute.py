@@ -588,8 +588,14 @@ def plan(n_items: int, task: str = "", *, host: str = "",
          profile: Optional[TaskProfile] = None,
          resources: Optional[Resources] = None,
          reserve: float = DEFAULT_RESERVE,
-         max_workers: int = 0, device: str = "") -> ExecutionPlan:
+         max_workers: int = 0, device: str = "",
+         spread_spare: bool = False) -> ExecutionPlan:
     """Decide concurrency, threads, and device for ``n_items`` of ``task``.
+
+    ``spread_spare``: when the job count (not cores or memory) limits the plan,
+    give each worker a share of the idle cores. Only the TOP-level planner of a
+    batch may ask for it; a worker that re-plans itself inside a batch must not,
+    or the first one takes every spare core and the rest are refused.
 
     Three caps, and the binding one is named in ``reason`` so a surprising plan
     can be explained without re-deriving it.
@@ -675,6 +681,16 @@ def plan(n_items: int, task: str = "", *, host: str = "",
         caps["max_workers"] = int(max_workers)
     n = max(0, min(caps.values()))
     binding = min(caps, key=lambda k: caps[k])
+    # Fewer jobs than the host can hold: give each worker a share of the spare
+    # cores instead of leaving them idle. The profile's thread count is the
+    # minimum that saturates the optimiser, but the numba detector mapper keeps
+    # scaling -- 4 CeO2 frames on copland's 96 cores ran 4 x 4 threads and took
+    # 22 min each against 7.5 min for one frame with numba unpinned. Capped so
+    # one batch cannot take the whole host from the next user.
+    if (spread_spare and n > 0 and binding in ("items", "max_workers")
+            and not device.startswith("cuda:")):
+        cap = max(thr, int(os.environ.get("APEXA_MAX_THREADS_PER_WORKER", "16")))
+        thr = max(thr, min(cap, budget_cores // n))
     reason = (f"{n} worker(s) x {thr} thread(s) on {host or 'local'} "
               f"[{binding}-bound: " + ", ".join(f"{k} {v}" for k, v in caps.items()) + "]")
     if not n:

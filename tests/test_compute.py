@@ -327,3 +327,19 @@ def test_calibration_device_resolution(monkeypatch):
     assert M._resolve_calib_device("") == "cpu"                   # env honoured
     assert M._resolve_calib_device("auto") in ("cpu", "cuda", "mps") or \
         M._resolve_calib_device("auto").startswith("cuda:")       # auto resolves
+
+
+def test_few_items_share_the_spare_cores(monkeypatch):
+    """4 frames on an idle 96-core host: not 4 x 4 threads with 80 cores idle."""
+    monkeypatch.delenv("APEXA_MAX_THREADS_PER_WORKER", raising=False)
+    prof = C.TaskProfile(task="calibration", threads_per_worker=4, rss_gb=7.0)
+    p = C.plan(4, profile=prof, resources=res(load1=0.0), spread_spare=True)
+    assert p.n_workers == 4 and p.threads_per_worker == 16
+    monkeypatch.setenv("APEXA_MAX_THREADS_PER_WORKER", "8")
+    assert C.plan(4, profile=prof, resources=res(load1=0.0),
+                  spread_spare=True).threads_per_worker == 8
+    # a full host keeps the measured per-worker count
+    assert C.plan(43, profile=prof, resources=res(load1=0.0),
+                  spread_spare=True).threads_per_worker == 4
+    # a worker re-planning inside a batch never spreads
+    assert C.plan(1, profile=prof, resources=res(load1=0.0)).threads_per_worker == 4

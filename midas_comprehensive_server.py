@@ -7306,7 +7306,10 @@ async def midas_auto_calibrate(
             _prof = _AC.replace(_prof, threads_per_worker=threads_per_worker)
         _exec_plan = await asyncio.to_thread(
             _AC.plan, 1, "calibration", profile=_prof,
-            device=device or os.environ.get("APEXA_MIDAS_DEVICE", ""))
+            device=device or os.environ.get("APEXA_MIDAS_DEVICE", ""),
+            # A stand-alone call may use idle cores; a frame inside a series
+            # (threads_per_worker given) keeps the share the series planned.
+            spread_spare=not threads_per_worker)
         if _exec_plan.n_workers == 0:
             return format_result({"tool": "midas_auto_calibrate",
                                   "status": "resource_unavailable", "success": False, "nothing_was_run": True,
@@ -8583,7 +8586,8 @@ async def midas_calibrate_series(
 
     # ---- plan ------------------------------------------------------------------
     plan = await asyncio.to_thread(_AC.plan, len(files), "calibration", host="",
-                                   max_workers=n_parallel, device=device or os.environ.get("APEXA_MIDAS_DEVICE", ""))
+                                   max_workers=n_parallel, device=device or os.environ.get("APEXA_MIDAS_DEVICE", ""),
+                                   spread_spare=True)
     if plan.n_workers == 0:
         return format_result({"tool": "midas_calibrate_series", "status": "resource_unavailable", "success": False,
                               "nothing_was_run": True, "n_frames": len(files),
