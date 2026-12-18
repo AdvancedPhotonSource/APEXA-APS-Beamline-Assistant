@@ -411,6 +411,9 @@ _CAPSULE_FILES = (
     "DIAGNOSIS.md", "LAB_NOTEBOOK.md",
 )
 _CAPSULE_PHASE_GLOB = "phase-*.md"
+# Upstream software manuals vendored beside a capsule (e.g. bcdi/manual/ holds
+# cohere's docs). Same technique tag, so a technique-scoped query finds them.
+_CAPSULE_MANUAL_GLOBS = ("manual/*.md", "manual/*.rst")
 
 
 def index_capsule(technique: str, cap_dir: Path, collection, embedder) -> int:
@@ -428,12 +431,16 @@ def index_capsule(technique: str, cap_dir: Path, collection, embedder) -> int:
         if p.is_file():
             files.append(p)
     files.extend(sorted(cap_dir.glob(_CAPSULE_PHASE_GLOB)))
+    for g in _CAPSULE_MANUAL_GLOBS:
+        files.extend(sorted(cap_dir.glob(g)))
 
     total = 0
     for md in files:
         text = md.read_text(encoding="utf-8", errors="ignore")
         h = file_hash(md)
-        source = f"{technique}/{md.name}"
+        manual = md.parent.name == "manual"
+        source = f"{technique}/manual/{md.name}" if manual else f"{technique}/{md.name}"
+        stem = f"manual_{md.stem}" if manual else md.stem
         for i, chunk in enumerate(chunk_flat_text(text, chunk_size=400)):
             embedding = embed_doc(embedder, chunk)
             collection.add(
@@ -446,7 +453,8 @@ def index_capsule(technique: str, cap_dir: Path, collection, embedder) -> int:
                     "page": 0,
                     "chunk_index": i,
                     "file_hash": h,
-                    "citation": f"MIDAS capsule {source}",
+                    "citation": (f"{technique} manual {md.name}" if manual
+                                 else f"MIDAS capsule {source}"),
                     "bibkey": "",
                     "title": md.stem,
                     "authors": "",
@@ -455,7 +463,7 @@ def index_capsule(technique: str, cap_dir: Path, collection, embedder) -> int:
                     "doi": "",
                     "topics": "",
                 }],
-                ids=[f"capsule_{technique}_{md.stem}_c{i}"],
+                ids=[f"capsule_{technique}_{stem}_c{i}"],
             )
             total += 1
     return total
@@ -546,6 +554,7 @@ def _source_snapshot(kb_path: Path):
                                 ("logbooks", {".txt", ".md"})):
         files.extend(p for p in (kb_path / directory).glob("*") if p.is_file() and p.suffix.lower() in suffixes)
     files.extend(capsule_registry.CAPSULES_DIR.rglob("*.md"))
+    files.extend(capsule_registry.CAPSULES_DIR.rglob("manual/*.rst"))
     return {str(path.resolve()): file_hash(path) for path in sorted(files)}
 
 

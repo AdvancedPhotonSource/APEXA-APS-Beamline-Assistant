@@ -602,6 +602,12 @@ def technique_for_tool(tool_name: str) -> str:
 # appears, so arbitrary filesystem paths never trigger a spurious technique
 # inject. Driver-focused and deliberately small.
 _MIDAS_CMD_MARKERS = ("midas", "_midas.py")
+# Techniques driven by software other than MIDAS: the commands that identify them
+# (data, one row per capsule). Checked before the MIDAS path.
+_COMMAND_MARKERS: Dict[str, tuple] = {
+    "bcdi": ("cohere_", "beamline_preprocess", "standard_preprocess",
+             "beamline_postprocess", "beamline_visualization", "run_reconstruction"),
+}
 
 
 def technique_for_command(command: str) -> str:
@@ -621,6 +627,10 @@ def technique_for_command(command: str) -> str:
     if not command:
         return ""
     low = command.lower()
+    other = [t for t, marks in _COMMAND_MARKERS.items()
+             if t in available_techniques() and any(m in low for m in marks)]
+    if len(other) == 1:
+        return other[0]
     if not any(m in low for m in _MIDAS_CMD_MARKERS):
         return ""
     # Strip file extensions before tokenizing: an extension is not a technique.

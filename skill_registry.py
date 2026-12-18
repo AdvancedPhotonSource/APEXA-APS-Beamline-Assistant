@@ -80,6 +80,12 @@ SKILL_FOR_TOOL = {
     "synth_recommend_step": "insitu-synthesis",
     "synth_fit_kinetics": "insitu-synthesis",
     "synth_report": "insitu-synthesis",
+    # BCDI (bcdi_server.py, cohere backend)
+    "check_bcdi_environment": "bcdi-cohere",
+    "pick_bcdi_targets": "bcdi-cohere",
+    "setup_bcdi_experiment": "bcdi-cohere",
+    "run_bcdi": "bcdi-cohere",
+    "summarize_bcdi_run": "bcdi-cohere",
     # phase / refinement
     "run_gsas_refinement": "midas-gsasii",
     # autonomous refinement (gsas2_server.py) -- a separate skill from

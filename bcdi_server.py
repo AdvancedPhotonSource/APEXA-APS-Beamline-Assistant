@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""
+APEXA BCDI MCP Server — cohere backend (APS 1-ID-E and 20-ID-E)
+
+Bragg coherent diffraction imaging with cohere (cohere_core / cohere_ui /
+cohere_beamlines, Argonne): pick a grain's reflections from an FF-HEDM result,
+set up a cohere experiment (single or multi-peak), preprocess, phase on a GPU,
+post-process, and summarize what the reconstruction left on disk.
+
+ROUTE-TO-NATIVE
+---------------
+cohere needs Python 3.14 + cupy + mpi4py, so — like TomoPy (APEXA_TOMO_PYTHON) and
+GSAS-II — it stays in its own env. ``APEXA_COHERE_PYTHON`` points at that env's
+python; its ``bin/`` holds cohere's commands. ``_bcdi_runner.py`` runs there for the
+environment probe and cohere's own config verifier. The FF target table, config
+writing, lint and summary are numpy-only and run here (``apexa_bcdi.py``).
+
+THE BUILD DECIDES THE TRAPS
+---------------------------
+The beamline envs are checkouts whose version string stays at 4.4.0 while the code
+moves, so every known defect is feature-detected in the installed source
+(``_bcdi_runner.py env``) and the lint only raises the traps this build has. Errors
+block a run (escape: ``ignore_bcdi_traps=True``); warnings ride along in the result.
+
+Runs execute on this host, or on ``host=`` over SSH (the cohere envs live on the
+shared /home/beams, so copland and chutoro both work). Either way the experiment
+directory must be visible from here too, because configs and results are read
+locally — /gdata and /home are shared across the APS analysis hosts.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import shlex
+import subprocess
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+import apexa_bcdi as B
+import apexa_data_guard as _data_guard
+
+from mcp.server.mcpserver import MCPServer
+
+logging.getLogger("mcp").setLevel(logging.WARNING)
+logger = logging.getLogger("bcdi_server")
+mcp = MCPServer("APEXA BCDI (cohere)")
+
+_DEFAULT_PYTHONS = (
+    "/home/beams/S20IDUSER/opt/miniconda3/envs/cohere_dev3/bin/python",
+    str(Path.home() / "miniconda3" / "envs" / "cohere" / "bin" / "python"),
+)
+_RUNNER = str(Path(__file__).resolve().parent / "_bcdi_runner.py")
+_ENV_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _cohere_python() -> str:
+    explicit = os.environ.get("APEXA_COHERE_PYTHON", "").strip()
+    if explicit:
+        return explicit
+    return next((p for p in _DEFAULT_PYTHONS if Path(p).exists()), _DEFAULT_PYTHONS[0])
+
+
+def _host() -> str:
+    return os.environ.get("APEXA_COHERE_HOST", "").strip()
+
+
+def fmt(d: Dict[str, Any]) -> str:
+    return json.dumps(d, indent=2, default=str)
+
+
+def _shell(cmd: List[str], *, host: str = "", timeout: int = 600,
+           cwd: Optional[str] = None) -> Dict[str, Any]:
+    """Run argv here, or on ``host`` through a login shell over SSH."""
+    if host:
+        from apexa_remote_exec import remote_run, ssh_hint
+        r = remote_run(host, " ".join(shlex.quote(c) for c in cmd),
+                       remote_dir=cwd, timeout=timeout)
+        out = {"rc": r.get("return_code"), "stdout": r.get("stdout", ""),
+               "stderr": r.get("stderr", ""), "host": host}
+        if r.get("ssh_failed"):
+            out["error"] = ssh_hint(host)
+        if r.get("timed_out"):
+            out["error"] = f"timed out after {timeout}s on {host}"
+        return out
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        return {"rc": p.returncode, "stdout": p.stdout, "stderr": p.stderr, "host": "local"}
+    except FileNotFoundError as e:
+        return {"rc": None, "stdout": "", "stderr": str(e), "error": str(e), "host": "local"}
+    except subprocess.TimeoutExpired:
+        return {"rc": None, "stdout": "", "stderr": "", "host": "local",
+                "error": f"timed out after {timeout}s"}
+
+
+def _json_tail(text: str) -> Optional[Dict[str, Any]]:
+    for line in reversed((text or "").splitlines()):
+        if line.strip().startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                continue
+    return None
+
+
+def _runner(args: List[str], *, host: str = "", timeout: int = 300) -> Dict[str, Any]:
+    py = _cohere_python()
+    if not host and not Path(py).exists():
+        return {"status": "error",
+                "error": f"cohere python not found at {py}. Set APEXA_COHERE_PYTHON to the "
+                         "python of an env with cohere_core, cohere_ui and cohere_beamlines "
+                         "(docs/INSTALL.md#optional-runtimes)."}
+    if host:
+        # The runner ships over stdin, so nothing has to be installed on the host.
+        from apexa_remote_exec import remote_run
+        code = Path(_RUNNER).read_text()
+        cmd = (f"{shlex.quote(py)} - {' '.join(shlex.quote(a) for a in args)} <<'COHERE_RUNNER_EOF'\n"
+               f"{code}\nCOHERE_RUNNER_EOF")
+        r = remote_run(host, cmd, timeout=timeout)
+        out, err = r.get("stdout", ""), r.get("stderr", "")
+    else:
+        r = _shell([py, _RUNNER, *args], timeout=timeout)
+        out, err = r.get("stdout", ""), r.get("stderr", "")
+    j = _json_tail(out)
+    return j or {"status": "error", "error": "the cohere runner returned no JSON",
+                 "stderr_tail": (err or "")[-1200:]}
+
+
+def _env(host: str = "") -> Dict[str, Any]:
+    key = host or "local"
+    if key not in _ENV_CACHE:
+        _ENV_CACHE[key] = _runner(["env"], host=host)
+    return _ENV_CACHE[key]
+
+
+def _defects(host: str = "") -> Dict[str, Any]:
+    e = _env(host)
+    return e.get("defects") or {} if e.get("status") == "success" else {}
+
+
+def _peaks_prepared(exp: Path) -> List[str]:
+    return sorted(p.name for p in exp.glob("mp_*")
+                  if (p / "geometry").is_file() and (p / "phasing_data").is_dir())
+
+
+def _blocking(traps: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    return [t for t in traps if t["severity"] == "error"]
+
+
+# ── tools ───────────────────────────────────────────────────────────────────
+
+@mcp.tool()
+async def check_bcdi_environment(host: str = "") -> str:
+    """Report the cohere build APEXA will drive: versions, commands, beamline
+    modules, GPUs with free memory, and which known cohere defects this build has
+    (feature-detected in its source). Run this first on a new host.
+
+    Args:
+        host: run the probe on this host over SSH (default: APEXA_COHERE_HOST, else here).
+    """
+    host = host or _host()
+    _ENV_CACHE.pop(host or "local", None)
+    e = await asyncio.to_thread(_env, host)
+    if e.get("status") == "success":
+        d = e.get("defects", {})
+        e["defect_notes"] = [n for n, on in (
+            ("CPU path crashes (np.xlogy / cupy .get()): phase on a GPU",
+             d.get("cpu_xlogy") or d.get("cpu_get")),
+            ("adapt_threshold_init must be written as a float, or the weight gate is dead",
+             d.get("threshold_int_cast")),
+            (f"multi-peak geometry not computable for {d.get('mp_geometry_unsupported')}: "
+             "supply per-peak geometry", d.get("mp_geometry_unsupported")),
+            (f"in-file dark ignored for {d.get('dark_fallback_ignored')}: pass darkfield_filename",
+             d.get("dark_fallback_ignored")),
+            ("runs are not reproducible (wall-clock seeding)", not d.get("deterministic")),
+        ) if on]
+    return fmt(e)
+
+
+@mcp.tool()
+async def pick_bcdi_targets(layer_dir: str, grain_ids: List[int],
+                               max_per_grain: int = 0, output_csv: str = "") -> str:
+    """List the reflections of FF-HEDM grains as BCDI targets, each with its signed
+    hkl, ω, η, 2θ and FF spot ID. Reads the layer's SpotMatrix.csv, Grains.csv,
+    hkls.csv and paramstest.txt (observed spots only). Ranked per grain: spots no
+    other grain claims first, then lower rings. Writes bcdi_targets.csv beside the
+    layer unless output_csv is given. Does NOT compute BCDI detector positions.
+
+    Args:
+        layer_dir: an FF result layer folder (…/LayerNr_1) with SpotMatrix.csv.
+        grain_ids: GrainID values from Grains.csv.
+        max_per_grain: keep at most this many per grain (0 = all).
+        output_csv: where to write the table (default: <layer_dir>/bcdi_targets.csv).
+    """
+    r = await asyncio.to_thread(B.bcdi_targets, layer_dir, grain_ids,
+                                max_per_grain=int(max_per_grain))
+    if r.get("status") == "success":
+        dest = output_csv or str(Path(layer_dir) / "bcdi_targets.csv")
+        msg = _data_guard.check_write_target(dest, what="write BCDI targets to")
+        if msg:
+            r["write_refused"] = msg
+        else:
+            r["targets_csv"] = B.write_targets_csv(r["targets"], dest)
+        unsure = [t["name"] for t in r["targets"] if not t["hkl_confident"]]
+        if unsure:
+            r["note"] = f"{len(unsure)} spot(s) have an uncertain hkl (cos < 0.999): {unsure[:10]}"
+    return fmt(r)
+
+
+_REC_DEFAULT = {   # cohere's 1-ID example sequence; GA and more seeds are opt-in
+    "reconstructions": 1, "processing": "auto", "device": [0],
+    "algorithm_sequence": "3*(20*ER+180*HIO)+20*ER", "hio_beta": 0.9,
+    "initial_support_area": [0.5, 0.5, 0.5], "shrink_wrap_trigger": [1, 1],
+    "shrink_wrap_type": "GAUSS", "shrink_wrap_threshold": 0.1,
+    "shrink_wrap_gauss_sigma": 1.0, "twin_trigger": [2], "progress_trigger": [0, 20],
+}
+_DISP_DEFAULT = {"unwrap": True, "complex_mode": "AmpPhase"}
+
+
+@mcp.tool()
+async def setup_bcdi_experiment(
+        experiment_dir: str, beamline: str, scans: str, data_dir: str,
+        detector: str = "", energy_kev: float = 0.0,
+        instrument: Optional[Dict[str, Any]] = None, prep: Optional[Dict[str, Any]] = None,
+        data: Optional[Dict[str, Any]] = None, rec: Optional[Dict[str, Any]] = None,
+        disp: Optional[Dict[str, Any]] = None, multipeak: Optional[Dict[str, Any]] = None,
+        peaks_prepared: bool = False, overwrite: bool = False,
+        ignore_bcdi_traps: bool = False, host: str = "") -> str:
+    """Write a cohere experiment's conf/ files and check them before anything runs.
+
+    Writes conf/config, config_instr, config_prep, config_data, config_rec,
+    config_disp (and config_mp for multi-peak), runs cohere's own verifier, and
+    lints against this cohere build's known defects. Error traps refuse.
+
+    Args:
+        experiment_dir: the cohere experiment folder (created; results land inside).
+        beamline: cohere beamline module, e.g. "aps_20ide" or "aps_1ide".
+        scans: scan number(s) as cohere expects, e.g. "356", "2075-2108", "389, 374".
+        data_dir: folder holding the scan files (20-ID: *_<scan>.h5; 1-ID: spec + images).
+        detector: cohere detector name ("Lambda", "ASI", "BSE"). Never guessed.
+        energy_kev: beam energy in keV (required unless in `instrument`). Never guessed.
+        instrument: extra config_instr keys (DetX/DetY/DetZ, specfile, whitefield_filename,
+            darkfield_filename, roi, diffractometer, ...).
+        prep: config_prep keys (roi, roi_format, max_crop, remove_outliers, ...).
+        data: config_data keys (intensity_threshold, ...; default intensity_threshold 1.0).
+        rec: config_rec keys merged over a plain ER/HIO default.
+        disp: config_disp keys (results_dir defaults to the experiment folder).
+        multipeak: config_mp keys; presence switches the experiment to multi-peak.
+        peaks_prepared: the mp_<scan>_<hkl>/ folders (geometry + phasing_data) are
+            already in experiment_dir, so cohere's multi-peak preprocess is skipped.
+        overwrite: replace existing conf/ files.
+        ignore_bcdi_traps: write and allow running despite error traps.
+        host: probe the cohere build on this host (default APEXA_COHERE_HOST, else here).
+    """
+    host = host or _host()
+    exp = Path(experiment_dir).expanduser()
+    msg = _data_guard.check_write_target(str(exp), what="create a BCDI experiment in")
+    if msg:
+        return fmt({"status": "error", "nothing_was_run": True, "error": msg})
+    instrument = dict(instrument or {})
+    if energy_kev:
+        instrument["energy"] = float(energy_kev)
+    if detector:
+        instrument["detector"] = detector
+    missing = [k for k in ("energy", "detector") if k not in instrument]
+    if missing:
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"{' and '.join(missing)} not given. Read them from the scan "
+                             "metadata or ask the user; APEXA does not assume them."})
+    instrument.setdefault("diffractometer", {"aps_20ide": "20ide", "aps_1ide": "1ide"}.get(beamline, ""))
+    instrument["data_dir"] = data_dir
+    if not instrument["diffractometer"]:
+        instrument.pop("diffractometer")
+
+    confs: Dict[str, Dict[str, Any]] = {
+        "config": {"working_dir": str(exp.parent), "experiment_id": exp.name,
+                   "scan": str(scans), "beamline": beamline},
+        "config_instr": instrument,
+        "config_prep": dict(prep or {}),
+        "config_data": {"intensity_threshold": 1.0, **(data or {})},
+        "config_rec": {**_REC_DEFAULT, **(rec or {})},
+        "config_disp": {"results_dir": str(exp), **_DISP_DEFAULT, **(disp or {})},
+    }
+    notes: List[str] = []
+    if multipeak:
+        mp = dict(multipeak)
+        mp.setdefault("scan", str(scans))
+        for k in ("adapt_threshold_init",):
+            if isinstance(mp.get(k), int) and not isinstance(mp.get(k), bool):
+                mp[k] = float(mp[k])
+                notes.append(f"{k} written as {mp[k]} (an integer disables the weight gate "
+                             "on builds that allocate the threshold array from it)")
+        confs["config"]["multipeak"] = True
+        confs["config_mp"] = mp
+        confs["config_disp"].setdefault("compute_strain", True)
+        confs["config_disp"].setdefault("Bragg_displacement", "Q")
+
+    if peaks_prepared and multipeak and not _peaks_prepared(exp):
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"peaks_prepared=True but no mp_*/geometry + phasing_data/ in {exp}"})
+
+    defects = await asyncio.to_thread(_defects, host)
+    traps = B.lint_experiment(confs, defects, peak_geometry=bool(peaks_prepared))
+    if _blocking(traps) and not ignore_bcdi_traps:
+        return fmt({"status": "error", "nothing_was_run": True, "nothing_was_written": True,
+                    "bcdi_traps": traps, "build_probe": "ok" if defects else "unavailable",
+                    "hint": "Fix the error traps, or pass ignore_bcdi_traps=True to proceed."})
+
+    conf_dir = exp / "conf"
+    existing = [n for n in confs if (conf_dir / n).exists()]
+    if existing and not overwrite:
+        return fmt({"status": "error", "nothing_was_written": True,
+                    "error": f"conf/ already has {existing}; pass overwrite=True to replace."})
+    conf_dir.mkdir(parents=True, exist_ok=True)
+    for name, d in confs.items():
+        (conf_dir / name).write_text(B.format_cohere_config(d))
+
+    ver = await asyncio.to_thread(_runner, ["verify", str(exp)], host=host)
+    return fmt({"status": "success" if ver.get("status") == "success" else "warning",
+                "experiment_dir": str(exp), "written": sorted(confs),
+                "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
+                "cohere_verify": ver.get("verified") or ver.get("error"),
+                "bcdi_traps": traps, "notes": notes,
+                "next": "run_bcdi(experiment_dir=...)"})
+
+
+_STEP_CMDS = {
+    "preprocess": ["beamline_preprocess", "standard_preprocess"],
+    "reconstruct": ["cohere_reconstruction"],
+    "postprocess": ["beamline_postprocess"],
+}
+
+
+def _pick_gpu(host: str) -> Optional[int]:
+    g = _env(host).get("gpus")
+    if isinstance(g, list) and g:
+        return max(g, key=lambda x: x.get("free_gb", 0)).get("index")
+    return None
+
+
+def _newer(paths, t0: float) -> List[str]:
+    out = []
+    for p in paths:
+        try:
+            if p.is_file() and p.stat().st_mtime >= t0 - 2:
+                out.append(str(p))
+        except OSError:
+            pass
+    return out
+
+
+@mcp.tool()
+async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,postprocess",
+                   device: str = "auto", rec_id: str = "", timeout_s: int = 14400,
+                   ignore_bcdi_traps: bool = False, host: str = "") -> str:
+    """Run cohere on an experiment set up by setup_bcdi_experiment (or by hand).
+
+    Steps, in order: preprocess (beamline_preprocess + standard_preprocess),
+    reconstruct (cohere_reconstruction, GPU), postprocess (beamline_postprocess:
+    VTK + strain). Re-lints first; error traps refuse. Status is honest: a step
+    whose outputs are not newer than the run's start is reported as a warning.
+
+    Args:
+        experiment_dir: the cohere experiment folder (with conf/).
+        steps: comma-separated subset of preprocess, reconstruct, postprocess.
+        device: "auto" (the GPU with the most free memory), a GPU index, or "keep"
+            (leave config_rec's device as written).
+        rec_id: use conf/config_rec_<rec_id>; results go to results_phasing_<rec_id>.
+        timeout_s: per-command timeout.
+        ignore_bcdi_traps: run despite error traps.
+        host: run on this host over SSH (default APEXA_COHERE_HOST, else here).
+    """
+    host = host or _host()
+    exp = Path(experiment_dir).expanduser()
+    if not (exp / "conf" / "config").is_file():
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"{exp}/conf/config not found (it must be visible from this host)."})
+    want = [s.strip() for s in steps.split(",") if s.strip()]
+    bad = [s for s in want if s not in _STEP_CMDS]
+    if bad:
+        return fmt({"status": "error", "nothing_was_run": True, "error": f"unknown steps {bad}"})
+    confs = B.read_experiment_configs(exp)
+    prepared = _peaks_prepared(exp)
+    multipeak = bool(confs.get("config", {}).get("multipeak"))
+    notes: List[str] = []
+    if multipeak and prepared and "preprocess" in want:
+        want.remove("preprocess")
+        notes.append(f"preprocess skipped: per-peak data already prepared ({len(prepared)} peaks) "
+                     "and cohere's multi-peak preprocess would overwrite it")
+
+    defects = await asyncio.to_thread(_defects, host)
+    traps = B.lint_experiment(confs, defects, peak_geometry=bool(prepared))
+    if _blocking(traps) and not ignore_bcdi_traps:
+        return fmt({"status": "error", "nothing_was_run": True, "bcdi_traps": traps})
+
+    rec_name = f"config_rec_{rec_id}" if rec_id else "config_rec"
+    if "reconstruct" in want and device != "keep":
+        idx = int(device) if device.isdigit() else await asyncio.to_thread(_pick_gpu, host)
+        recp = exp / "conf" / rec_name
+        if idx is not None and recp.is_file():
+            rc = B.read_cohere_config(recp)
+            if rc.get("device") != [idx]:
+                rc["device"] = [idx]
+                recp.write_text(B.format_cohere_config(rc))
+                notes.append(f"{rec_name}: device set to [{idx}]")
+
+    bindir = str(Path(_cohere_python()).parent)
+    t0 = time.time()
+    log: List[Dict[str, Any]] = []
+    for step in want:
+        for script in _STEP_CMDS[step]:
+            cmd = [f"{bindir}/{script}", str(exp)]
+            if rec_id and script in ("cohere_reconstruction", "beamline_postprocess"):
+                cmd += ["--rec_id", rec_id]
+            r = await asyncio.to_thread(_shell, cmd, host=host, timeout=int(timeout_s))
+            entry = {"step": step, "command": " ".join(cmd), "rc": r.get("rc"),
+                     "stdout_tail": (r.get("stdout") or "")[-1500:],
+                     "stderr_tail": (r.get("stderr") or "")[-1500:]}
+            log.append(entry)
+            if r.get("error") or r.get("rc") != 0:
+                return fmt({"status": "error", "experiment_dir": str(exp), "failed_step": step,
+                            "error": r.get("error") or f"{script} exited {r.get('rc')}",
+                            "log": log, "bcdi_traps": traps, "notes": notes})
+
+    res_name = f"results_phasing_{rec_id}" if rec_id else "results_phasing"
+    fresh = {
+        "preprocess": _newer(list(exp.glob("preprocessed_data/*")) + list(exp.glob("phasing_data/*"))
+                             + list(exp.glob("mp_*/phasing_data/*")), t0),
+        "reconstruct": _newer(list(exp.glob(f"{res_name}/*")) + list(exp.glob(f"*/{res_name}/*")), t0),
+        "postprocess": _newer(list(exp.rglob("*.vts")) + list(exp.rglob("*.vti")), t0),
+    }
+    stale = [s for s in want if not fresh[s]]
+    out = {"status": "warning" if stale else "success", "experiment_dir": str(exp),
+           "steps_run": want, "host": host or "local", "elapsed_s": round(time.time() - t0, 1),
+           "fresh_outputs": {s: fresh[s][:12] for s in want}, "log": log,
+           "bcdi_traps": traps, "notes": notes}
+    if stale:
+        out["run_note"] = (f"no output newer than the run start for {stale}: the commands exited 0 "
+                           "but did not write. Read log stdout before trusting this run.")
+    if "reconstruct" in want and not stale:
+        out["summary"] = B.summarize_results(exp)
+    return fmt(out)
+
+
+@mcp.tool()
+async def summarize_bcdi_run(experiment_dir: str) -> str:
+    """Summarize a finished cohere reconstruction from its files: final and minimum
+    error, metrics (chi, sharpness, area), GA seeds, multi-peak weights, and
+    findings (error rising at the end, a down-weighted peak, support touching the
+    array edge). For a full report with figures use generate_run_report."""
+    r = await asyncio.to_thread(B.summarize_results, experiment_dir)
+    confs = B.read_experiment_configs(experiment_dir)
+    if confs:
+        r["config"] = {k: confs[k] for k in ("config", "config_instr") if k in confs}
+    return fmt(r)
+
+
+if __name__ == "__main__":
+    mcp.run()

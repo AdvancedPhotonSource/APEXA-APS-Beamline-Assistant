@@ -11,7 +11,8 @@ import pytest
 import apexa_workflow_recipes as recipes
 
 REPO = Path(__file__).resolve().parents[1]
-MODULES = ("midas_comprehensive_server", "gsas2_server", "tomo_server", "synthesis_server", "apexa_alignment_server")
+MODULES = ("midas_comprehensive_server", "gsas2_server", "tomo_server", "synthesis_server", "apexa_alignment_server",
+           "bcdi_server")
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +55,10 @@ def parameters(recipe):
         return {"stages": {"inspect": {"h5_path": "/data/processed.h5"},
                            "fit": {"h5_path": "/data/processed.h5", "phases": ["phase"], "output_dir": "/out/fit"},
                            "report": {"fit_dir": "/out/fit"}}}
+    if recipe == "bcdi":
+        return {"stages": {"setup": {"experiment_dir": "/out/bcdi", "beamline": "aps_20ide", "scans": "356",
+                                     "data_dir": "/data/lambda", "detector": "Lambda", "energy_kev": 41.97},
+                           "run": {"experiment_dir": "/out/bcdi"}, "summarize": {"experiment_dir": "/out/bcdi"}}}
     return {"stages": {"preflight": {"plan": alignment_plan()}, "run": {"plan": alignment_plan()}}}
 
 

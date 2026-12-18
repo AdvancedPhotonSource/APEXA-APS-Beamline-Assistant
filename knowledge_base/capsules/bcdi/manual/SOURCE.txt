@@ -1,0 +1,12 @@
+cohere documentation, vendored verbatim for APEXA's knowledge base.
+
+Source:   https://github.com/AdvancedPhotonSource/cohere  docs/source/*.rst
+Commit:   c72b7c98db0a60374ae5e17b9b2f1d00143aa590 (branch Dev), fetched 2026-12-17
+Rendered: https://cohere.readthedocs.io/
+License:  see LICENSE in this folder (UChicago Argonne, BSD-3 style; the notice
+          must stay with redistributed copies).
+
+These describe cohere's current Dev branch. The beamline envs may run an older
+build (cohere_dev3 = 4.4.0 on copland/chutoro, Dec 2026): run
+check_bcdi_environment to see what the installed build actually supports.
+Re-fetch with the same file list when cohere's docs change.

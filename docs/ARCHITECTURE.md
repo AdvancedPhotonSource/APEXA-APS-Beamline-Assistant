@@ -80,16 +80,17 @@ and the startup banner are the live source.
 | `alignment` | `apexa_alignment_server.py` | 14 | Alignment history ingest, rotation-axis fit, single-frame PVA analysis, and the bounded alignment runtime (simulation, replay, read-only shadow) |
 | `gsas2` | `gsas2_server.py` | 28 | Agentic-GSAS-II powder refinement: jobs, sessions, isolated trials, advice, review stages, evidence, reports |
 | `tomo` | `tomo_server.py` | 4 | TomoPy stack survey and reconstruction, HDF5 recipes, in a native tomography environment (`APEXA_TOMO_PYTHON`) |
+| `bcdi` | `bcdi_server.py` | 5 | BCDI with cohere: FF reflections to targets, experiment setup and lint against the installed build's detected defects, GPU phasing, result summary (`APEXA_COHERE_PYTHON`) |
 | `synthesis` | `synthesis_server.py` | 7 | In-situ synthesis XRD: series ingest, PCA, per-phase fits, kinetics, advisory temperature-step recommendation, report (`APEXA_SYNTH_PYTHON`) |
 
-Total: 153 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
+Total: 158 server tools, plus 3 client-side workflow tools and 6 client-side meta-tools
 (see [Tool surface and knowledge](#tool-surface-and-knowledge)).
 
 **Interpreter isolation.** Engines that need their own Python stack run as clean
 subprocesses under their own interpreter. They do not import into the server
 process. This applies to MIDAS pip packages (`_capability_runner.py`,
 `_calibrate_runner.py`, `_forward_count_runner.py`, `_report_geometry_runner.py`),
-GSAS-II (`APEXA_GSASII_PYTHON`), TomoPy and the synthesis stack. Two reasons: the
+GSAS-II (`APEXA_GSASII_PYTHON`), TomoPy, cohere (`_bcdi_runner.py`) and the synthesis stack. Two reasons: the
 PyTorch MIDAS stack breaks under the C++ `DYLD`/`LD` injection that `get_midas_env()`
 applies for C binaries, and each engine can be version-pinned separately from
 APEXA's own `.venv`.
@@ -318,9 +319,10 @@ technique it adds `RUNBOOK.md` (volatile host state), `phase-N-*.md`,
 `scripts/sync_midas_capsules.py` syncs them from MIDAS and writes `_pin.json`, which
 records the MIDAS commit and per-file hashes; `--check` reports drift. `_pin.json`,
 not any prose, is the authority for the pinned commit.
-`capsule_registry.available_techniques()` currently finds 16 capsules. 14 are
-pinned from MIDAS and two (`beamline-alignment`, `powder-refinement`) are
-maintained in APEXA. A new technique needs no Python: a directory with
+`capsule_registry.available_techniques()` currently finds 17 capsules. 14 are
+pinned from MIDAS and three (`bcdi`, `beamline-alignment`, `powder-refinement`) are
+maintained in APEXA. A capsule may carry an upstream software manual in `manual/`
+(`bcdi/manual/` holds cohere's docs); it is indexed with the capsule's technique tag. A new technique needs no Python: a directory with
 `README.md` and `ENVELOPE.md` is discovered automatically. The registry is stdlib
 only, cached and fail-open. It parses the four ORDER formats the capsules use
 (pipe table, fenced phase list, arrow prose, numbered list).

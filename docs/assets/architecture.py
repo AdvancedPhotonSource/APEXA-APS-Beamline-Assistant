@@ -45,6 +45,7 @@ SERVER_LABEL = {
     "gsas2": ("gsas2", "powder refinement\n(GSAS-II)"),
     "tomo": ("tomo", "tomography"),
     "synthesis": ("synthesis", "in-situ synthesis\nseries"),
+    "bcdi": ("bcdi", "Bragg CDI\n(cohere)"),
 }
 
 
@@ -177,7 +178,7 @@ def draw() -> None:
 
     # 5. Resources
     res = ["Beamline data hosts\n(SSH, fail-closed locality)", "Native MIDAS env\nCPU / GPU",
-           "GSAS-II · TomoPy ·\nsynthesis code", "EPICS IOC\n(motors)",
+           "GSAS-II · TomoPy ·\ncohere · synthesis", "EPICS IOC\n(motors)",
            "Batch queues\nPBS · Slurm · ALCF"]
     rw = (0.88 - 0.015 * 4) / 5
     for i, t in enumerate(res):

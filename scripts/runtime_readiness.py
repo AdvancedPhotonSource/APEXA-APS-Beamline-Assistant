@@ -51,7 +51,7 @@ def inventory(root: Path):
                 'qualified_platform_target': ['Linux', 'macOS'],
                 'windows_status': 'not_qualified_for_POSIX_workers_and_locks'},
             'native_interpreters_configured': {key: bool(os.environ.get(key)) for key in
-                ('APEXA_TOMO_PYTHON', 'APEXA_GSASII_PYTHON', 'APEXA_SYNTH_PYTHON')},
+                ('APEXA_TOMO_PYTHON', 'APEXA_GSASII_PYTHON', 'APEXA_SYNTH_PYTHON', 'APEXA_COHERE_PYTHON')},
             'deployment_ready': 'not_established_by_source_inventory'}
 
 

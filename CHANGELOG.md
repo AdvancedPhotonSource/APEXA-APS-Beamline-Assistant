@@ -24,6 +24,15 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   enforced in `apexa_model_policy.py`.
 
 **Science**
+- **BCDI (cohere) server** (`bcdi_server.py`, 5 tools): pick BCDI reflections from an FF
+  grain (`pick_bcdi_targets`, signed hkl validated on real spots), write and lint a cohere
+  experiment for 1-ID-E / 20-ID-E (`setup_bcdi_experiment`), run preprocess → phasing →
+  postprocess on the freest GPU with honest status (`run_bcdi`), and summarise the result
+  (`summarize_bcdi_run`). cohere runs in its own env (`APEXA_COHERE_PYTHON`, optional
+  `APEXA_COHERE_HOST`); `check_bcdi_environment` reports which known cohere defects the
+  installed build carries, detected from its source. New `bcdi` capsule and skill, the
+  cohere manuals vendored into the knowledge base, a `bcdi` workflow recipe, and BCDI plates
+  in run reports.
 - Calibration runs the handbook's four-stage recipe, feature-detects the MIDAS build, checks
   energy and dark, and blocks on its strain gate. It no longer assumes energy or binning.
   A station resolver proposes `ImTransOpt` and pixel size for confirmation.

@@ -1,4 +1,4 @@
-"""Report plates for FF-HEDM, PF-HEDM, tomography, PDF and integration series.
+"""Report plates for FF-HEDM, PF-HEDM, tomography, PDF, integration series and BCDI.
 
 Each provider reads a run folder's OWN output files and returns
 ``(plates, findings, tiles, meta)`` or ``None`` when the folder is not that kind
@@ -22,6 +22,8 @@ PDF                a two-column table whose header is ``r(A)  G(r)``
                    (``_capability_runner pdf --out``).
 integration series ``<frame>/*_lineout.xy`` (``midas_integrate_series``) or a
                    multi-frame ``profiles.h5`` (``midas-integrate-v2-batch``).
+BCDI (cohere)      ``results_phasing*/metrics.txt|errors.txt`` (+ ``image.npy`` or
+                   ``shared_density.npy``/``shared_u*.npy``, ``peak_weights.txt``).
 =================  =============================================================
 """
 from __future__ import annotations
@@ -512,4 +514,89 @@ def series_plates(run_dir: str):
     return plates, finds, tiles, {"verdict_note": f"{nf} frames read from {src}"}
 
 
-PROVIDERS = (ff_plates, pf_plates, tomo_plates, pdf_plates, series_plates)
+# ── BCDI (cohere) ───────────────────────────────────────────────────────────
+
+def _central_slices(vol: np.ndarray):
+    c = [n // 2 for n in vol.shape]
+    return vol[c[0]], vol[:, c[1]], vol[:, :, c[2]]
+
+
+def bcdi_plates(run_dir: str):
+    """cohere experiment: ``results_phasing*/`` with metrics.txt or errors.txt
+    (single peak: image.npy complex; multi-peak: shared_density + shared_u1..3)."""
+    import apexa_bcdi as B
+    dirs = B.results_dirs(run_dir)
+    if not dirs:
+        return None
+    Finding, Plate, Tile, plt_, _png, TEAL, COPPER, MUTED = _report()
+    plt = plt_()
+    summ = B.summarize_results(run_dir)
+    plates, finds, tiles = [], [], []
+    run = Path(run_dir)
+    for r in summ.get("results", []):
+        d = Path(r["results_dir"])
+        rel = d.relative_to(run).as_posix() if d.is_relative_to(run) else d.name
+        for f in r["findings"]:
+            finds.append(Finding(title=f"{rel}: {f['title']}", body=f["body"],
+                                 severity=f["severity"], tag="bcdi"))
+        err = B.read_floats(d / "errors.txt")
+        err = err[np.isfinite(err) & (err > 0) & (err < 1e6)]
+        if err.size:
+            fig, ax = plt.subplots(figsize=(6.4, 3.0))
+            ax.semilogy(err, lw=0.9, color=TEAL)
+            ax.axhline(err.min(), color=COPPER, lw=0.8)
+            ax.set_xlabel("iteration"); ax.set_ylabel("error"); _despine(ax)
+            plates.append(Plate(key=f"bcdi_err_{rel}", title="Reconstruction error",
+                                subtitle=f"{rel}/errors.txt · copper = minimum", png_b64=_png(fig)))
+        vol = None
+        try:
+            if (d / "image.npy").is_file():
+                img = np.load(d / "image.npy", mmap_mode="r")
+                vol = (np.abs(img), np.angle(img), "amplitude", "phase (rad)", "image.npy")
+            elif (d / "shared_density.npy").is_file():
+                rho = np.load(d / "shared_density.npy", mmap_mode="r")
+                us = [np.load(d / f"shared_u{i}.npy", mmap_mode="r")
+                      for i in (1, 2, 3) if (d / f"shared_u{i}.npy").is_file()]
+                umag = np.sqrt(sum(np.asarray(u, float) ** 2 for u in us)) if us else None
+                vol = (np.asarray(rho), umag, "density", "|u|", "shared_density / shared_u*.npy")
+        except Exception:
+            vol = None
+        if vol is not None and getattr(vol[0], "ndim", 0) == 3:
+            a, b, la, lb, src = vol
+            sup = np.asarray(a) > 0.1 * float(np.max(a))
+            fig, axes = plt.subplots(2 if b is not None else 1, 3, figsize=(9.6, 6.2 if b is not None else 3.2))
+            axes = np.atleast_2d(axes)
+            for j, sl in enumerate(_central_slices(np.asarray(a))):
+                im = axes[0, j].imshow(sl, cmap="cividis"); axes[0, j].set_axis_off()
+            fig.colorbar(im, ax=axes[0].tolist(), label=la, shrink=0.8)
+            if b is not None:
+                bb = np.where(sup, np.asarray(b), np.nan)
+                for j, sl in enumerate(_central_slices(bb)):
+                    im2 = axes[1, j].imshow(sl, cmap="RdBu_r" if "phase" in lb else "viridis")
+                    axes[1, j].set_axis_off()
+                fig.colorbar(im2, ax=axes[1].tolist(), label=lb + " (inside 10 % of max)", shrink=0.8)
+            plates.append(Plate(key=f"bcdi_obj_{rel}", title="Reconstructed object, central slices",
+                                subtitle=f"{rel}/{src} · three orthogonal mid-planes",
+                                png_b64=_png(fig)))
+        pw = d / "peak_weights.txt"
+        if pw.is_file():
+            w = np.atleast_2d(B.read_floats(pw))
+            if w.ndim == 2 and w.shape[0] > 1:
+                fig, ax = plt.subplots(figsize=(6.4, 3.0))
+                for k in range(w.shape[1]):
+                    ax.plot(w[:, k], lw=0.9, label=f"peak {k}")
+                ax.set_xlabel("weight update"); ax.set_ylabel("weight")
+                ax.legend(frameon=False, fontsize=7); _despine(ax)
+                plates.append(Plate(key=f"bcdi_w_{rel}", title="Multi-peak weights",
+                                    subtitle=f"{rel}/peak_weights.txt", png_b64=_png(fig)))
+        m = r.get("metrics") or {}
+        if "chi" in m:
+            tiles.append(Tile("chi", f"{m['chi']:.4f}", rel))
+        if "area" in m:
+            tiles.append(Tile("support area", f"{m['area']:,.0f}", "voxels"))
+        if r.get("ga_seeds"):
+            tiles.append(Tile("GA seeds", str(r["ga_seeds"]), "ranks.txt"))
+    return plates, finds, tiles, {"verdict_note": f"{len(dirs)} cohere reconstruction(s)"}
+
+
+PROVIDERS = (ff_plates, pf_plates, tomo_plates, pdf_plates, series_plates, bcdi_plates)

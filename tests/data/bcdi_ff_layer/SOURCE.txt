@@ -1,0 +1,4 @@
+Subset of a real 20-ID FF-HEDM layer (stainless-steel calibrant, hruszkewycz_dec26,
+ss_cal_tx_0pt2mm/ff_tx0/LayerNr_1, 2026-12-17): grain 35772 with 12 observed and 2
+unmatched SpotMatrix rows, its Grains.csv row, hkls.csv rings 1-2, and Lsd/Wavelength.
+Used to check pick_bcdi_targets' hkl convention against MIDAS output, not a model.

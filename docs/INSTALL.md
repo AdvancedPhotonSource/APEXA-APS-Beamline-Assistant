@@ -830,6 +830,22 @@ uv pip install --python ~/.apexa/envs/synth/bin/python \
 
 Inspect, PCA, recommend and kinetics work without `APEXA_SYNTH_CODE`.
 
+### BCDI (cohere)
+
+Server: `bcdi:bcdi_server.py` (five tools). It drives an existing cohere environment
+(`cohere_core`, `cohere_ui`, `cohere_beamlines`; Python 3.14, cupy, mpi4py) and never
+installs cohere into APEXA's `.venv`. On copland and chutoro the S20IDUSER env
+`cohere_dev3` is found automatically. Elsewhere, follow cohere's own installation guide
+(`knowledge_base/capsules/bcdi/manual/installation.rst`) and point APEXA at it.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `APEXA_COHERE_PYTHON` | `/home/beams/S20IDUSER/opt/miniconda3/envs/cohere_dev3/bin/python` if present | The cohere env's python. Its `bin/` must hold `beamline_preprocess`, `cohere_reconstruction`, `beamline_postprocess` |
+| `APEXA_COHERE_HOST` | unset (run here) | Run cohere on this host over SSH. The experiment folder must be visible from both hosts (e.g. `/gdata`) |
+
+Run `check_bcdi_environment` once per host: it reports versions, GPUs and the known
+cohere defects of that build, which the setup lint then enforces.
+
 ### Other servers
 
 - **Motors** (`motor:epics_motor_server.py`): needs `caget` and `caput` on

@@ -1,0 +1,56 @@
+---
+name: bcdi-cohere
+description: Bragg coherent diffraction imaging (BCDI) with cohere at APS 1-ID-E / 20-ID-E — pick a grain's reflections from an FF-HEDM layer, set up a single- or multi-peak cohere experiment, phase on a GPU, post-process and judge the reconstruction. Use when the user asks for BCDI, CDI phasing, cohere, multi-peak strain of a grain, or "the step after the FF reconstruction" on a coherent-beam scan.
+compatibility: Routes to a native cohere env via APEXA_COHERE_PYTHON (cohere_core/ui/beamlines, Python 3.14, cupy). NOT the APEXA .venv. Default is S20IDUSER's cohere_dev3 on copland/chutoro. Source of truth: knowledge_base/capsules/bcdi/ (README + manual/ = cohere's own docs).
+metadata:
+  author: pawan-tripathi
+  version: "1.0"
+  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run
+  backend: cohere
+---
+
+## BCDI with cohere — from an FF grain to a phased, checked object
+
+### THE ORDER
+1. `check_bcdi_environment(host=...)` — which build, which GPUs, **which defects**. Do this
+   on every new host; the defects decide the traps below.
+2. `pick_bcdi_targets(layer_dir, grain_ids=[...])` — the grain's reflections with signed
+   hkl, ω, η, 2θ and FF spot ID (scan names like `gr9386_s2105` come from these). An hkl
+   with `hkl_confident: false` is not to be used for strain.
+3. `setup_bcdi_experiment(...)` — writes `conf/` and lints. **energy_kev and detector are
+   required**: read them from the scan (20-ID h5: `HEM/Energy`, DetX/DetY/DetZ) or ask.
+   Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
+   twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
+   `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.
+4. `run_bcdi(experiment_dir, steps="preprocess,reconstruct,postprocess")` — GPU picked
+   by free memory. Re-lints first.
+5. `summarize_bcdi_run` then `generate_run_report(run_dir=experiment_dir)`.
+
+### Config keys (cohere manual: `knowledge_base/capsules/bcdi/manual/config_*.rst`)
+| file | keys that matter first |
+|---|---|
+| `config` | working_dir, experiment_id, scan, beamline (aps_20ide / aps_1ide), multipeak |
+| `config_instr` | diffractometer (20ide / 1ide), detector (Lambda / ASI / BSE), energy, data_dir, DetX/DetY/DetZ (20-ID) or specfile + vff_* (1-ID), whitefield_filename, darkfield_filename |
+| `config_prep` | roi (+ roi_format "center_point_dist"), max_crop, remove_outliers |
+| `config_data` | intensity_threshold |
+| `config_rec` | algorithm_sequence (e.g. "3*(20*ER+180*HIO)+20*ER"), reconstructions, device, shrink_wrap_*, ga_generations |
+| `config_mp` | orientations, adapt_threshold_init (**float**), weight_*, final_size, lattice_size |
+| `config_disp` | results_dir, unwrap, complex_mode, compute_strain, Bragg_displacement |
+
+### Traps (enforced by the lint — the build's defects are detected, not assumed)
+- Multi-peak geometry: builds whose `instrument.get_geometry` takes no `xtal` (cohere_dev3:
+  aps_1ide, aps_20ide) cannot compute it → error unless per-peak geometry is supplied.
+- `twin_plane` parallel to `sample_axis` after cohere's rotation → NaN geometry → error.
+- Integer `adapt_threshold_init` with fractional `adapt_threshold_vals` → the weight gate is dead.
+- 20-ID with no `darkfield_filename` → the in-file dark fallback fails silently.
+- `processing="np"` → CPU path crashes (np.xlogy, cupy `.get()`); phase on a GPU.
+- No determinism switch → seeds differ run to run; compare by metrics.
+
+### Reading a result
+- **Error curve**: the final error should sit near its minimum; a jump at the end means the
+  last algorithm steps left the solution.
+- **Support**: must not touch the array edge (wrap-around).
+- **Multi-peak weights**: a peak far below the others is inconsistent with the rest —
+  check its data and geometry before reading its strain.
+- The twin (conjugate, inverted object) has the same error: compare the shape with the
+  FF grain or a second reflection before calling it.

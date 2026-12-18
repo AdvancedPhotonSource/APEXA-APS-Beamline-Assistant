@@ -1,0 +1,337 @@
+"""BCDI (cohere) support: configs, FF targets, lint, results, runner probe, server."""
+import asyncio
+import json
+import math
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import apexa_bcdi as B
+
+ROOT = Path(__file__).resolve().parents[1]
+LAYER = ROOT / "tests" / "data" / "bcdi_ff_layer"
+
+
+# ── configs ─────────────────────────────────────────────────────────────────
+
+def test_config_parse_strips_comments_and_round_trips():
+    text = ('diffractometer = "20ide"\n// a comment line\n#DetX = 1714.9\nDetX = 1476.25\n'
+            'energy = 41.97  // keV\nroi = [96, 950, 80, 80]\ncontrol_peak = None\nunwrap = True\n'
+            'data_dir = "/a/b#c"\n')
+    d = B.parse_cohere_config(text)
+    assert d == {"diffractometer": "20ide", "DetX": 1476.25, "energy": 41.97,
+                 "roi": [96, 950, 80, 80], "control_peak": None, "unwrap": True,
+                 "data_dir": "/a/b#c"}
+    assert B.parse_cohere_config(B.format_cohere_config(d)) == d
+
+
+# ── FF targets ──────────────────────────────────────────────────────────────
+
+def test_targets_on_real_midas_output():
+    r = B.bcdi_targets(LAYER, [35772])
+    assert r["status"] == "success" and r["n_targets"] == 12
+    for t in r["targets"]:
+        assert t["hkl_confident"] and t["cos"] > 0.9999
+        h = (t["h"], t["k"], t["l"])
+        assert sum(x * x for x in h) == (3 if t["RingNr"] == 1 else 4)   # {111} / {200}
+        assert t["name"] == f"gr35772_s{t['SpotID']}"
+
+
+def test_omega_pair_gives_one_hkl():
+    """A reflection seen at ω and ω+180° with η → −η is the same hkl."""
+    t = B.bcdi_targets(LAYER, [35772])["targets"]
+    by = {}
+    for x in t:
+        by.setdefault((x["h"], x["k"], x["l"]), []).append(x)
+    pairs = [v for v in by.values() if len(v) == 2]
+    assert pairs
+    for a, b in pairs:
+        assert abs(abs(a["Omega"] - b["Omega"]) - 180) < 15
+        assert abs(a["Eta"] + b["Eta"]) < 5
+
+
+def _rot(seed=3):
+    q = np.random.default_rng(seed).normal(size=4)
+    q /= np.linalg.norm(q)
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def test_inverse_of_the_forward_geometry():
+    """Forward-simulate a spot for a known hkl and orientation; assign it back."""
+    a, lam, lsd = 3.6, 0.2952, 1.0e6
+    O = _rot()
+    hk = {"h": [], "k": [], "l": [], "RingNr": [], "g1": [], "g2": [], "g3": []}
+    for h in [(1, 1, 1), (-1, 1, 1), (1, -1, 1), (1, 1, -1), (-1, -1, 1), (-1, 1, -1), (1, -1, -1), (-1, -1, -1)]:
+        for k, v in zip(("h", "k", "l"), h):
+            hk[k].append(v)
+        hk["RingNr"].append(1)
+        for k, v in zip(("g1", "g2", "g3"), np.array(h) / a):
+            hk[k].append(v)
+    hk = {k: np.array(v, float) for k, v in hk.items()}
+    for h in [(1, 1, 1), (-1, 1, -1)]:
+        g_s = O @ (np.array(h, float) / a)
+        gx_target = -(g_s @ g_s) * lam / 2
+        r = math.hypot(g_s[0], g_s[1])
+        if abs(gx_target) > r:
+            continue
+        phi = math.atan2(g_s[1], g_s[0])
+        w = math.acos(gx_target / r) - phi      # cos(w+phi)·r = gx_target
+        c, s = math.cos(w), math.sin(w)
+        g_l = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ g_s
+        ko = np.array([1 / lam, 0, 0]) + g_l
+        y, z = lsd * ko[1] / ko[0], lsd * ko[2] / ko[0]
+        got, cos = B.assign_hkl(B.g_crystal(O, lsd, y, z, math.degrees(w)), 1, hk)
+        assert got == h and cos > 0.999999
+
+
+def test_targets_refuses_missing_files(tmp_path):
+    assert B.bcdi_targets(tmp_path, [1])["status"] == "error"
+
+
+# ── lint ────────────────────────────────────────────────────────────────────
+
+DEV3 = {"cpu_xlogy": True, "cpu_get": 8, "threshold_int_cast": True, "deterministic": False,
+        "mp_geometry_unsupported": ["aps_1ide", "aps_20ide"], "dark_fallback_ignored": ["aps_20ide"]}
+
+
+def _mp_confs(**mp):
+    base = {"scan": "1, 2", "orientations": [[1, 0, 0], [0, 1, 0]], "hkl_in": [1, 0, 0],
+            "hkl_out": [0, 1, 0], "sample_axis": [0, 1, 0], "twin_plane": [0, 0, 1],
+            "adapt_threshold_init": 0.0, "adapt_threshold_vals": [0.7, 0.8]}
+    base.update(mp)
+    return {"config": {"working_dir": "/w", "experiment_id": "e", "scan": "1, 2",
+                       "beamline": "aps_20ide", "multipeak": True},
+            "config_instr": {"data_dir": "/d", "darkfield_filename": "/d/dark.tif"},
+            "config_rec": {"processing": "auto"}, "config_mp": base}
+
+
+def _keys(traps, sev=None):
+    return {t["key"] for t in traps if sev is None or t["severity"] == sev}
+
+
+def test_multipeak_geometry_unsupported_is_an_error_unless_peaks_prepared():
+    assert "multipeak" in _keys(B.lint_experiment(_mp_confs(), DEV3), "error")
+    assert "multipeak" not in _keys(B.lint_experiment(_mp_confs(), DEV3, peak_geometry=True))
+    ok = dict(DEV3, mp_geometry_unsupported=[])
+    assert "multipeak" not in _keys(B.lint_experiment(_mp_confs(), ok))
+
+
+def test_twin_plane_parallel_to_sample_axis_is_an_error():
+    assert "twin_plane" in _keys(B.lint_experiment(_mp_confs(twin_plane=[0, 1, 0]), {}), "error")
+    assert "twin_plane" not in _keys(B.lint_experiment(_mp_confs(twin_plane=[0, 0, 1]), {}))
+
+
+def test_integer_threshold_warns_only_on_builds_that_truncate():
+    c = _mp_confs(adapt_threshold_init=0)
+    assert "adapt_threshold_init" in _keys(B.lint_experiment(c, DEV3, peak_geometry=True), "warning")
+    fixed = dict(DEV3, threshold_int_cast=False)
+    assert "adapt_threshold_init" not in _keys(B.lint_experiment(c, fixed, peak_geometry=True))
+
+
+def test_cpu_processing_and_missing_dark():
+    c = _mp_confs()
+    c["config_rec"]["processing"] = "np"
+    c["config_instr"].pop("darkfield_filename")
+    t = B.lint_experiment(c, DEV3, peak_geometry=True)
+    assert "processing" in _keys(t, "error")          # multi-peak .get() crash
+    assert "darkfield_filename" in _keys(t, "warning")
+    assert "reproducibility" in _keys(t, "info")
+
+
+def test_unknown_build_runs_only_build_independent_checks():
+    t = B.lint_experiment({"config": {"beamline": "aps_20ide"}, "config_instr": {}}, {})
+    assert _keys(t) == {"working_dir", "experiment_id", "scan", "data_dir"}
+
+
+# ── results ─────────────────────────────────────────────────────────────────
+
+def _results(tmp_path, *, rise=False, low_peak=False, edge=False):
+    d = tmp_path / "exp" / "results_phasing"
+    d.mkdir(parents=True)
+    err = list(np.linspace(0.5, 0.02, 40)) + ([0.2] if rise else [0.021])
+    (d / "errors.txt").write_text("\n".join(map(str, err)))
+    (d / "metrics.txt").write_text("{'chi': 0.0774, 'sharpness': 1271.9, 'summed_phase': 8445.3, 'area': 17946}")
+    if low_peak:
+        np.savetxt(d / "peak_weights.txt", [[1, 1, 1], [0.9, 1.0, 0.3]])
+    s = np.zeros((8, 8, 8), bool)
+    s[2:6, 2:6, 2:6] = True
+    if edge:
+        s[0, 4, 4] = True
+    np.save(d / "support.npy", s)
+    return tmp_path / "exp"
+
+
+def test_summary_reads_metrics_and_is_quiet_when_clean(tmp_path):
+    r = B.summarize_results(_results(tmp_path))
+    x = r["results"][0]
+    assert x["metrics"]["chi"] == pytest.approx(0.0774) and x["findings"] == []
+    assert x["support_voxels"] == 64 and r["flagged"] is False
+
+
+def test_summary_flags_rise_low_peak_and_edge(tmp_path):
+    r = B.summarize_results(_results(tmp_path, rise=True, low_peak=True, edge=True))
+    titles = " ".join(f["title"] for f in r["results"][0]["findings"])
+    assert "Final error" in titles and "Peak(s) [2]" in titles and "edge" in titles
+
+
+def test_summary_without_results(tmp_path):
+    assert B.summarize_results(tmp_path)["status"] == "error"
+
+
+def test_report_provider_draws_bcdi_plates(tmp_path):
+    pytest.importorskip("matplotlib")
+    from apexa_workflow_plates import bcdi_plates
+    exp = _results(tmp_path, low_peak=True)
+    rng = np.random.default_rng(0)
+    np.save(exp / "results_phasing" / "image.npy",
+            (rng.random((8, 8, 8)) * np.exp(1j * rng.random((8, 8, 8)))).astype(np.complex64))
+    plates, finds, tiles, meta = bcdi_plates(str(exp))
+    assert {p.key.split("_")[1] for p in plates} == {"err", "obj", "w"}
+    assert any(t.key == "chi" for t in tiles)
+
+
+# ── runner probe (feature detection in source) ──────────────────────────────
+
+FAKE = {
+    "cohere_core/__init__.py": "",
+    "cohere_core/lib/__init__.py": "",
+    "cohere_core/lib/nplib.py": "import numpy as np\ndef xlogy(x, y=None):\n    return np.xlogy(x, y)\n",
+    "cohere_core/controller/__init__.py": "",
+    "cohere_core/controller/phasing.py":
+        "class C:\n    def f(self):\n        self.peak_threshold = devlib.array([self.params[\"adapt_threshold_init\"] for _ in range(3)])\n"
+        "        x = y.get()\n",
+    "cohere_beamlines/__init__.py": "",
+    "cohere_beamlines/aps_20ide/__init__.py": "",
+    "cohere_beamlines/aps_20ide/instrument.py":
+        "class Instr:\n    def get_geometry(self, shape, scan, conf_maps):\n        pass\n",
+    "cohere_beamlines/aps_20ide/detectors.py":
+        "def f(h5f):\n    if self.darkfield is None:\n        try:\n"
+        "            darkfield = h5f['exchange/data_dark'][:].T\n"
+        "            if np.sum(darkfield) > 0:\n"
+        "                self.darkfield = np.where(self.darkfield > 0, 0.0, 1.0)\n"
+        "        except:\n            pass\n",
+    "cohere_beamlines/aps_34idc/__init__.py": "",
+    "cohere_beamlines/aps_34idc/instrument.py":
+        "class Instr:\n    def get_geometry(self, shape, scan, conf_maps, **kwargs):\n        pass\n",
+}
+
+
+def test_runner_detects_defects_in_source(tmp_path):
+    for rel, text in FAKE.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    env = dict(os.environ, PYTHONPATH=str(tmp_path))
+    p = subprocess.run([sys.executable, str(ROOT / "_bcdi_runner.py"), "env"],
+                       capture_output=True, text=True, env=env, timeout=60)
+    d = json.loads(p.stdout.strip().splitlines()[-1])["defects"]
+    assert d["cpu_xlogy"] and d["cpu_get"] == 1 and d["threshold_int_cast"]
+    assert not d["deterministic"]
+    assert d["mp_geometry_unsupported"] == ["aps_20ide"]
+    assert d["dark_fallback_ignored"] == ["aps_20ide"]
+
+
+# ── server ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    import bcdi_server as S
+    S._ENV_CACHE.clear()
+    monkeypatch.setattr(S, "_defects", lambda host="": dict(DEV3))
+    monkeypatch.setattr(S, "_runner", lambda args, host="", timeout=300:
+                        {"status": "success", "verified": {"config": {"ok": True}}})
+    monkeypatch.setattr(S, "_pick_gpu", lambda host: 1)
+    bindir = tmp_path / "env" / "bin"
+    bindir.mkdir(parents=True)
+    scripts = {
+        "beamline_preprocess": 'mkdir -p "$1/preprocessed_data"; echo x > "$1/preprocessed_data/prep_data.tif"',
+        "standard_preprocess": 'mkdir -p "$1/phasing_data"; echo x > "$1/phasing_data/data.tif"',
+        "cohere_reconstruction": ('mkdir -p "$1/results_phasing"; '
+                                  'printf "0.5\\n0.1\\n0.05\\n" > "$1/results_phasing/errors.txt"; '
+                                  "echo \"{'chi': 0.05, 'area': 10}\" > \"$1/results_phasing/metrics.txt\""),
+        "beamline_postprocess": 'echo x > "$1/results_phasing/image.vts"',
+    }
+    for name, body in scripts.items():
+        f = bindir / name
+        f.write_text("#!/bin/sh\n" + body + "\n")
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("APEXA_COHERE_PYTHON", str(bindir / "python"))
+    monkeypatch.delenv("APEXA_COHERE_HOST", raising=False)
+    return S
+
+
+def _run(coro):
+    return json.loads(asyncio.run(coro))
+
+
+def test_setup_requires_energy_and_detector(server, tmp_path):
+    r = _run(server.setup_bcdi_experiment(str(tmp_path / "e"), "aps_20ide", "356", "/data"))
+    assert r["status"] == "error" and "energy" in r["error"] and "detector" in r["error"]
+    assert not (tmp_path / "e").exists()
+
+
+def test_setup_writes_configs_and_floats_the_threshold(server, tmp_path):
+    exp = tmp_path / "e"
+    r = _run(server.setup_bcdi_experiment(
+        str(exp), "aps_20ide", "356", "/data/lambda", detector="Lambda", energy_kev=41.97,
+        instrument={"DetX": 1476.25, "DetY": 510.62, "DetZ": 14500, "darkfield_filename": "/d.tif"},
+        prep={"roi": [96, 950, 80, 80], "roi_format": "center_point_dist"}))
+    assert r["status"] == "success", r
+    c = B.read_experiment_configs(exp)
+    assert c["config"]["beamline"] == "aps_20ide" and c["config_instr"]["diffractometer"] == "20ide"
+    assert c["config_instr"]["energy"] == 41.97 and c["config_prep"]["roi"] == [96, 950, 80, 80]
+    again = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", "/d", detector="Lambda",
+                                              energy_kev=41.97))
+    assert again["status"] == "error" and "overwrite" in again["error"]
+
+
+def test_setup_multipeak_refuses_without_prepared_peaks(server, tmp_path):
+    mp = {"orientations": [[0, 1, 1], [1, 0, 1]], "hkl_in": [1, 0, 0], "hkl_out": [0, 1, 0],
+          "sample_axis": [0, 1, 0], "twin_plane": [0, 0, 1], "adapt_threshold_init": 0,
+          "adapt_threshold_vals": [0.7]}
+    r = _run(server.setup_bcdi_experiment(str(tmp_path / "m"), "aps_20ide", "1, 2", "/d",
+                                          detector="Lambda", energy_kev=42.0, multipeak=mp,
+                                          instrument={"darkfield_filename": "/d.tif"}))
+    assert r["status"] == "error" and r["nothing_was_written"]
+    assert "multipeak" in _keys(r["bcdi_traps"], "error")
+    for name in ("mp_1_011", "mp_2_101"):
+        (tmp_path / "m" / name / "phasing_data").mkdir(parents=True)
+        (tmp_path / "m" / name / "geometry").write_text("peak_hkl = [0, 1, 1]\n")
+    ok = _run(server.setup_bcdi_experiment(str(tmp_path / "m"), "aps_20ide", "1, 2", "/d",
+                                           detector="Lambda", energy_kev=42.0, multipeak=mp,
+                                           peaks_prepared=True,
+                                           instrument={"darkfield_filename": "/d.tif"}))
+    assert ok["status"] == "success"
+    assert B.read_experiment_configs(tmp_path / "m")["config_mp"]["adapt_threshold_init"] == 0.0
+
+
+def test_run_executes_steps_sets_gpu_and_reports_fresh_outputs(server, tmp_path):
+    exp = tmp_path / "e"
+    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", "/d", detector="Lambda",
+                                      energy_kev=41.97, instrument={"darkfield_filename": "/d.tif"}))
+    r = _run(server.run_bcdi(str(exp)))
+    assert r["status"] == "success", r
+    assert B.read_experiment_configs(exp)["config_rec"]["device"] == [1]
+    assert r["fresh_outputs"]["reconstruct"] and r["summary"]["results"][0]["metrics"]["chi"] == 0.05
+
+
+def test_run_reports_stale_when_nothing_is_written(server, tmp_path):
+    exp = tmp_path / "e"
+    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", "/d", detector="Lambda",
+                                      energy_kev=41.97, instrument={"darkfield_filename": "/d.tif"}))
+    script = Path(os.environ["APEXA_COHERE_PYTHON"]).parent / "beamline_postprocess"
+    script.write_text("#!/bin/sh\ntrue\n")          # exits 0, writes nothing
+    r = _run(server.run_bcdi(str(exp), steps="postprocess"))
+    assert r["status"] == "warning" and "postprocess" in r["run_note"]
+
+
+def test_run_refuses_without_conf(server, tmp_path):
+    assert _run(server.run_bcdi(str(tmp_path)))["status"] == "error"

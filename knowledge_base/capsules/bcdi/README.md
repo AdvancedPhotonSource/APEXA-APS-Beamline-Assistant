@@ -1,0 +1,96 @@
+# BCDI — Bragg coherent diffraction imaging with cohere
+
+**Use this doc to start a BCDI session, standalone or as the step after an FF-HEDM
+reconstruction of the same sample.** Give:
+
+```
+Experiment folder: <ABSOLUTE PATH>      # where conf/ and results will live
+Beamline module:   aps_20ide | aps_1ide
+Scans:             <scan number(s)>     # one per reflection
+FF layer (opt.):   <…/LayerNr_N>        # to pick a grain's reflections
+```
+
+**Scope.** High-energy BCDI at APS 1-ID-E and 20-ID-E, phased with cohere
+(cohere_core / cohere_ui / cohere_beamlines, Argonne): single-reflection and
+multi-peak (several reflections of one grain phased together for the full strain
+tensor). Measured on: the hruszkewycz STO grains (20-ID-E, Lambda, 42 keV, single
+peak gr9386_s2105 and multi-peak mp_4…mp_9 of gr9836) and cohere's 1-ID example
+(aps1ide_2075-2108, ASI). Any other cohere beamline module, ptychography or forward CDI: **stop and
+ask** — the detector and geometry
+conventions below were checked only for these two.
+
+## The doc set — what to read when
+
+| File | Holds | Read it |
+|---|---|---|
+| **`README.md`** (this) | scope, halts, hard rules, traps, the order | always |
+| `ENVELOPE.md` | what a reconstruction can and cannot determine | before promising strain |
+| `RUNBOOK.md` | hosts, envs, versions, GPUs (volatile — re-check) | on a new host or resume |
+| `manual/*.rst` | cohere's own documentation, every config key | when setting a parameter |
+
+## STOP — read this before touching anything
+
+### When to stop and come back with a question
+
+Three BCDI failures finish and look right: a reconstruction of the **twin** (complex
+conjugate, inverted object) has the same error as the right one; a **wrong
+geometry** gives a sharp object in the wrong frame, so its strain is wrong while its
+shape looks fine; and a **truncated** rocking curve phases into a plausible object
+missing its high-frequency detail. Halt on these named conditions:
+
+| Condition | Why you cannot decide it yourself |
+|---|---|
+| Energy or detector is not in the scan metadata or the user's message | cohere needs both, and neither is recoverable from the diffraction pattern. |
+| Multi-peak on a build that cannot compute that beamline's geometry, and no per-peak geometry files exist | the geometry would have to be invented; check_bcdi_environment says which modules are affected. |
+| The rocking curve does not reach background on both sides | the reconstruction loses the information silently; only more data fixes it. |
+| Strain is wanted but the reflection's hkl is not confirmed by an orientation | the displacement projects on the wrong g; pick_bcdi_targets gives hkl with a cosine check. |
+
+When you halt, say which row fired, what you measured, and what you need.
+
+### Hard rules
+
+1. **Probe the build before configuring.** Run `check_bcdi_environment`. The beamline
+   envs are checkouts whose version stays 4.4.0 while the code moves; the defects
+   below are detected in the installed source, not inferred from a version.
+2. **Never guess energy, detector, or detector distance.** Read them from the scan
+   file (20-ID: HEM/Energy and DetX/DetY/DetZ in the h5) or ask.
+3. **Phase on a GPU.** The CPU path crashes in the current builds (np.xlogy; cupy-only
+   `.get()` in the coupled multi-peak code).
+4. **Compare seeds by metrics, not voxels.** Builds without COHERE_DETERMINISTIC reseed
+   from the clock; two runs of one config differ.
+5. **Read strain only from a reconstruction whose support is inside the array and
+   whose error ended near its minimum.** summarize_bcdi_run flags both.
+
+### Traps that silently corrupt results
+
+| Trap | Symptom if missed | Where |
+|---|---|---|
+| Traps: multi-peak geometry — the build's `instrument.get_geometry` takes no `xtal` argument | multi-peak preprocess raises; a hand-patched call gives a wrong frame | lint error; supply `mp_<scan>_<hkl>/geometry` |
+| Traps: twin matrix — `twin_plane`, rotated into the hkl_in/hkl_out frame, parallel to `sample_axis` | NaN twin matrix, NaN geometry for every peak | lint error |
+| Traps: adaptive threshold — integer `adapt_threshold_init` | the weight gate stays at 0: bad peaks never leave the shrink-wrap | lint warning; setup writes a float |
+| Traps: 20-ID dark — no `darkfield_filename` | the in-file `exchange/data_dark` fallback fails silently; no bad-pixel mask | lint warning |
+| Traps: CPU path — `processing = "np"` | crash mid-run | lint |
+| Traps: reproducibility — wall-clock seeding | "the same run" gives different voxels | lint info |
+| DetZ double-count in `get_q2` (cohere 4.5.x; absent from 4.4.0) | detector placed at 2× distance: wrong B_recip, wrong voxel size | the STO team writes per-peak geometry itself |
+
+## 0. Verify the install
+
+```
+check_bcdi_environment(host="")   # versions, scripts, beamline modules, GPUs, defects
+```
+
+## 0a. THE ORDER
+
+| # | Step | Where | Why it is here and not later |
+|---|---|---|---|
+| 0 | Probe the cohere build and GPUs | `check_bcdi_environment` | decides which traps apply |
+| 1 | Pick reflections of a grain from the FF layer | `pick_bcdi_targets` | hkl and spot ID must come from the orientation, not a guess |
+| 2 | Write the experiment's conf/ and lint it | `setup_bcdi_experiment` | errors refuse before any GPU time |
+| 3 | Preprocess (beamline + standard) | `run_bcdi(steps="preprocess")` | ROI, corrections and binning set what phasing sees |
+| 4 | Phase on a GPU | `run_bcdi(steps="reconstruct")` | the expensive step |
+| 5 | Post-process: VTK, strain | `run_bcdi(steps="postprocess")` | needs the geometry to be right |
+| 6 | Summarize and report | `summarize_bcdi_run`, `generate_run_report` | the error curve, support and weights decide whether to trust it |
+
+## Sibling doc sets
+
+FF-HEDM (`ff-hedm/`) supplies the grains, orientations and spots that step 1 reads.

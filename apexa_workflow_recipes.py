@@ -50,6 +50,11 @@ _RECIPES = {
                    ("fit", "synth_fit_series", True), ("kinetics", "synth_fit_kinetics", False),
                    ("recommend", "synth_recommend_step", False), ("report", "synth_report", True)],
     },
+    "bcdi": {
+        "description": "Optionally pick FF reflections, write and lint the cohere experiment, run it on a GPU, summarize.",
+        "stages": [("targets", "pick_bcdi_targets", False), ("setup", "setup_bcdi_experiment", True),
+                   ("run", "run_bcdi", True), ("summarize", "summarize_bcdi_run", True)],
+    },
     "alignment": {
         "description": "Delegate software preflight and execution to the persisted simulation/replay/shadow alignment runtime.",
         "stages": [("preflight", "preflight_alignment", True), ("run", "run_alignment", True)],
@@ -66,6 +71,8 @@ _BINDINGS = {
     ("synth_fit_kinetics", "table_csv"): ("synth_fit_series", ("outputs", "table_csv")),
     ("synth_recommend_step", "table_csv"): ("synth_fit_series", ("outputs", "table_csv")),
     ("refinement_status", "job_id"): ("powder_refine_submit", ("job_id",)),
+    ("run_bcdi", "experiment_dir"): ("setup_bcdi_experiment", ("experiment_dir",)),
+    ("summarize_bcdi_run", "experiment_dir"): ("setup_bcdi_experiment", ("experiment_dir",)),
     ("powder_report", "job_id"): ("powder_refine_submit", ("job_id",)),
 }
 _FORBIDDEN_OVERRIDES = {"force", "ignore_handbook_traps", "ignore_calibration_gate", "skip_validation", "trust_seed_lsd"}
@@ -233,6 +240,12 @@ def _validate_semantics(recipe: str, steps: dict) -> None:
         _require(bool(args["fit"].get("output_dir")) and args["report"].get("fit_dir") == args["fit"].get("output_dir"), "Declare the exact fit output directory as the report's fit_dir")
         if "recommend" in steps and "table_csv" in steps["recommend"]["bindings"]:
             _require(args["recommend"].get("signal") == "fractions", "A fit-table recommendation must use signal='fractions'")
+    if recipe == "bcdi":
+        s = args["setup"]
+        _require(bool(s.get("energy_kev") or (s.get("instrument") or {}).get("energy")),
+                 "Declare the measured beam energy for BCDI")
+        _require(bool(s.get("detector") or (s.get("instrument") or {}).get("detector")),
+                 "Declare the BCDI detector")
     if recipe == "alignment":
         from apexa_alignment_runtime import validate_plan as validate_alignment
         checked = validate_alignment(args["preflight"].get("plan"))

@@ -684,6 +684,32 @@ everywhere at Rp near 0.8); `abc_scale_permil` is parts per thousand; the wavele
 EDXRD files is a pseudo value for Lorentz-polarisation only, so do not correct it;
 fractions are modelled crystalline fractions.
 
+### BCDI (Bragg coherent diffraction imaging)
+
+**Tools** (`bcdi` server, cohere backend; 1-ID-E and 20-ID-E). Usually the step after an
+FF-HEDM reconstruction of the same sample. Requires a cohere env
+(`APEXA_COHERE_PYTHON`; found automatically on copland/chutoro).
+
+1. `check_bcdi_environment`: cohere version, GPUs, and which known cohere defects this
+   build has. The defects decide what the lint enforces.
+2. `pick_bcdi_targets` (optional): a grain's reflections from an FF layer
+   (`SpotMatrix.csv`, `Grains.csv`, `hkls.csv`) with signed hkl, ω, η, 2θ and FF spot ID.
+   Detector motor positions for the BCDI detector are not computed.
+3. `setup_bcdi_experiment`: writes the cohere `conf/` files (single or multi-peak), runs
+   cohere's verifier and the lint. **Energy and detector are required**; they are never
+   guessed.
+4. `run_bcdi`: preprocess, GPU phasing (the GPU with most free memory), post-processing.
+5. `summarize_bcdi_run`, then `generate_run_report` on the experiment folder: error
+   curve, central slices of the object, multi-peak weights.
+
+Traps enforced on the current beamline build (cohere_dev3, 4.4.0): multi-peak geometry
+cannot be computed for aps_1ide/aps_20ide, so per-peak geometry must be supplied
+(`peaks_prepared=True`); a twin plane parallel to the sample axis gives NaN geometry;
+an integer `adapt_threshold_init` disables the weight gate (setup writes a float); 20-ID
+without `darkfield_filename` silently skips the in-file dark; the CPU path crashes.
+cohere's own documentation is in the knowledge base (`query_hedm_knowledge(...,
+technique="bcdi")`).
+
 ### Capability packages (PDF, defects, DFXM, ...)
 
 Specialised MIDAS packages. Each payload carries `mode` and `real_data_supported`; synthetic
@@ -741,7 +767,7 @@ Details: [Architecture: alignment runtime](ARCHITECTURE.md#alignment-runtime).
 
 For multi-step processing, APEXA can prepare an immutable plan that stops for your review
 before each stage. Recipes: calibration + integration, FF, NF and PF reconstruction,
-powder refinement, tomography, synthesis and alignment (software modes).
+powder refinement, tomography, synthesis, BCDI and alignment (software modes).
 
 - The model prepares a plan (`prepare_scientific_workflow`); preparation runs nothing.
 - You approve or reject each gate in **Analyze** (web) or the CLI.
@@ -858,6 +884,7 @@ ESAF cannot be read, APEXA says so and asks; it never fills the fields in itself
 | FF-HEDM reconstruction (`report.html` from `LayerNr_<N>/Grains.csv`) | `generate_ff_reconstruction_report` |
 | Powder refinement (fit plots, decisions, checks) | `powder_report` (also written automatically per submission) |
 | In-situ synthesis fit | `synth_report` |
+| BCDI reconstruction (error, object slices, weights) | `generate_run_report` on the cohere experiment folder |
 | Final decision manifest with artifact hashes | `finalize_result` |
 
 ---
@@ -1053,8 +1080,8 @@ Operator-only settings (do not change without beamline staff): `APEXA_ALLOW_DATA
 
 ## Tool reference
 
-Generated from the `@mcp.tool` functions of the servers in `servers.config`: 153 tools on
-7 servers. Not every tool is ready on every host (optional engines, environments,
+Generated from the `@mcp.tool` functions of the servers in `servers.config`: 158 tools on
+8 servers. Not every tool is ready on every host (optional engines, environments,
 hardware). The CLI `tools` command lists what loaded in your session. To keep requests
 small, a turn starts with a core set and loads others on demand.
 
@@ -1305,6 +1332,16 @@ Knowledge:
 | `synth_recommend_step` | Advisory next temperature step (nothing actuated) |
 | `synth_fit_kinetics` | Avrami kinetics over a heating ramp |
 | `synth_report` | Report for a series fit |
+
+### bcdi (`bcdi_server.py`, 5 tools)
+
+| Tool | Purpose |
+|---|---|
+| `check_bcdi_environment` | cohere build, GPUs and the known defects it has |
+| `pick_bcdi_targets` | A grain's reflections from an FF layer, with signed hkl |
+| `setup_bcdi_experiment` | Write and lint a cohere experiment's `conf/` (single or multi-peak) |
+| `run_bcdi` | Preprocess, GPU phasing, post-processing |
+| `summarize_bcdi_run` | Error, metrics, weights and findings from `results_phasing*/` |
 
 ---
 
