@@ -10690,7 +10690,7 @@ async def validate_spot_counts(
     out_dir: str,
     phase: str = "",
     beam_y_um: float = 0.0,
-    beam_z_um: float = 0.0,
+    beam_z_um: str = "",
     omega_start_deg: str = "",
     n_windows: int = 36,
     acceptance_deg: str = "",
@@ -10712,11 +10712,15 @@ async def validate_spot_counts(
         grains_csv: Grains.csv of the same sample (orientation matrix, X Y Z, GrainRadius).
         out_dir: new analysis folder for the job, the forward counts and the comparison.
         phase: phase name in the classification (default: the first with a lattice).
-        beam_y_um, beam_z_um: beam centre in grain-map coordinates (default 0, 0).
+        beam_y_um: horizontal beam centre from the rotation axis, grain-map units (default 0).
+        beam_z_um: beam height in grain-map coordinates; empty = unknown, then the
+            prediction is averaged over beam centres across the map's z extent.
         omega_start_deg: rotation angle at the start of the exposure; empty = unknown,
             then the prediction is the spread over n_windows positions.
         acceptance_deg: comma-separated grid to fit over (default 0 ... 2 deg).
-        spot_px: spot width for merging (0 = median measured radial peak width).
+        spot_px: spot width for merging, only for rings without a measured azimuthal spot
+            width (0 = median measured radial peak width). Normally each ring is merged
+            at the classifier's own measured azimuthal width + one bin.
     """
     try:
         import apexa_forward_validation as FVAL
@@ -10734,7 +10738,8 @@ async def validate_spot_counts(
         res = await asyncio.to_thread(
             FVAL.validate, str(Path(classification_json).expanduser()),
             str(Path(grains_csv).expanduser()), str(od), phase=phase,
-            beam_y_um=float(beam_y_um), beam_z_um=float(beam_z_um), omega_start_deg=w0,
+            beam_y_um=float(beam_y_um),
+            beam_z_um=float(beam_z_um) if str(beam_z_um).strip() else None, omega_start_deg=w0,
             n_windows=int(n_windows), acceptance_deg=grid, spot_px=float(spot_px) or None)
         return format_result({"tool": "validate_spot_counts", **res})
     except Exception as e:

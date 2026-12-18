@@ -57,6 +57,10 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   centred-only fit inflated it as the beam shrank: 0.17° → 1.38° on LSHR from 125 to 25 µm);
   rings agree only when one value fits every bracket (was: within 2×); counts below the
   zero-acceptance model flag hidden overlap; reports plot acceptance against beam size.
+  Predictions now merge spots at the classifier's measured azimuthal width per ring (was the
+  radial width), scale by the measured arc, and average over beam heights when the height is
+  unknown (was: assumed at the map origin). The classifier calls a ring overlapped when spots
+  cover more than half of it.
   That check found the rotation spot-count term was π/2 too large, now fixed.
 - New servers: TomoPy tomography (`tomo`), beamline alignment (`alignment`), in-situ synthesis
   (`synthesis`), and GSAS-II powder refinement (`gsas2`, below).

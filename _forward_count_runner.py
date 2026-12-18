@@ -136,7 +136,20 @@ def main():
 
     beam = job["beam"]
     H, V = float(beam["h_um"]), float(beam["v_um"])
-    yb, zb = float(beam.get("y_um", 0.0)), float(beam.get("z_um", 0.0))
+    positions = beam.get("positions")              # [[y, z], ...] given explicitly
+    yb0 = float(beam.get("y_um") or 0.0)
+    if not positions and beam.get("z_um") is None:
+        # Height on the sample unknown: average over beam centres that keep the
+        # footprint inside the grain map's z extent (the map is the measured layer).
+        zlo, zhi = float(pos[:, 2].min()), float(pos[:, 2].max())
+        nz_pos = int(beam.get("n_z_positions", 5))
+        if zhi - zlo > V:
+            zs = np.linspace(zlo + V / 2, zhi - V / 2, nz_pos)
+        else:
+            zs = np.array([(zlo + zhi) / 2])
+        positions = [[yb0, float(z)] for z in zs]
+    if not positions:
+        positions = [[yb0, float(beam.get("z_um") or 0.0)]]
     accs = [float(x) for x in job.get("acceptance_deg", [0.0])]
     rng = float(job["window"]["range_deg"])
     start = job["window"].get("omega_start_deg")
@@ -144,6 +157,20 @@ def main():
               list(np.linspace(-180.0, 180.0, int(job.get("n_windows", 36)), endpoint=False)))
     spot_px = float(job.get("spot_px", 3.0))
     ring_r = [lsd * math.tan(2 * t) / px for t in ring_th]
+    # Merge width per ring, in degrees of eta: the classifier's own measured azimuthal
+    # spot extent + one bin when given (same axis it counts on), else the radial width.
+    merge_deg = job.get("ring_merge_deg") or {}
+    widths = [float(merge_deg.get("".join(map(str, ring_hkl[k])),
+                                  math.degrees(spot_px / max(ring_r[k], 1.0))))
+              for k in range(len(ring_th))]
+
+    # Arc of each ring that falls on the detector (beam centre + radius; the classifier
+    # measures its coverage on the same detector, so the ratio is convention-free).
+    def det_arc(r):
+        t = np.linspace(0, 2 * np.pi, 720, endpoint=False)
+        y, z = ybc + r * np.cos(t), zbc + r * np.sin(t)
+        return float(np.mean((y >= 0) & (y < ny) & (z >= 0) & (z < nz)))
+    arc = [det_arc(r) for r in ring_r]
 
     def in_window(wd, lo, hi, tol):
         # signed difference on the circle; window [lo, hi] widened per spot by tol
@@ -156,36 +183,43 @@ def main():
     # A spot at azimuth eta crosses it at rate |sin eta| per unit omega (beam along
     # x, rotation about z), so its omega tolerance is a / (2 |sin eta|).
     sin_eta = np.maximum(np.abs(np.sin(eta)), math.sin(math.radians(max(min_eta, 0.5))))
+    # rows of the spot arrays belonging to each grain (only beam grains are tested)
+    rows_of = [np.where(grain_of == g)[0] for g in range(n)]
 
     per_start = []
     for w0 in starts:
         wc = math.radians(w0 + rng / 2)
         ylab = pos[:, 0] * math.sin(wc) + pos[:, 1] * math.cos(wc)
         z = pos[:, 2]
-        dy, dz = np.abs(ylab - yb), np.abs(z - zb)
-        sel = {"centre": (dy <= H / 2) & (dz <= V / 2),
-               "touching": (dy <= H / 2 + rad) & (dz <= V / 2 + rad)}
-        rec = {"omega_start_deg": w0, "grains": {k: int(v.sum()) for k, v in sel.items()},
-               "rings": []}
-        for k, rr in enumerate(ring_th):
-            col = ring_of == k
-            row = {"hkl": ring_hkl[k], "r_px": ring_r[k], "counts": {}}
-            for acc in accs:
+        for yb, zb in positions:
+            dy, dz = np.abs(ylab - yb), np.abs(z - zb)
+            sel = {"centre": (dy <= H / 2) & (dz <= V / 2),
+                   "touching": (dy <= H / 2 + rad) & (dz <= V / 2 + rad)}
+            rec = {"omega_start_deg": w0, "beam_yz_um": [yb, zb],
+                   "grains": {k: int(v.sum()) for k, v in sel.items()}, "rings": []}
+            sub = {k: (np.concatenate([rows_of[g] for g in np.where(v)[0]])
+                       if v.any() else np.zeros(0, int)) for k, v in sel.items()}
+            for k in range(len(ring_th)):
+                col = ring_of == k
+                row = {"hkl": ring_hkl[k], "r_px": ring_r[k], "counts": {}}
                 lo, hi = w0, w0 + rng
-                tol = acc / (2 * sin_eta[:, col])
-                for ill, gmask in sel.items():
-                    m = valid[:, col] & in_window(w_deg[:, col], lo, hi, tol) & gmask[grain_of][:, None]
-                    e = np.degrees(eta[:, col][m])
-                    width = math.degrees(spot_px / max(ring_r[k], 1.0))
-                    row["counts"][f"{ill}@{acc:g}"] = {"spots": int(m.sum()),
-                                                       "runs": runs_on_circle(e.tolist(), width)}
-            rec["rings"].append(row)
-        per_start.append(rec)
+                for ill, ridx in sub.items():
+                    wv, ev, vv, sv = (w_deg[ridx][:, col], eta[ridx][:, col],
+                                      valid[ridx][:, col], sin_eta[ridx][:, col])
+                    for acc in accs:
+                        m = vv & in_window(wv, lo, hi, acc / (2 * sv))
+                        e = np.degrees(ev[m])
+                        row["counts"][f"{ill}@{acc:g}"] = {"spots": int(m.sum()),
+                                                           "runs": runs_on_circle(e.tolist(), widths[k])
+                                                           if m.any() else 0}
+                rec["rings"].append(row)
+            per_start.append(rec)
 
     # Summarise across window positions.
     summary = []
     for k in range(len(ring_th)):
-        row = {"hkl": ring_hkl[k], "r_px": ring_r[k], "counts": {}}
+        row = {"hkl": ring_hkl[k], "r_px": ring_r[k], "counts": {},
+               "merge_deg": widths[k], "detector_arc_fraction": arc[k]}
         for key in per_start[0]["rings"][k]["counts"]:
             for q in ("spots", "runs"):
                 v = np.array([p["rings"][k]["counts"][key][q] for p in per_start], float)
@@ -195,6 +229,7 @@ def main():
         summary.append(row)
     g = {k: np.array([p["grains"][k] for p in per_start], float) for k in ("centre", "touching")}
     _out({"status": "success", "n_grains_map": n, "n_windows": len(starts),
+          "n_positions": len(positions),
           "omega_start_known": start is not None,
           "grains_in_beam": {k: {"mean": float(v.mean()), "min": float(v.min()),
                                  "max": float(v.max())} for k, v in g.items()},

@@ -435,7 +435,9 @@ returned with the result.
 
 Grain size comes from Poisson counting of spots per ring, and only where spots are
 **resolved**: the ring intensity returns to background between spots. On an
-**overlapped** ring the result says so and gives no number. A ring near the cut-off is
+**overlapped** ring the result says so and gives no number. A ring whose spots cover more
+than half its arc is also overlapped (`counting_limit: spot_fraction`): the merge
+correction would exceed 2×. A ring near the cut-off is
 flagged `spot_counting_borderline`.
 
 Inputs that control the grain-size estimate:
@@ -494,9 +496,13 @@ counted per ring like the classifier.
   the bracket per ring against beam size: a flat answer means the model holds.
 - More measured spots than the map can produce is reported with candidate causes.
 - Overlapped rings are not compared.
-- Give `beam_y_um`/`beam_z_um` (beam centre in grain-map coordinates) and
-  `omega_start_deg` if known; otherwise the prediction is a spread over `n_windows`
-  rotation positions.
+- Like for like: predicted spots are merged per ring at the classifier's own measured
+  azimuthal spot width plus one bin, and scaled by the arc the classifier measured
+  (masks, gaps) over the arc on the detector.
+- Give `beam_z_um` (beam height in grain-map coordinates), `beam_y_um` (horizontal
+  offset from the rotation axis) and `omega_start_deg` if known. An unknown height is
+  averaged over beam centres across the map's z extent; an unknown ω over `n_windows`
+  rotation positions. Both appear in `assumptions`.
 
 ### FF-HEDM
 

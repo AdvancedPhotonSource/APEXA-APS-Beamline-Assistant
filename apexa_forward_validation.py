@@ -73,8 +73,25 @@ def _first_floats(p, key, n):
         return None
 
 
+def ring_merge_widths(phase: Dict[str, Any]) -> Dict[str, float]:
+    """Per-ring merge width (deg of eta) that matches how the classifier counts: the
+    measured mean azimuthal extent of a spot run, plus one bin (two spots closer than
+    that share a run). From spot_fraction, coverage and n_spots, so classifications
+    made before this field existed work too."""
+    out: Dict[str, float] = {}
+    for r in phase.get("rings", []):
+        n, f, cov, b = (r.get("n_spots"), r.get("spot_fraction"), r.get("coverage"),
+                        r.get("eta_bin_deg"))
+        if not (n and f is not None and cov and b):
+            continue
+        width = r.get("spot_eta_width_deg") or f * cov * 360.0 / n
+        key = "".join(str(v) for v in sorted((abs(int(x)) for x in r["hkl"]), reverse=True))
+        out[key] = float(width) + float(b)
+    return out
+
+
 def build_job(classification: Dict[str, Any], *, grains_csv: str, phase: str = "",
-              beam_y_um: float = 0.0, beam_z_um: float = 0.0,
+              beam_y_um: float = 0.0, beam_z_um: Optional[float] = None,
               omega_start_deg: Optional[float] = None, n_windows: int = 36,
               acceptance_deg: Sequence[float] = DEFAULT_ACCEPTANCE,
               spot_px: Optional[float] = None) -> Dict[str, Any]:
@@ -103,11 +120,17 @@ def build_job(classification: Dict[str, Any], *, grains_csv: str, phase: str = "
         raise ValueError("detector size (NrPixels / NrPixelsY+Z) not in the parameter file")
     widths = [r["peak_fwhm_px"] for r in ph.get("rings", []) if r.get("peak_fwhm_px")]
     spot_note = ""
+    merge = ring_merge_widths(ph)
     if spot_px is None:
-        if not widths:
+        if widths:
+            spot_px = sorted(widths)[len(widths) // 2]
+            if len(merge) < len(ph.get("rings", [])):
+                spot_note = (f"rings without a measured azimuthal spot width merged at the median "
+                             f"radial peak width, {spot_px:g} px")
+        elif merge:
+            spot_px = 0.0
+        else:
             raise ValueError("no measured peak width to merge spots at: pass spot_px")
-        spot_px = sorted(widths)[len(widths) // 2]
-        spot_note = f"spot width = median measured radial peak width, {spot_px:g} px"
     tth = [r["two_theta_deg"] for r in ph.get("rings", []) if r.get("two_theta_deg")]
     return {"grains_csv": grains_csv, "space_group": int(ph["space_group"]),
             "lattice": list(ph["lattice"]), "wavelength_A": float(classification["wavelength_A"]),
@@ -116,7 +139,9 @@ def build_job(classification: Dict[str, Any], *, grains_csv: str, phase: str = "
             "two_theta_max_deg": (max(tth) + 0.05) if tth else None,
             "min_eta_deg": 1.0,
             "beam": {"h_um": float(beam[0]), "v_um": float(beam[1]),
-                     "y_um": float(beam_y_um), "z_um": float(beam_z_um)},
+                     "y_um": float(beam_y_um or 0.0),
+                     "z_um": None if beam_z_um is None else float(beam_z_um)},
+            "ring_merge_deg": merge,
             "window": {"range_deg": float(meas.get("omega_range_deg") or 0.0),
                        "omega_start_deg": omega_start_deg},
             "n_windows": int(n_windows), "acceptance_deg": [float(a) for a in acceptance_deg],
@@ -143,10 +168,19 @@ def compare(classification: Dict[str, Any], fwd: Dict[str, Any], phase: str) -> 
         key = tuple(fr["hkl"])
         mr = meas_rings.get(key)
         row: Dict[str, Any] = {"hkl": list(key), "r_px": fr["r_px"]}
-        pred = {a: fr["counts"][f"centre@{a:g}"] for a in accs}
+        # The classifier counts only the arc it measured (masks, gaps, detector
+        # edges); the model counts the arc on the detector. Scale by their ratio.
+        cov = (mr or {}).get("coverage")
+        arc = fr.get("detector_arc_fraction")
+        scale = min(1.0, cov / arc) if (cov and arc) else 1.0
+        if scale < 1.0:
+            row["coverage_scale"] = round(scale, 3)
+        pred = {a: {"runs": {k: (v * scale if k in ("mean", "sd", "min", "max") else v)
+                             for k, v in fr["counts"][f"centre@{a:g}"]["runs"].items()},
+                    "spots": fr["counts"][f"centre@{a:g}"]["spots"]} for a in accs}
         row["predicted_runs_centre"] = {f"{a:g}": pred[a]["runs"]["mean"] for a in accs}
         row["predicted_runs_sd"] = {f"{a:g}": pred[a]["runs"]["sd"] for a in accs}
-        row["predicted_runs_touching"] = {f"{a:g}": fr["counts"][f"touching@{a:g}"]["runs"]["mean"]
+        row["predicted_runs_touching"] = {f"{a:g}": fr["counts"][f"touching@{a:g}"]["runs"]["mean"] * scale
                                           for a in accs}
         row["predicted_spots_centre"] = {f"{a:g}": pred[a]["spots"]["mean"] for a in accs}
         if not mr or mr.get("class") in ("not found", "not measurable") or mr.get("n_spots") is None:
@@ -162,7 +196,7 @@ def compare(classification: Dict[str, Any], fwd: Dict[str, Any], phase: str) -> 
             rows.append(row)
             continue
         runs_c = [pred[a]["runs"]["mean"] for a in accs]
-        runs_t = [fr["counts"][f"touching@{a:g}"]["runs"]["mean"] for a in accs]
+        runs_t = [fr["counts"][f"touching@{a:g}"]["runs"]["mean"] * scale for a in accs]
         n = mr["n_spots"]
         # Illumination is bracketed: "centre" (grain centre in the beam) undercounts
         # grains cut by the beam edge, "touching" (any overlap) overcounts those whose
@@ -249,8 +283,15 @@ def validate(classification_json: str, grains_csv: str, out_dir: str, *,
     if not fwd["omega_start_known"]:
         assumptions.append(f"exposure position in omega unknown: predictions are the spread over "
                            f"{fwd['n_windows']} evenly spaced positions")
-    if not (kw.get("beam_y_um") or kw.get("beam_z_um")):
-        assumptions.append("beam centred on the grain map origin (pass beam_y_um/beam_z_um)")
+    if kw.get("beam_z_um") is None:
+        assumptions.append(f"beam height on the sample unknown: predictions averaged over "
+                           f"{fwd.get('n_positions', 1)} beam centres across the grain map's z extent "
+                           "(pass beam_z_um if known)")
+    if not kw.get("beam_y_um"):
+        assumptions.append("beam centred on the rotation axis horizontally (pass beam_y_um if not)")
+    if job.get("ring_merge_deg"):
+        assumptions.append("spots merged per ring at the classifier's measured azimuthal spot "
+                           "width + one bin (like for like)")
     out = {"status": "success", "phase": phase, "classification": classification_json,
            "grains_csv": grains_csv, "grains_in_beam": fwd["grains_in_beam"],
            "n_grains_map": fwd["n_grains_map"], "acceptance_grid_deg": fwd["acceptance_deg"],

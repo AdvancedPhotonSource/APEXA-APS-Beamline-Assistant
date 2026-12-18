@@ -45,6 +45,10 @@ THRESHOLDS = {
                                 # humps at Q 0.55 and 1.6 inside the first ring were called amorphous)
     "dark_oversub_sigma": 3.0,  # median background below -this x pixel noise: dark over-subtracted
     "strong_peak_sigma": 3.0,   # unassigned peak taller than this x pixel noise counts as a real one
+    "max_spot_fraction": 0.5,   # spots covering more of the ring than this: the merge correction
+                                # n = runs/(1-f) exceeds 2x and the count is saturated. On LSHR
+                                # 220/311 counted fewer runs than the grain map gives at zero
+                                # acceptance while the floor test still said "resolved".
 }
 
 
@@ -303,7 +307,12 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
     # diffraction and their number says nothing about grains.
     floor_sigma = med / sig if sig > 0 else float("inf")
     frac = float(above[ok].mean())
-    resolved = floor_sigma <= THRESHOLDS["spot_sigma"]
+    floor_ok = floor_sigma <= THRESHOLDS["spot_sigma"]
+    saturated = frac > THRESHOLDS["max_spot_fraction"]
+    resolved = floor_ok and not saturated
+    # Mean azimuthal extent of one counted run (deg): two spots closer than this plus
+    # one bin are counted as one, which a forward model must reproduce to compare.
+    spot_w = float(frac * ok.mean() * 360.0 / runs) if runs else None
     # How well the floor is known, from the data: the spread of the floor between
     # sectors of the ring (same 1/16-turn scale as the texture test) gives its
     # standard error, uneven background and texture included. Within two standard
@@ -320,6 +329,9 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
                spot_fraction=frac, n_spots=runs, floor_sigma=floor_sigma,
                spot_counting="resolved" if resolved else "overlapped",
                floor_sigma_se=floor_se, spot_counting_borderline=borderline,
+               spot_eta_width_deg=spot_w,
+               counting_limit=("floor" if not floor_ok else
+                               "spot_fraction" if saturated else None),
                n_spots_corrected=n_corr,
                kurtosis=float(np.mean((p - mean) ** 4) / var**2 - 3) if var > 0 else 0.0)
     if cv < THRESHOLDS["smooth_cv"]:
@@ -496,7 +508,10 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                     m["grain_estimate_unavailable"] = (
                         f"spots overlap into continuous diffraction (ring floor "
                         f"{m['floor_sigma']:.0f}x noise): counting cannot resolve grains; "
-                        "use a smaller beam, fewer frames, or FF-HEDM")
+                        "use a smaller beam, fewer frames, or FF-HEDM"
+                        if m.get("counting_limit") != "spot_fraction" else
+                        f"spots cover {100 * m['spot_fraction']:.0f}% of the ring: too many merge "
+                        "for the count to be corrected; use a smaller beam or fewer frames")
                 else:
                     g = grain_size_estimate(m["n_spots_corrected"], rg["multiplicity"],
                                             rg["two_theta_deg"], m["coverage"],
