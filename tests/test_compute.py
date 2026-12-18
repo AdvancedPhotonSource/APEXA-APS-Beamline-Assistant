@@ -273,7 +273,8 @@ def test_empty_batch():
 def test_worker_env_pins_every_thread_runtime():
     """Without this, N workers each spawn N_cores BLAS threads and thrash."""
     env = C.worker_env(C.ExecutionPlan(n_workers=12, threads_per_worker=4), base={})
-    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                "NUMBA_NUM_THREADS"):
         assert env[var] == "4"
 
 

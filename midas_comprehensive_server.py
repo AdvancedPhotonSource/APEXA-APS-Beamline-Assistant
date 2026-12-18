@@ -6919,7 +6919,8 @@ async def midas_auto_calibrate(
                 if bc_y_guess == 0.0 and "bc_y" in _seed:
                     bc_y_guess = _seed["bc_y"]
                 print(f"  ↳ seeded from {_sp.name}: Lsd={_seed.get('lsd')} µm, "
-                      f"BC=({_seed.get('bc_x')}, {_seed.get('bc_y')})", file=sys.stderr)
+                      f"BC (Y, Z)=({_seed.get('bc_y')}, {_seed.get('bc_x')}) px",
+                      file=sys.stderr)
                 _tilts = {k: _seed[k] for k in ("ty", "tz") if abs(_seed.get(k, 0.0)) > 1e-6}
                 if _tilts:
                     _seed_tilt_note = (

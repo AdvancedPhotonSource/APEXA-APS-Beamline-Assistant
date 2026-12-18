@@ -853,8 +853,11 @@ def worker_env(execution_plan: ExecutionPlan, base: Optional[Dict[str, str]] = N
     """
     env = dict(base if base is not None else os.environ)
     t = str(max(1, execution_plan.threads_per_worker))
+    # NUMBA_NUM_THREADS too: midas_integrate's detector mapper is numba, which
+    # ignores OMP_NUM_THREADS and starts one thread per core -- a 4-thread
+    # calibration on copland ran at ~2900% CPU because of it.
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
-                "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+                "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS"):
         env[var] = t
     env["OMP_DYNAMIC"] = "FALSE"
     env["MKL_DYNAMIC"] = "FALSE"
