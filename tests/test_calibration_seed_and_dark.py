@@ -57,3 +57,17 @@ def test_runner_accepts_beam_centre_and_in_file_dark():
     b = build_parser().parse_args(["--image", "x.h5", "--template", "t.txt",
                                    "--output-dir", "o"])
     assert b.bc_guess is None and b.dark_loc == ""
+
+
+def test_ring_window_follows_template_rhod():
+    from _calibrate_runner import ring_window_from_rhod
+    # 20-ID Varex: RhoD 316700 um at 150 um/px -> 2111 px; the farthest corner
+    # from (1432, 1342) is ~2112 px away, so RhoD sets the window, not the cap.
+    r = ring_window_from_rhod(316700.0, 150.0, 1432.0, 1342.0, 2880, 2880)
+    assert r == pytest.approx(316700.0 / 150.0)
+    # capped at the farthest corner
+    assert ring_window_from_rhod(9e6, 150.0, 1440.0, 1440.0, 2880, 2880) == \
+        pytest.approx((1440 ** 2 * 2) ** 0.5)
+    # unknown RhoD or pixel -> no opinion
+    assert ring_window_from_rhod(0, 150.0, 1, 1, 10, 10) == 0.0
+    assert ring_window_from_rhod(1000.0, 0, 1, 1, 10, 10) == 0.0

@@ -70,6 +70,16 @@ def phase_provenance(path):
         "SpaceGroup", "LatticeConstant", "PhaseNr", "NumPhases", "Phase"}]
 
 
+def ring_window_from_rhod(rhod_um, px_um, bc_y, bc_z, ny, nz):
+    """MaxRingRad (px) implied by a template's RhoD, capped at the distance from
+    the beam centre to the farthest frame corner; 0 when RhoD or px is unknown."""
+    if rhod_um <= 0 or px_um <= 0:
+        return 0.0
+    corner = max(((cy - bc_y) ** 2 + (cz - bc_z) ** 2) ** 0.5
+                 for cy in (0, ny) for cz in (0, nz))
+    return float(min(rhod_um / px_um, corner))
+
+
 def seed_is_unusable(seed_info, ny, nz, *, min_radii=4, margin=0.25):
     """A ring seed too weak to start from: under ``min_radii`` ring radii AND a
     beam centre more than ``margin`` of the frame outside it. Either alone is
@@ -642,9 +652,22 @@ def main(argv=None):
     if args.max_ring_rad_px > 0:
         v1.MaxRingRad = float(args.max_ring_rad_px)
     if v1.MaxRingRad <= 0:
-        # validate() rejects 0; default to the largest circle inscribed in the frame.
-        v1.MaxRingRad = float(min(v1.NrPixelsY, v1.NrPixelsZ) * 0.5)
-        notes.append(f"MaxRingRad defaulted to {v1.MaxRingRad:.0f} px (half the short axis)")
+        _mr = ring_window_from_rhod(float(v1.RhoD or 0), float(v1.pxY or 0),
+                                    float(v1.BC_y), float(v1.BC_z),
+                                    int(v1.NrPixelsY), int(v1.NrPixelsZ))
+        if _mr > 0:
+            # The template states the distortion radius but not the ring window.
+            # Hard rule 12 ties them (RhoD = MaxRingRad x px), and the template's
+            # own fit used rings out to RhoD; the inscribed circle would drop every
+            # corner ring and leave the distortion terms under-constrained.
+            v1.MaxRingRad = _mr
+            notes.append(f"MaxRingRad set to {_mr:.0f} px from the template's RhoD "
+                         f"{float(v1.RhoD):.0f} um / px {float(v1.pxY):g} um "
+                         "(capped at the farthest frame corner)")
+        else:
+            # validate() rejects 0; default to the largest circle inscribed in the frame.
+            v1.MaxRingRad = float(min(v1.NrPixelsY, v1.NrPixelsZ) * 0.5)
+            notes.append(f"MaxRingRad defaulted to {v1.MaxRingRad:.0f} px (half the short axis)")
     if v1.MinRingRad <= 0:
         # validate() does NOT check this one, contrary to the handbook comment.
         v1.MinRingRad = 120.0
