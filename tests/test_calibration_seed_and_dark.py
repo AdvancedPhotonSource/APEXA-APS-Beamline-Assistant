@@ -71,3 +71,15 @@ def test_ring_window_follows_template_rhod():
     # unknown RhoD or pixel -> no opinion
     assert ring_window_from_rhod(0, 150.0, 1, 1, 10, 10) == 0.0
     assert ring_window_from_rhod(1000.0, 0, 1, 1, 10, 10) == 0.0
+
+
+def test_series_frames_accepts_several_globs(tmp_path):
+    from midas_comprehensive_server import _series_frames
+    for d in ("CeO2_sfhv_ome0", "CeO2_sfhv_ome180", "CeO2_lf_ome0"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / f"{d}_1.vrx.h5").write_bytes(b"")
+    one = _series_frames(str(tmp_path / "CeO2_sfhv_*" / "*.h5"))
+    assert len(one) == 2
+    two = _series_frames(f"{tmp_path}/CeO2_sfhv_ome0/*.h5, {tmp_path}/CeO2_lf_*/*.h5")
+    assert sorted(p.parent.name for p in two) == ["CeO2_lf_ome0", "CeO2_sfhv_ome0"]
+    assert len(_series_frames(str(tmp_path / "CeO2_lf_ome0"))) == 1

@@ -5101,6 +5101,28 @@ def _in_file_dark_dataset(h5_path, explicit="", data_location=""):
     return ""
 
 
+_FRAME_SUFFIXES = (".h5", ".hdf5", ".tif", ".tiff", ".zip")
+
+
+def _series_frames(pat: str) -> list:
+    """Frames named by ``pat``: a directory, a glob, or several of either
+    separated by whitespace, commas or newlines (frames that live in different
+    folders -- one per scan -- cannot be named by a single glob)."""
+    import glob as _glob
+
+    def _one(q):
+        if Path(q).is_dir():
+            return [p for p in Path(q).iterdir()
+                    if p.suffix.lower() in _FRAME_SUFFIXES and p.is_file()]
+        return [Path(p) for p in _glob.glob(q) if Path(p).is_file()]
+
+    got = _one(pat)
+    if not got and re.search(r"[\s,]", pat):
+        for q in (t for t in re.split(r"[\s,]+", pat) if t):
+            got += _one(q)
+    return sorted(set(got))
+
+
 @mcp.tool()
 async def combine_detector_backgrounds(
     images: list = None,
@@ -6951,8 +6973,12 @@ async def midas_auto_calibrate(
         if parameters_file:
             param_path = Path(parameters_file).expanduser().absolute()
             print(f"✓ Param path: {param_path} (exists: {param_path.exists()})", file=sys.stderr)
+        elif template_param_file:
+            print(f"✓ Template: {Path(template_param_file).expanduser().absolute()}",
+                  file=sys.stderr)
         else:
-            print(f"  No parameter file provided — AutoCalibrateZarr.py will auto-detect from filename", file=sys.stderr)
+            print("  No parameter or template file provided — detector settings come "
+                  "from the image and the detector registry", file=sys.stderr)
 
         # Auto-search for image file if not found
         if not image_path.exists():
@@ -8461,7 +8487,9 @@ async def midas_calibrate_series(
     check and the per-run manifest all still apply, per frame.
 
     Args:
-        images: glob or directory of calibrant frames.
+        images: glob or directory of calibrant frames, or several separated by
+            spaces/commas when the frames sit in different folders, e.g.
+            "/data/CeO2_a_*/*.h5 /data/CeO2_b_*/*.h5". Never symlink inputs.
         output_root: parent for per-frame output dirs (default: alongside each image).
         n_parallel: 0 = let the planner decide from free cores/RAM; >0 to force.
         device: "" / auto = measured gate (CPU unless a GPU is measurably
@@ -8489,12 +8517,7 @@ async def midas_calibrate_series(
     if not pat:
         return format_result({"tool": "midas_calibrate_series", "status": "error",
                               "nothing_was_run": True, "error": "images is required"})
-    if Path(pat).is_dir():
-        files = sorted(p for p in Path(pat).iterdir()
-                       if p.suffix.lower() in (".h5", ".hdf5", ".tif", ".tiff", ".zip")
-                       and p.is_file())
-    else:
-        files = sorted(Path(p) for p in _glob.glob(pat) if Path(p).is_file())
+    files = _series_frames(pat)
     if not files:
         return format_result({"tool": "midas_calibrate_series", "status": "error",
                               "nothing_was_run": True,

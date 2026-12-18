@@ -275,7 +275,9 @@ class GoogleDocViaHostLogbookSource(LogbookSource):
     text over the SAME SSH channel as run_remote_command. The web never enters
     copland; this stays valid at the `internal` tier.
 
-    The relay must have: (1) ``scripts/gdoc_fetch.py`` reachable (same repo checkout,
+    A doc shared "anyone with the link can view" needs only ``curl`` on the
+    relay: its plain-text export is fetched first, with no credential. For a
+    private doc the relay must have: (1) ``scripts/gdoc_fetch.py`` reachable (same repo checkout,
     or APEXA_GDOC_FETCH points at it), (2) the Google client libs, and (3) a
     service-account / OAuth credential with the logbook shared to it. Absent any of
     those, the fetch fails CLOSED with the relay's own error — never a fabricated log.
@@ -302,8 +304,26 @@ class GoogleDocViaHostLogbookSource(LogbookSource):
         except Exception as e:  # noqa: BLE001
             out.error = f"relay transport unavailable: {e}"
             return out
-        # Build the remote command: run the fetcher under a login shell so the
-        # relay's python + Google libs resolve, printing the doc text to stdout.
+        # 1. A doc shared "anyone with the link can view" has a plain-text export
+        #    that needs no credential and no Google libraries, only curl on the
+        #    relay. A private doc answers that URL with a sign-in page instead,
+        #    which is recognised and falls through to the credentialed fetcher.
+        url = f"https://docs.google.com/document/d/{self.doc_id}/export?format=txt"
+        r = remote_run(self.relay_host,
+                       f"curl -sfL --max-time {max(10, self.timeout - 5)} {shlex.quote(url)}",
+                       timeout=self.timeout)
+        if r.get("ssh_failed"):
+            out.error = ssh_hint(self.relay_host)
+            return out
+        text = r.get("stdout", "") if r.get("success") else ""
+        if text.strip() and not _looks_like_html(text):
+            out.source = f"gdoc:{self.doc_id} (link export)"
+            out.bytes_read = len(text.encode(errors="replace"))
+            entries = parse_entries(text)
+            out.entries = entries[-n_entries:] if n_entries > 0 else entries
+            return out
+        # 2. Private doc: run the credentialed fetcher under a login shell so the
+        #    relay's python + Google libs resolve, printing the doc text to stdout.
         cmd = (f"python3 {shlex.quote(self.fetch_script)} "
                f"--doc-id {shlex.quote(self.doc_id)}")
         r = remote_run(self.relay_host, cmd, timeout=self.timeout)
@@ -321,6 +341,11 @@ class GoogleDocViaHostLogbookSource(LogbookSource):
         entries = parse_entries(text)
         out.entries = entries[-n_entries:] if n_entries > 0 else entries
         return out
+
+
+def _looks_like_html(text: str) -> bool:
+    head = text.lstrip()[:400].lower()
+    return head.startswith(("<!doctype html", "<html")) or "<html" in head
 
 
 def _office_text(path: Path) -> str:
@@ -387,7 +412,8 @@ def resolve_logbook_source(spec: str = "", *, host: str = "",
     if spec.startswith("gdoc:"):
         return GoogleDocViaHostLogbookSource(spec[len("gdoc:"):].strip())
     if "docs.google.com/document/" in spec:
-        m = re.search(r"/document/d/([A-Za-z0-9_-]+)", spec)
+        # Signed-in links carry an account slot: /document/u/0/d/<id>/mobilebasic
+        m = re.search(r"/document/(?:u/\d+/)?d/([A-Za-z0-9_-]+)", spec)
         if m:
             return GoogleDocViaHostLogbookSource(m.group(1))
     if spec.startswith(("http://", "https://")):
