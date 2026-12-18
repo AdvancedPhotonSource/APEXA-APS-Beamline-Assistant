@@ -671,6 +671,15 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                     spec.verdict = "look"
                     spec.verdict_note = (_meta or {}).get("verdict_note") or (
                         "figures drawn from the run's own files; see the findings")
+        if spec.verdict == "look" and not any(
+                f.severity in ("warn", "bad") for f in spec.findings):
+            # A LOOK with nothing to look at reads as a bug. Say why it is not PASS.
+            spec.findings.insert(0, Finding(
+                title="No acceptance gate for this run",
+                body=("Nothing in the run's files is flagged, but no gate or manifest "
+                      "status certifies the result either, so the verdict stays LOOK. "
+                      "Judge it from the figures and numbers below."),
+                severity="warn", tag=stage))
         img = manifest.get("image_file") or manifest.get("data_file")
         if img and not drew_overlay:
             det = plate_detector(str(img))

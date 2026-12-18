@@ -207,6 +207,12 @@ def read_manifest(path) -> dict:
             if (p / name).exists():
                 p = p / name
                 break
+        else:
+            # One ad-hoc ``APEXA_<task>.json`` (agent-written) is unambiguous;
+            # several are not, so leave that to the caller's error.
+            extra = sorted(p.glob("APEXA_*.json"))
+            if len(extra) == 1:
+                p = extra[0]
     return json.loads(p.read_text())
 
 

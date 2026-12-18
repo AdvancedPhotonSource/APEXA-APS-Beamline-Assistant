@@ -27,12 +27,16 @@ integration series ``<frame>/*_lineout.xy`` (``midas_integrate_series``) or a
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 _MAX_SCAN = 4000          # files inspected when looking for a run's outputs
+# midas_auto_calibrate's default acceptance gate (strain_gate_ue): a strain
+# offset smaller than this is inside what the calibration itself certifies.
+_CALIB_GATE_UE = 100.0
 
 
 def _report():
@@ -46,16 +50,25 @@ def _despine(ax):
 
 
 def _layer_files(run: Path, rel: str) -> List[Path]:
-    """``run/rel`` plus ``run/LayerNr_*/rel``, sorted by layer number."""
-    found = [run / rel] if (run / rel).is_file() else []
+    """``run/rel`` plus ``run/LayerNr_<N>/rel``, sorted by layer number.
 
-    def _n(p: Path) -> int:
-        try:
-            return int(p.parent.name.split("_")[-1]) if rel.count("/") == 0 \
-                else int(p.parents[rel.count("/")].name.split("_")[-1])
-        except ValueError:
-            return 0
-    found += sorted(run.glob(f"LayerNr_*/{rel}"), key=_n)
+    Only folders named exactly ``LayerNr_<N>`` count: a derived copy such as
+    ``LayerNr_1_tx_matched_only`` is not a layer and must not stand in for one.
+    """
+    depth = rel.count("/")
+
+    def _layer(p: Path) -> Optional[int]:
+        m = re.fullmatch(r"LayerNr_(\d+)", p.parents[depth].name)
+        return int(m.group(1)) if m else None
+
+    found = [run / rel] if (run / rel).is_file() else []
+    found += sorted((p for p in run.glob(f"LayerNr_*/{rel}") if _layer(p) is not None),
+                    key=_layer)
+    if not found:
+        # A task folder that holds the workflow's result folder one level down
+        # (``<task>/ff_tx0/LayerNr_1/Grains.csv``) — agents write runs this way.
+        found = sorted((p for p in run.glob(f"*/LayerNr_*/{rel}") if _layer(p) is not None),
+                       key=lambda p: (p.parents[depth + 1].name, _layer(p)))
     return found
 
 
@@ -147,8 +160,21 @@ def ff_plates(run_dir: str):
         ax.legend(frameon=False, fontsize=8); _despine(ax)
         plates.append(Plate(key="ff_strain", title="Normal strain components",
                             subtitle="eKen (Kenesei) diagonal, lab frame", png_b64=_png(fig)))
-        med = max(abs(float(np.median(g[k][np.isfinite(g[k])]))) for k in strain_keys)
+        meds = [float(np.median(g[k][np.isfinite(g[k])])) for k in strain_keys]
+        med = max(abs(m) for m in meds)
         tiles.append(Tile("|median ε|", f"{med:.0f} µε", "largest diagonal"))
+        same_sign = len(meds) == 3 and (all(m > 0 for m in meds) or all(m < 0 for m in meds))
+        floor = min(abs(m) for m in meds)
+        if same_sign and floor > _CALIB_GATE_UE and med <= 1000:
+            finds.append(Finding(
+                title=(f"All normal strains offset the same way "
+                       f"({', '.join(f'{m:+.0f}' for m in meds)} µε)"),
+                body=(f"Every diagonal median is beyond the {_CALIB_GATE_UE:.0f} µε calibration "
+                      "gate with one sign: the grain population is dilated or compressed as a "
+                      "whole. In a stress-free or calibration sample that is a reference "
+                      "offset (LatticeConstant, wavelength, Lsd), not stress. Correct d0 "
+                      "(correct_d0_equilibrium) or check the geometry before reading strain."),
+                severity="warn", tag="ff"))
         if med > 1000:
             finds.append(Finding(
                 title=f"Median normal strain {med:.0f} µε",
