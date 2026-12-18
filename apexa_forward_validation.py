@@ -73,20 +73,20 @@ def _first_floats(p, key, n):
         return None
 
 
-def ring_merge_widths(phase: Dict[str, Any]) -> Dict[str, float]:
-    """Per-ring merge width (deg of eta) that matches how the classifier counts: the
-    measured mean azimuthal extent of a spot run, plus one bin (two spots closer than
-    that share a run). From spot_fraction, coverage and n_spots, so classifications
-    made before this field existed work too."""
-    out: Dict[str, float] = {}
+def ring_bins(phase: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    """Per ring, how the classifier counted it: its eta bin and the ring's measured
+    radial peak width (the spot's size). The runner marks the bins each predicted
+    spot covers and counts runs of marked bins — the classifier's own rule. (A merge
+    width from the mean measured run extent was tried and over-merged: runs that
+    already joined, and whole-bin rounding, inflate it — LSHR 111: 2.7 deg vs a
+    ~0.7 deg single spot.)"""
+    out: Dict[str, Dict[str, float]] = {}
     for r in phase.get("rings", []):
-        n, f, cov, b = (r.get("n_spots"), r.get("spot_fraction"), r.get("coverage"),
-                        r.get("eta_bin_deg"))
-        if not (n and f is not None and cov and b):
+        if not r.get("eta_bin_deg"):
             continue
-        width = r.get("spot_eta_width_deg") or f * cov * 360.0 / n
         key = "".join(str(v) for v in sorted((abs(int(x)) for x in r["hkl"]), reverse=True))
-        out[key] = float(width) + float(b)
+        out[key] = {"bin_deg": float(r["eta_bin_deg"]),
+                    "spot_px": float(r["peak_fwhm_px"]) if r.get("peak_fwhm_px") else None}
     return out
 
 
@@ -120,14 +120,14 @@ def build_job(classification: Dict[str, Any], *, grains_csv: str, phase: str = "
         raise ValueError("detector size (NrPixels / NrPixelsY+Z) not in the parameter file")
     widths = [r["peak_fwhm_px"] for r in ph.get("rings", []) if r.get("peak_fwhm_px")]
     spot_note = ""
-    merge = ring_merge_widths(ph)
+    bins = ring_bins(ph)
     if spot_px is None:
         if widths:
             spot_px = sorted(widths)[len(widths) // 2]
-            if len(merge) < len(ph.get("rings", [])):
-                spot_note = (f"rings without a measured azimuthal spot width merged at the median "
-                             f"radial peak width, {spot_px:g} px")
-        elif merge:
+            if any(not b.get("spot_px") for b in bins.values()):
+                spot_note = (f"rings without a measured peak width use the median radial peak "
+                             f"width, {spot_px:g} px, as spot size")
+        elif bins:
             spot_px = 0.0
         else:
             raise ValueError("no measured peak width to merge spots at: pass spot_px")
@@ -141,7 +141,7 @@ def build_job(classification: Dict[str, Any], *, grains_csv: str, phase: str = "
             "beam": {"h_um": float(beam[0]), "v_um": float(beam[1]),
                      "y_um": float(beam_y_um or 0.0),
                      "z_um": None if beam_z_um is None else float(beam_z_um)},
-            "ring_merge_deg": merge,
+            "ring_bins": bins,
             "window": {"range_deg": float(meas.get("omega_range_deg") or 0.0),
                        "omega_start_deg": omega_start_deg},
             "n_windows": int(n_windows), "acceptance_deg": [float(a) for a in acceptance_deg],
@@ -190,7 +190,10 @@ def compare(classification: Dict[str, Any], fwd: Dict[str, Any], phase: str) -> 
             rows.append(row)
             continue
         row["measured"] = {"runs": mr["n_spots"], "spot_counting": mr.get("spot_counting"),
-                           "class": mr.get("class")}
+                           "class": mr.get("class"), "spot_fraction": mr.get("spot_fraction")}
+        if "frac" in fr["counts"][f"centre@{accs[0]:g}"]:
+            row["predicted_spot_fraction_centre"] = {
+                f"{a:g}": fr["counts"][f"centre@{a:g}"]["frac"]["mean"] for a in accs}
         if mr.get("spot_counting") == "overlapped":
             row["note"] = "not compared: measured spots overlap (counting saturated)"
             rows.append(row)
@@ -289,9 +292,10 @@ def validate(classification_json: str, grains_csv: str, out_dir: str, *,
                            "(pass beam_z_um if known)")
     if not kw.get("beam_y_um"):
         assumptions.append("beam centred on the rotation axis horizontally (pass beam_y_um if not)")
-    if job.get("ring_merge_deg"):
-        assumptions.append("spots merged per ring at the classifier's measured azimuthal spot "
-                           "width + one bin (like for like)")
+    if job.get("ring_bins"):
+        assumptions.append("predicted spots counted with the classifier's own rule: each marks the "
+                           "eta bins its width covers, runs of marked bins counted; every predicted "
+                           "spot assumed bright enough to detect")
     out = {"status": "success", "phase": phase, "classification": classification_json,
            "grains_csv": grains_csv, "grains_in_beam": fwd["grains_in_beam"],
            "n_grains_map": fwd["n_grains_map"], "acceptance_grid_deg": fwd["acceptance_deg"],

@@ -65,6 +65,27 @@ def runs_on_circle(eta_deg, width_deg):
     return max(n, 1)
 
 
+def bin_runs(eta_deg, bin_deg, spot_deg):
+    """Count spots the way the classifier does: each spot marks the eta bins its
+    width covers; a run is a maximal block of marked bins on the circle.
+    Returns (runs, covered fraction)."""
+    import numpy as np
+    nb = max(1, int(round(360.0 / bin_deg)))
+    if len(eta_deg) == 0:
+        return 0, 0.0
+    e = np.asarray(eta_deg, float)
+    lo = np.floor(((e - spot_deg / 2) + 180.0) / bin_deg).astype(int)
+    hi = np.floor(((e + spot_deg / 2) + 180.0) / bin_deg).astype(int)
+    marked = np.zeros(nb, bool)
+    for a, b in zip(lo, hi):
+        idx = np.arange(a, b + 1) % nb
+        marked[idx] = True
+    if marked.all():
+        return 1, 1.0
+    runs = int(np.sum(marked & ~np.roll(marked, 1)))
+    return runs, float(marked.mean())
+
+
 def main():
     try:
         import numpy as np
@@ -157,12 +178,18 @@ def main():
               list(np.linspace(-180.0, 180.0, int(job.get("n_windows", 36)), endpoint=False)))
     spot_px = float(job.get("spot_px", 3.0))
     ring_r = [lsd * math.tan(2 * t) / px for t in ring_th]
-    # Merge width per ring, in degrees of eta: the classifier's own measured azimuthal
-    # spot extent + one bin when given (same axis it counts on), else the radial width.
-    merge_deg = job.get("ring_merge_deg") or {}
-    widths = [float(merge_deg.get("".join(map(str, ring_hkl[k])),
-                                  math.degrees(spot_px / max(ring_r[k], 1.0))))
-              for k in range(len(ring_th))]
+    # Count per ring the way the classifier counts: its own eta bin for that ring and
+    # the spot's angular width (measured radial FWHM of that ring, else spot_px).
+    ring_bins = job.get("ring_bins") or {}
+    binning = []
+    for k in range(len(ring_th)):
+        rb = ring_bins.get("".join(map(str, ring_hkl[k])))
+        if rb and rb.get("bin_deg"):
+            sp = float(rb.get("spot_px") or spot_px)
+            binning.append((float(rb["bin_deg"]), math.degrees(sp / max(ring_r[k], 1.0))))
+        else:
+            binning.append(None)
+    widths = [math.degrees(spot_px / max(ring_r[k], 1.0)) for k in range(len(ring_th))]
 
     # Arc of each ring that falls on the detector (beam centre + radius; the classifier
     # measures its coverage on the same detector, so the ratio is convention-free).
@@ -209,9 +236,12 @@ def main():
                     for acc in accs:
                         m = vv & in_window(wv, lo, hi, acc / (2 * sv))
                         e = np.degrees(ev[m])
-                        row["counts"][f"{ill}@{acc:g}"] = {"spots": int(m.sum()),
-                                                           "runs": runs_on_circle(e.tolist(), widths[k])
-                                                           if m.any() else 0}
+                        if binning[k]:
+                            nr, fr_ = bin_runs(e, *binning[k])
+                        else:
+                            nr, fr_ = (runs_on_circle(e.tolist(), widths[k]) if m.any() else 0), None
+                        row["counts"][f"{ill}@{acc:g}"] = {"spots": int(m.sum()), "runs": nr,
+                                                           "frac": fr_}
                 rec["rings"].append(row)
             per_start.append(rec)
 
@@ -219,10 +249,15 @@ def main():
     summary = []
     for k in range(len(ring_th)):
         row = {"hkl": ring_hkl[k], "r_px": ring_r[k], "counts": {},
-               "merge_deg": widths[k], "detector_arc_fraction": arc[k]}
+               "counting": ({"eta_bin_deg": binning[k][0], "spot_deg": binning[k][1]}
+                            if binning[k] else {"merge_deg": widths[k]}),
+               "detector_arc_fraction": arc[k]}
         for key in per_start[0]["rings"][k]["counts"]:
-            for q in ("spots", "runs"):
-                v = np.array([p["rings"][k]["counts"][key][q] for p in per_start], float)
+            for q in ("spots", "runs", "frac"):
+                vals = [p["rings"][k]["counts"][key][q] for p in per_start]
+                if any(x is None for x in vals):
+                    continue
+                v = np.array(vals, float)
                 row["counts"].setdefault(key, {})[q] = {
                     "mean": float(v.mean()), "sd": float(v.std(ddof=1)) if len(v) > 1 else 0.0,
                     "min": float(v.min()), "max": float(v.max())}

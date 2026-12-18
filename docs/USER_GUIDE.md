@@ -496,9 +496,10 @@ counted per ring like the classifier.
   the bracket per ring against beam size: a flat answer means the model holds.
 - More measured spots than the map can produce is reported with candidate causes.
 - Overlapped rings are not compared.
-- Like for like: predicted spots are merged per ring at the classifier's own measured
-  azimuthal spot width plus one bin, and scaled by the arc the classifier measured
-  (masks, gaps) over the arc on the detector.
+- Like for like: each predicted spot marks the η bins its width covers, with the
+  classifier's own bin for that ring, and runs of marked bins are counted, exactly as the
+  classifier counts. The predicted covered fraction is reported beside the measured one.
+  Counts are scaled by the arc the classifier measured over the arc on the detector.
 - Give `beam_z_um` (beam height in grain-map coordinates), `beam_y_um` (horizontal
   offset from the rotation axis) and `omega_start_deg` if known. An unknown height is
   averaged over beam centres across the map's z extent; an unknown ω over `n_windows`

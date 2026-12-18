@@ -56,8 +56,8 @@ def test_plate_shows_centre_fit_drift_with_beam(tmp_path):
     from apexa_workflow_plates import spot_validation_plates
     for name, bv, centre in (("f245", 125, [10, 20, 30, 50]), ("f249", 75, [6, 12, 18, 30]),
                              ("f253", 25, [2, 4, 6, 12])):
-        d = tmp_path / name
-        d.mkdir()
+        d = tmp_path / name / "spot_validation"          # the layout APEXA writes
+        d.mkdir(parents=True)
         fwd = {"acceptance_deg": ACCS, "rings": [_ring((1, 1, 1), centre, [c * 3 for c in centre])]}
         n = 20 if bv == 125 else (15 if bv == 75 else 9)   # centre fit 0.5, 0.75, 1.5 deg
         v = FV.compare(_cls({(1, 1, 1): n}), fwd, "Ni")

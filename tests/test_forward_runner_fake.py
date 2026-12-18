@@ -59,14 +59,28 @@ def test_unknown_height_is_averaged_over_the_map(tmp_path):
     assert out1["n_positions"] == 1
 
 
-def test_ring_merge_width_is_used(tmp_path):
+def test_ring_counted_with_the_classifiers_bins(tmp_path):
     g = tmp_path / "Grains.csv"; _grains(g)
-    job = _job(g); job["ring_merge_deg"] = {"111": 2.5}
+    job = _job(g); job["ring_bins"] = {"111": {"bin_deg": 0.95, "spot_px": 4.0}}
     out = _run(job, tmp_path)
-    w = {"".join(map(str, r["hkl"])): r["merge_deg"] for r in out["rings"]}
-    assert w["111"] == pytest.approx(2.5)
-    r200 = 1.0e6 * math.tan(2 * 0.046) / 200.0
-    assert w["200"] == pytest.approx(math.degrees(3.0 / r200))
+    c = {"".join(map(str, r["hkl"])): r["counting"] for r in out["rings"]}
+    r111 = 1.0e6 * math.tan(2 * 0.040) / 200.0
+    assert c["111"]["eta_bin_deg"] == pytest.approx(0.95)
+    assert c["111"]["spot_deg"] == pytest.approx(math.degrees(4.0 / r111))
+    assert "merge_deg" in c["200"]                       # no bins given: old rule
+    assert "frac" in out["rings"][0]["counts"]["centre@0"]
+
+
+def test_bin_runs_matches_the_classifier_rule():
+    sys.path.insert(0, str(Path(FV.RUNNER).parent))
+    import _forward_count_runner as R
+    assert R.bin_runs([], 1.0, 0.5) == (0, 0.0)
+    assert R.bin_runs([0.2, 10.2], 1.0, 0.1)[0] == 2           # far apart: two runs
+    assert R.bin_runs([0.2, 1.2], 1.0, 0.1)[0] == 1            # adjacent bins: one run
+    assert R.bin_runs([0.2, 2.2], 1.0, 0.1)[0] == 2            # an empty bin between: two
+    assert R.bin_runs([179.9, -179.9], 1.0, 0.1)[0] == 1       # wraps around the circle
+    n, f = R.bin_runs(np.linspace(-180, 180, 400, endpoint=False), 1.0, 0.5)
+    assert n == 1 and f == 1.0                                 # saturated ring: one run
 
 
 def test_detector_arc(tmp_path):
@@ -115,6 +129,6 @@ def test_validate_reports_assumptions(tmp_path, monkeypatch):
                       acceptance_deg=[0.0, 0.5, 1.0, 2.0])
     assert out["status"] == "success", out
     txt = " ".join(out["assumptions"])
-    assert "averaged over 5 beam centres" in txt and "azimuthal spot width" in txt
+    assert "averaged over 5 beam centres" in txt and "classifier's own rule" in txt
     r = out["rings"][0]
     assert r.get("coverage_scale") == pytest.approx(0.9)

@@ -669,15 +669,16 @@ def bcdi_fringe_plates(run_dir: str):
 
 
 def spot_validation_plates(run_dir: str):
-    """``spot_count_validation.json`` (validate_spot_counts), in the folder or one
-    level down: the fitted angular-acceptance bracket per ring against beam height.
+    """``spot_count_validation.json`` (validate_spot_counts), in the folder or up to
+    two levels down (``fileNNN/spot_validation/``): the fitted angular-acceptance bracket per ring against beam height.
     Acceptance is an instrument property — a fit that moves with beam size is a
     model problem, not a measurement."""
     import json
     run = Path(run_dir)
     if not run.is_dir():
         return None
-    files = sorted(set(run.glob("spot_count_validation.json")) | set(run.glob("*/spot_count_validation.json")))
+    files = sorted(set(run.glob("spot_count_validation.json")) | set(run.glob("*/spot_count_validation.json"))
+                   | set(run.glob("*/*/spot_count_validation.json")))
     if not files:
         return None
     Finding, Plate, Tile, plt_, _png, TEAL, COPPER, MUTED = _report()
@@ -689,7 +690,8 @@ def spot_validation_plates(run_dir: str):
         except Exception:
             continue
         bh, bv = float(job["beam"]["h_um"]), float(job["beam"]["v_um"])
-        label = fp.parent.name if fp.parent != run else run.name
+        rel = fp.parent.relative_to(run).parts
+        label = rel[0] if rel else run.name
         for r in v.get("rings", []):
             br = r.get("acceptance_bracket_deg")
             meas = (r.get("measured") or {}).get("runs")
