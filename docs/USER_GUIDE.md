@@ -841,7 +841,10 @@ copland reads 1-ID (station `1ID`), lyapunov reads 20-ID (station `20ID`). Set
 `APEXA_ESAF_HOSTS=1ID=copland,20ID=lyapunov` and pass `station` or `beamline`. It is
 read-only, uses the station's own DM login, and keeps only identity fields: number, title,
 status, sector, GUP, dates, PI and experimenter names. Badge numbers, e-mails, hazards and
-materials are dropped. `generate_run_report(run_dir, esaf_id=...)` uses the same source
+materials are dropped. Without a number, `read_esaf(search="kamath_jun26")` lists the station's ESAFs whose
+experimenters or title match the name words and whose dates overlap the month; several
+matches come back as a list to choose from, and a name that matches only outside the
+month comes back as unconfirmed near misses. `generate_run_report(run_dir, esaf_id=...)` uses the same source
 for the report header and filename. `APEXA_ESAF_HOST` (default
 `APEXA_ANALYSIS_HOST`) is used when no station is given; `APEXA_DM_SETUP` overrides the
 setup script (default: the first of `/home/dm/etc/dm.setup.sh` and

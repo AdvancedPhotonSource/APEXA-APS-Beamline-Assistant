@@ -438,6 +438,77 @@ def _first_json_object(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _json_objects(text: str) -> List[Dict[str, Any]]:
+    """Every top-level JSON object in ``text`` (dm-list-* prints one per line)."""
+    out, i, dec = [], text.find("{"), json.JSONDecoder()
+    while i != -1:
+        try:
+            obj, n = dec.raw_decode(text[i:])
+            if isinstance(obj, dict):
+                out.append(obj)
+            i = text.find("{", i + n)
+        except ValueError:
+            i = text.find("{", i + 1)
+    return out
+
+
+_MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_MONTH_NAMES = {"january", "february", "march", "april", "june", "july", "august",
+                "september", "sept", "october", "november", "december"}
+_QUERY_STOP = {"esaf", "the", "and", "for", "experiment", "exp", "beamtime", "run",
+               "aps", "id", "1id", "20id"}
+
+
+def _parse_esaf_query(query: str):
+    """Split 'kamath_jun26' into name words {'kamath'}, months {(2026, 6)}, years."""
+    words, months, years = set(), set(), set()
+    toks = [t for t in re.split(r"[^a-z0-9]+", (query or "").lower()) if t]
+    pending_month = None
+    for t in toks:
+        m = re.fullmatch(r"([a-z]{3,9})(\d{2}|\d{4})?", t)
+        mon = _MONTHS.get(m.group(1)[:3]) if m and (
+            m.group(1) in _MONTHS or m.group(1) in _MONTH_NAMES) else None
+        if mon:
+            if m.group(2):
+                y = int(m.group(2)); y += 2000 if y < 100 else 0
+                months.add((y, mon)); years.add(y)
+            else:
+                pending_month = mon
+            continue
+        if re.fullmatch(r"(19|20)\d{2}", t):
+            y = int(t); years.add(y)
+            if pending_month:
+                months.add((y, pending_month)); pending_month = None
+            continue
+        if len(t) >= 3 and t.isalpha() and t not in _QUERY_STOP:
+            words.add(t)
+    if pending_month:
+        months.add((None, pending_month))
+    return words, months, years
+
+
+def _esaf_matches(rec: "ESAF", words, months) -> bool:
+    hay_names = {w for n in rec.experimenters for w in re.split(r"[^a-z]+", n.lower()) if w}
+    title = (rec.title or "").lower()
+    for w in words:
+        if w not in hay_names and w not in title:
+            return False
+    if months:
+        s, e = (rec.start_date or ""), (rec.end_date or rec.start_date or "")
+        if not s:
+            return False
+        ok = False
+        for y, mo in months:
+            for yy in ([y] if y else range(int(s[:4]), int(e[:4]) + 1)):
+                key = f"{yy:04d}-{mo:02d}"
+                if s[:7] <= key <= e[:7]:
+                    ok = True
+        if not ok:
+            return False
+    return True
+
+
 class DmESAFSource(ESAFSource):
     """Read one ESAF by number from the APS Data Management service.
 
@@ -459,21 +530,13 @@ class DmESAFSource(ESAFSource):
         self.setup = setup or os.environ.get("APEXA_DM_SETUP", "")
         self.timeout = int(timeout)
         self.last_error: Optional[str] = None
+        self.near_misses: List[ESAF] = []
 
     def command(self) -> str:
         import shlex
         args = ["dm-get-esaf", "--id", self.esaf_id, "--display-format", "json", "-a"]
-        if self.station:
-            args += ["--station", self.station]
-        elif self.beamline:
-            args += ["--beamline", self.beamline]
-        if self.setup:
-            prelude = f"source {shlex.quote(self.setup)} >/dev/null 2>&1; "
-        else:
-            cands = " ".join(shlex.quote(c) for c in DM_SETUP_CANDIDATES)
-            prelude = (f"for f in {cands}; do [ -f \"$f\" ] && "
-                       f"{{ source \"$f\" >/dev/null 2>&1; break; }}; done; ")
-        return prelude + " ".join(shlex.quote(a) for a in args)
+        args += self._scope_args()
+        return self._prelude() + " ".join(shlex.quote(a) for a in args)
 
     def _host_for(self, run_dir) -> str:
         if self.host:
@@ -492,6 +555,39 @@ class DmESAFSource(ESAFSource):
             h = ""
         return h or os.environ.get("APEXA_ANALYSIS_HOST", "").strip() or "local"
 
+    def _prelude(self) -> str:
+        import shlex
+        if self.setup:
+            return f"source {shlex.quote(self.setup)} >/dev/null 2>&1; "
+        cands = " ".join(shlex.quote(c) for c in DM_SETUP_CANDIDATES)
+        return (f"for f in {cands}; do [ -f \"$f\" ] && "
+                f"{{ source \"$f\" >/dev/null 2>&1; break; }}; done; ")
+
+    def _scope_args(self) -> List[str]:
+        if self.station:
+            return ["--station", self.station]
+        if self.beamline:
+            return ["--beamline", self.beamline]
+        return []
+
+    def _run(self, host: str, cmd: str):
+        """(stdout, stderr, ok) or None with last_error set."""
+        if host == "local":
+            import subprocess
+            try:
+                r = subprocess.run(["bash", "-lc", cmd], capture_output=True,
+                                   text=True, timeout=self.timeout)
+                return r.stdout, r.stderr, r.returncode == 0
+            except Exception as exc:
+                self.last_error = f"could not run the DM command locally: {exc}"
+                return None
+        from apexa_remote_exec import remote_run, ssh_hint
+        r = remote_run(host, cmd, timeout=self.timeout)
+        if r.get("ssh_failed"):
+            self.last_error = f"SSH to {host} failed. {ssh_hint(host)}"
+            return None
+        return r.get("stdout", ""), r.get("stderr", ""), bool(r.get("success"))
+
     def fetch(self, run_dir=None) -> Optional[ESAF]:
         """Return the record, or None with ``last_error`` saying why."""
         self.last_error = None
@@ -499,23 +595,10 @@ class DmESAFSource(ESAFSource):
             self.last_error = f"ESAF number must be digits, got {self.esaf_id!r}"
             return None
         host = self._host_for(run_dir)
-        cmd = self.command()
-        if host == "local":
-            import subprocess
-            try:
-                r = subprocess.run(["bash", "-lc", cmd], capture_output=True,
-                                   text=True, timeout=self.timeout)
-                out, err, ok = r.stdout, r.stderr, r.returncode == 0
-            except Exception as exc:
-                self.last_error = f"could not run dm-get-esaf locally: {exc}"
-                return None
-        else:
-            from apexa_remote_exec import remote_run, ssh_hint
-            r = remote_run(host, cmd, timeout=self.timeout)
-            out, err, ok = r.get("stdout", ""), r.get("stderr", ""), r.get("success")
-            if r.get("ssh_failed"):
-                self.last_error = f"SSH to {host} failed. {ssh_hint(host)}"
-                return None
+        res = self._run(host, self.command())
+        if res is None:
+            return None
+        out, err, ok = res
         obj = _first_json_object(out or "")
         if not ok or obj is None:
             tail = (err or out or "").strip().splitlines()[-3:]
@@ -527,6 +610,54 @@ class DmESAFSource(ESAFSource):
             self.last_error = f"ESAF {self.esaf_id} came back with no identity fields"
             return None
         return rec
+
+    def search(self, query: str, *, year: Optional[int] = None, run_dir=None,
+               limit: int = 10) -> Optional[List[ESAF]]:
+        """ESAFs of this station matching ``query``, newest first.
+
+        ``query`` is free text such as ``kamath_jun26`` or ``Kamath June 2026``:
+        name words must each match an experimenter's name or the title, and a
+        month (``jun26``, ``june 2026``) must overlap the experiment dates.
+        Returns None with ``last_error`` when the listing could not be read.
+        """
+        import shlex
+        from datetime import date
+        self.last_error = None
+        words, months, years = _parse_esaf_query(query)
+        if not words and not months:
+            self.last_error = f"nothing to search for in {query!r}"
+            return None
+        yrs = sorted({year} if year else (years or {date.today().year}))
+        host = self._host_for(run_dir)
+        rows: List[Dict[str, Any]] = []
+        for y in yrs:
+            args = ["dm-list-esafs", "--display-format", "json", "--display-keys",
+                    "esafId,esafTitle,esafStatus,sector,experimentStartDate,"
+                    "experimentEndDate,experimentUsers", "--year", str(int(y))]
+            args += self._scope_args()
+            res = self._run(host, self._prelude() + " ".join(shlex.quote(a) for a in args))
+            if res is None:
+                return None
+            out, err, ok = res
+            got = _json_objects(out or "")
+            if not ok and not got:
+                tail = (err or out or "").strip().splitlines()[-3:]
+                self.last_error = (f"dm-list-esafs --year {y} on {host} failed: "
+                                   f"{' | '.join(tail) or 'no output'}")
+                return None
+            rows += got
+        recs = [esaf_from_dm(d, beamline=self.beamline or self.station or None)
+                for d in rows]
+        hits = [r for r in recs if _esaf_matches(r, words, months)]
+        # A date that rules out every name match is worth saying out loud:
+        # keep those as near misses instead of answering "nothing".
+        self.near_misses = []
+        if not hits and words and months:
+            self.near_misses = sorted(
+                (r for r in recs if _esaf_matches(r, words, set())),
+                key=lambda r: r.start_date or "", reverse=True)[:max(1, int(limit))]
+        hits.sort(key=lambda r: r.start_date or "", reverse=True)
+        return hits[:max(1, int(limit))]
 
     def get(self, run_dir, explicit=None) -> Optional[ESAF]:
         return self.fetch(run_dir)

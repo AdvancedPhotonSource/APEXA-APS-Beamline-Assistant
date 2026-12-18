@@ -694,7 +694,9 @@ verbatim, and any summary is labelled as generated. Skill:
 Management CLI `dm-get-esaf --display-format json` on the beamline's DM host, after
 sourcing its setup script (`/home/dm/etc` on copland, station `1ID`; `/home/dm_id/etc`
 on lyapunov, station `20ID`). A DM login is bound to one station and refuses other
-beamlines, so `APEXA_ESAF_HOSTS` maps station to host. It authenticates with the station's existing DM
+beamlines, so `APEXA_ESAF_HOSTS` maps station to host. `DmESAFSource.search` finds an
+ESAF from an experiment name with `dm-list-esafs` (name words against experimenters and
+title, month against the experiment dates). It authenticates with the station's existing DM
 login file, so APEXA holds no credential. `esaf_from_dm` keeps identity fields only (id,
 title, status, sector, GUP, dates, PI and experimenter names); badges, e-mails, hazards
 and materials never enter the record. It backs the `read_esaf` core tool and

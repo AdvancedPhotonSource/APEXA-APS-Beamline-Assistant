@@ -447,3 +447,56 @@ def test_dm_source_reports_failure_and_rejects_non_numeric(monkeypatch):
     assert src.fetch() is None and "not found" in src.last_error
     bad = X.DmESAFSource("12; rm -rf /", host="copland")
     assert bad.fetch() is None and "digits" in bad.last_error
+
+
+def _listing(*recs):
+    return "\n".join(json.dumps(r) for r in recs)
+
+
+_L1 = {"esafId": 11, "esafTitle": "Fe-Si soft magnets", "esafStatus": "Approved",
+       "experimentStartDate": "2026-06-24 08:00:00", "experimentEndDate": "2026-06-28 08:00:00",
+       "experimentUsers": [{"firstName": "Ada", "lastName": "Kamath", "piFlag": "Yes",
+                            "badgeNumber": "999", "email": "a@x"}]}
+_L2 = {"esafId": 12, "esafTitle": "LME in steels", "esafStatus": "Approved",
+       "experimentStartDate": "2026-07-17 08:00:00", "experimentEndDate": "2026-07-20 08:00:00",
+       "experimentUsers": [{"firstName": "Ada", "lastName": "Kamath", "piFlag": "No"}]}
+_L3 = {"esafId": 13, "esafTitle": "Ceria", "esafStatus": "Approved",
+       "experimentStartDate": "2026-06-01 08:00:00", "experimentEndDate": "2026-06-02 08:00:00",
+       "experimentUsers": [{"firstName": "Bo", "lastName": "Other", "piFlag": "Yes"}]}
+
+
+def test_parse_esaf_query_splits_names_and_months():
+    assert X._parse_esaf_query("kamath_jun26") == ({"kamath"}, {(2026, 6)}, {2026})
+    assert X._parse_esaf_query("Kamath June 2026") == ({"kamath"}, {(2026, 6)}, {2026})
+    w, m, y = X._parse_esaf_query("esaf for the smith run")
+    assert w == {"smith"} and not m and not y
+
+
+def test_dm_search_matches_name_and_month(monkeypatch):
+    import apexa_remote_exec as RE
+    seen = {}
+
+    def fake_run(host, cmd, timeout=0, remote_dir=None):
+        seen["cmd"] = cmd
+        return {"success": True, "ssh_failed": False, "stderr": "",
+                "stdout": "chatter\n" + _listing(_L1, _L2, _L3)}
+
+    monkeypatch.setattr(RE, "remote_run", fake_run)
+    src = X.DmESAFSource("", host="copland", station="1ID")
+    hits = src.search("kamath_jun26")
+    assert [h.esaf_id for h in hits] == ["11"] and hits[0].pi == "Ada Kamath"
+    assert "dm-list-esafs" in seen["cmd"] and "--year 2026" in seen["cmd"]
+    assert "--station 1ID" in seen["cmd"]
+    d = hits[0].to_dict()
+    assert "999" not in json.dumps(d) and "a@x" not in json.dumps(d)
+    assert [h.esaf_id for h in src.search("kamath")] == ["12", "11"]
+
+
+def test_dm_search_reports_near_misses_when_date_excludes_all(monkeypatch):
+    import apexa_remote_exec as RE
+    monkeypatch.setattr(RE, "remote_run", lambda *a, **k: {
+        "success": True, "ssh_failed": False, "stderr": "",
+        "stdout": _listing(_L2, _L3)})
+    src = X.DmESAFSource("", host="copland")
+    assert src.search("kamath_jun26") == []
+    assert [r.esaf_id for r in src.near_misses] == ["12"]

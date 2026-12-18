@@ -986,3 +986,34 @@ def test_new_folder_under_listed_dir_gets_a_way_forward():
     assert "create it with a tool first" in v[0]["message"]
     v = L.check_final_answer("See /elsewhere/made_up/Grains.csv")
     assert "create it with a tool first" not in v[0]["message"]
+
+
+def test_ledger_grounds_paths_from_earlier_tool_output():
+    L = ToolLedger()
+    L.add_grounding("[earlier turn] staged: /home/u/tests/export_x_20261217/")
+    assert L.check_final_answer("It is in /home/u/tests/export_x_20261217/.") == []
+    v = L.check_final_answer("It is in /home/u/tests/export_y/.")
+    assert [x["code"] for x in v] == ["zero_execution_claim"]
+
+
+def test_single_mode_grounds_previous_turn_tool_results():
+    """A path a tool printed last turn may be cited this turn without a re-check;
+    a path only the model itself said earlier may not."""
+    transcript = [
+        {"role": "user", "content": "export it"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function",
+             "function": {"name": "export_results", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1",
+         "content": "staged /home/u/tests/export_k_20261217/ (3 files)"},
+        {"role": "assistant", "content": "Also see /home/u/invented/thing.txt"},
+        {"role": "user", "content": "where is it?"},
+    ]
+    ok = StubProvider([AgentResponse(content="It is at /home/u/tests/export_k_20261217/.")] * 3)
+    out = _run(_runner(), _agent(), ok, query="where is it?",
+               transcript=[dict(m) for m in transcript], single_mode=True)
+    assert len(ok.seen_messages) == 1 and "export_k_20261217" in out
+    bad = StubProvider([AgentResponse(content="It is at /home/u/invented/thing.txt.")] * 4)
+    _run(_runner(), _agent(), bad, query="where is it?",
+         transcript=[dict(m) for m in transcript], single_mode=True)
+    assert len(bad.seen_messages) > 1

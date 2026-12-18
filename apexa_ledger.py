@@ -133,7 +133,11 @@ def extract_paths(text: str) -> set[str]:
             continue
         out.add(p)
     for m in _ABS_PATH_RE.finditer(text):
-        p = m.group(1)
+        # Sentence punctuation is not part of the path: "…/export_x/." or
+        # "…/run.txt." would otherwise never match the tool output that printed it.
+        p = m.group(1).rstrip(".,;:")
+        if p.endswith("/") and p != "/":
+            p = p.rstrip("/")
         if p.count("/") >= 2 and not any(a in p for a in _PATH_ALLOWLIST_PARTS):
             out.add(p)
     return out
@@ -272,7 +276,10 @@ class ToolLedger:
         # 2. Zero-execution claim — exact precondition: the ledger is EMPTY. Only
         #    then do we look at the prose at all, and only for concrete artifacts.
         if not self._entries:
-            claimed = extract_paths(text)
+            # Paths the user gave, or a tool printed in an earlier turn of this
+            # session, are grounded without re-running anything.
+            haystack = "\n".join(self._grounding)
+            claimed = {p for p in extract_paths(text) if p.rstrip("/") not in haystack}
             if claimed:
                 violations.append({
                     "code": "zero_execution_claim",
@@ -284,7 +291,7 @@ class ToolLedger:
         # 3. Ungrounded paths — exact: set difference against real tool output.
         elif (claimed := extract_paths(text)):
             haystack = "\n".join(self._grounding)
-            ungrounded = sorted(p for p in claimed if p not in haystack)
+            ungrounded = sorted(p for p in claimed if p.rstrip("/") not in haystack)
             # A NEW output path inside a directory a tool has shown is how every run
             # folder starts; it can never appear in tool output before it exists.
             # Still a violation (an invented result file looks the same), but the

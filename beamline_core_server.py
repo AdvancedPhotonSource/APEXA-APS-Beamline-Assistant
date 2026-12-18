@@ -862,11 +862,13 @@ def _extract_rtf(path):
 
 
 @mcp.tool()
-async def read_esaf(esaf_id: str, host: str = "", station: str = "",
-                    beamline: str = "") -> str:
-    """Read one experiment's ESAF (title, PI, experimenters, dates) from the APS database.
+async def read_esaf(esaf_id: str = "", search: str = "", year: int = 0,
+                    host: str = "", station: str = "", beamline: str = "") -> str:
+    """Read or find an experiment's ESAF (title, PI, experimenters, dates) in the APS database.
 
-    Use this when the user gives an ESAF number, or asks who is on an experiment,
+    Use this when the user gives an ESAF number, or names an experiment without
+    one ("kamath_jun26", "the Kamath run in June") — pass that as `search` and
+    this lists the station's ESAFs that match. Also for who is on an experiment,
     what it is called, or when it runs. It reads the live record through the APS
     Data Management command `dm-get-esaf` on a beamline DM host (copland for
     1-ID), which signs in with the station's own login, so it needs no password
@@ -877,7 +879,13 @@ async def read_esaf(esaf_id: str, host: str = "", station: str = "",
     in the ESAF are deliberately dropped.
 
     Args:
-        esaf_id: The ESAF number (digits). Ask the user for it; never guess one.
+        esaf_id: The ESAF number (digits). Never guess one.
+        search: Free text to find ESAFs when no number is known, e.g. an
+              experiment folder name "kamath_jun26". Name words must match an
+              experimenter or the title; a month ("jun26", "June 2026") must
+              overlap the experiment dates. Returns up to 10 matches; if more
+              than one, show them and let the user pick.
+        year: Year to list when `search` names none (default: this year).
         host: Host with the DM install. Default: the station's host in
               $APEXA_ESAF_HOSTS (1ID=copland, 20ID=lyapunov), else
               $APEXA_ESAF_HOST, else $APEXA_ANALYSIS_HOST. "local" runs it here.
@@ -893,6 +901,36 @@ async def read_esaf(esaf_id: str, host: str = "", station: str = "",
     try:
         from apexa_experiment import DmESAFSource
         src = DmESAFSource(esaf_id, host=host, station=station, beamline=beamline)
+        if not str(esaf_id).strip() and search.strip():
+            hits = await asyncio.to_thread(src.search, search, year=year or None)
+            if hits is None:
+                return format_result({"tool": "read_esaf", "status": "error",
+                                      "search": search, "error": src.last_error,
+                                      "note": "No ESAF list was read. Do not fill in "
+                                              "ESAF fields from memory; ask the user."})
+            matches = []
+            for r in hits:
+                d = r.to_dict()
+                d.pop("raw", None)
+                matches.append(d)
+            out = {"tool": "read_esaf", "status": "success", "search": search,
+                   "n_matches": len(matches), "matches": matches}
+            if not matches and src.near_misses:
+                near = []
+                for r in src.near_misses:
+                    d = r.to_dict()
+                    d.pop("raw", None)
+                    near.append(d)
+                out["near_misses"] = near
+                out["note"] = ("No ESAF matched both the name and the date. These match "
+                               "the name only; none is confirmed. Show them and ask the "
+                               "user which one, or for the ESAF number.")
+            elif not matches:
+                out["note"] = ("No ESAF on this station matched. Ask the user for the "
+                               "ESAF number; do not invent one.")
+            elif len(matches) > 1:
+                out["note"] = "Several ESAFs match; show them and ask which one."
+            return format_result(out)
         rec = await asyncio.to_thread(src.fetch)
         if rec is None:
             return format_result({"tool": "read_esaf", "status": "error",

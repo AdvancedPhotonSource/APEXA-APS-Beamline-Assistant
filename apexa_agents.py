@@ -3235,6 +3235,14 @@ class AgentRunner:
             # In place, so a session that already saved an oversized result is
             # cleaned on resume (and stays clean when it is autosaved again).
             messages.extend(shrink_messages_in_place(transcript))
+            # A path a tool printed in an EARLIER turn of this session is just as
+            # grounded as one printed this turn ("move that export to chiltepin"
+            # otherwise trips ungrounded_paths and costs a correction round).
+            # Only tool results and user messages count, never the model's own
+            # earlier answers, so an invented path stays invented.
+            for _m in transcript:
+                if _m.get("role") in ("tool", "user") and isinstance(_m.get("content"), str):
+                    ledger.add_grounding(_m["content"])
         else:
             if history:
                 # Motor/viz agents need less history (repetitive commands confuse the model)
