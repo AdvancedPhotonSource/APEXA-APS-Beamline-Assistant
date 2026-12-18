@@ -314,7 +314,18 @@ def remote_midas_command(bare: str, record: Optional[Dict[str, Any]]) -> str:
     or `source .../.venv/bin/activate`) to a bare MIDAS command. Empty activate ⇒
     rely on the login-shell PATH."""
     activate = (record or {}).get("activate", "").strip()
-    return f"{activate} && {bare}" if activate else bare
+    if activate:
+        return f"{activate} && {bare}"
+    # No activate for this host: fall back to APEXA's configured MIDAS env when the
+    # remote can see it (APS homes are a shared mount). APPENDED to PATH, so a
+    # MIDAS the host already provides still wins. Without this, chutoro refused an
+    # FF run with `midas-pipeline: command not found` while the env sat on
+    # /home/beams, readable from it (2026-12-17).
+    mbin = os.environ.get("APEXA_MIDAS_BIN", "").strip().rstrip("/")
+    if mbin:
+        q = shlex.quote(mbin)
+        return f'if [ -d {q} ]; then export PATH="$PATH:"{q}; fi; {bare}'
+    return bare
 
 
 def _truthy(val: Optional[str]) -> Optional[bool]:

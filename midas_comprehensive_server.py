@@ -1260,7 +1260,9 @@ async def run_ff_hedm_full_workflow(
                    file's RawFolder/FileStem/StartNr/EndNr (the usual path), or if
                    detectors_json is provided for a multi-detector run.
         n_cpus: CPU cores. 0 (default) = automatic: a quarter of the analysis
-                host's cores, between 4 and 32. Pass a number to override.
+                host's cores, between 4 and 32. -1 = every idle core on the run
+                host (cores minus load) — use it when the user asks for max
+                cores. Pass a number to override.
         start_layer: First layer number (default 1).
         end_layer: Last layer number (default 1 = single layer).
         indexer_backend: "c-omp" (default; the bundled OpenMP binary). This is the
@@ -1903,7 +1905,7 @@ async def run_pf_hedm_workflow(
         n_scans: Number of scan positions.
         scan_step_um: Y-step between scan positions in µm.
         beam_size_um: Beam half-width in µm (used for scan-position filter).
-        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         device: "cpu", "cuda", or "mps".
         indexer_backend: "c-omp" (default; only backend current MIDAS accepts —
                          "python" was removed per handbook rule 10b and is rejected).
@@ -2337,7 +2339,7 @@ async def run_nf_hedm_reconstruction(
                     auto-strips them into a sanitized copy before running.
         result_folder: Output dir (overrides OutputDirectory in params).
                        Per-layer outputs go into <result_folder>/LayerNr_<N>/.
-        n_cpus: CPU cores for image processing and orientation fitting. 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: CPU cores for image processing and orientation fitting. 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         device: "auto" (CUDA if available, else CPU), "cpu", "cuda".
         ff_seed_orientations: Seed loop 0 from an FF-HEDM Grains.csv instead of
                     the packaged seedOrientations cache (default False = cache).
@@ -2635,7 +2637,7 @@ async def refine_nf_parameters(
                      single-point at row_nr).
         row_nr: Voxel index for single-point refinement (ignored when
                 multi_point=True). Default 0.
-        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: CPU cores. 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         device: "auto", "cpu", or "cuda". Default "auto".
         objective: "hard" (FracOverlap, C-parity — recommended) or "soft"
                    (L-BFGS). Only used when multi_point=True.
@@ -3119,7 +3121,7 @@ async def run_forward_simulation(
             (X Y Z Eul1 Eul2 Eul3, degrees), .vtk, or .bin (written as InFileName).
         param_file: Parameters.txt with geometry/detector/material keywords.
         output_prefix: Base name for outputs (written as OutFileName).
-        n_cpus: CPU threads for the simulation (manual's required 2nd argument;. 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: CPU threads for the simulation (manual's required 2nd argument;. 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
             best set to the machine's physical core count). Default 4.
         compressed: Retained for back-compat; the non-compressed binary was
             archived in v11, so this always uses ForwardSimulationCompressed.
@@ -3316,7 +3318,7 @@ async def run_nf_forward_simulation(
             RADIANS (manual §2.3); the code converts to degrees internally.
         output_prefix: Base name. Produces `<prefix>`, `<prefix>.bin`,
             `SpotsInfo.bin`, `SimulatedSpots.csv`, and (WriteImage 1) `<prefix>.zip`.
-        n_cpus: OpenMP threads (optional 4th arg; manual default 1). 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: OpenMP threads (optional 4th arg; manual default 1). 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         host: Force a specific exec host; normally unset.
 
     Returns:
@@ -4558,7 +4560,7 @@ async def midas_integrate_2d_to_1d(
         calibration_file: MIDAS parameter file (refined_MIDAS_params*.txt). Auto-detected if omitted.
         dark_file: Optional dark field image for background subtraction
         result_folder: Output directory (default: <image_dir>/integration)
-        n_cpus: OMP threads for IntegratorZarrOMP (default: 4). 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: OMP threads for IntegratorZarrOMP (default: 4). 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         convert_files: Convert input to Zarr before integrating (default: True)
         bright_file: Optional bright/flat-field image; integrated profiles embedded under processed/bright/ in zarr (v11, issue #20)
         csv_output: Also export per-frame lineouts and REtaMap as CSVs (v11, issue #23)
@@ -8756,7 +8758,7 @@ async def midas_batch_integrate(
         end_frame: Last frame number to process
         result_folder: Output directory for results (default: ./integration_results)
         map_detector: Enable detector mapping for multi-panel detectors (default: True)
-        num_cpus: Number of CPU cores for parallel processing (default: 10). 0 (default) = automatic, chosen from the host's cores.
+        num_cpus: Number of CPU cores for parallel processing (default: 10). 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         num_frame_chunks: Number of chunks to divide frames into (default: 10)
         convert_files: Convert files to MIDAS analysis format (default: True)
         write_mat: Write MATLAB .mat files (default: False, saves disk space)
@@ -11530,7 +11532,7 @@ async def run_gsas_refinement(
         two_theta_limits: Optional 2θ limits in degrees as [LOW, HIGH] (default: full range)
         no_atoms: Skip atomic position / thermal parameter refinement (default: False)
         no_export: Skip CIF and CSV exports after refinement (default: False)
-        n_cpus: Number of parallel workers (legacy path only; default: 8). 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: Number of parallel workers (legacy path only; default: 8). 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         instprm_file: Optional .instprm file for GSAS-II instrument parameters
         robust: Use APEXA robust driver with NaN filter + calibrant cell fix (default: True)
         wavelength_A: X-ray wavelength in Angstroms — used by robust driver to
@@ -11879,7 +11881,7 @@ async def run_live_analysis(
         pva_ip: PVA server IP address (stream backend)
         output_dir: Output directory for refinement results (default: refinement/)
         dark_file: Dark field file for background subtraction
-        n_cpus: Number of CPUs for integration and refinement (default: 4). 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: Number of CPUs for integration and refinement (default: 4). 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         bkg_terms: Chebyshev background terms for GSAS-II (default: 6)
         two_theta_limits: Optional 2θ limits as [LOW, HIGH]
         no_atoms: Skip atomic position refinement (default: False)
@@ -14557,7 +14559,7 @@ async def run_ff_pipeline(
         zarr: Override zarr.zip path (auto-derived if omitted).
         detectors: Detector spec (e.g. "1" or "1,2,3,4" for Hydra).
         layers: Layer range, e.g. "1-1" or "1-3".
-        n_cpus: CPU thread count for non-GPU stages. 0 (default) = automatic, chosen from the host's cores.
+        n_cpus: CPU thread count for non-GPU stages. 0 (default) = automatic, chosen from the host's cores. -1 = every idle core (for 'use max cores').
         device: "auto" (default) | "cuda" | "cpu" | "mps". "auto" resolves to
             "cuda" only when a real CUDA GPU is present, else "cpu" — never
             "mps" here (this pipeline uses float64, which MPS can't do, so mps
