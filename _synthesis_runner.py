@@ -1137,8 +1137,23 @@ def make_live_estimator(cal: Dict[str, Any], d: np.ndarray):
         if isinstance(v, (int, float)) and k not in ("reduced chi^2", "<T>, C"):
             P.add(k, value=float(v))
     td = Path(tempfile.mkdtemp(prefix="apexa_live_"))
-    for ph, src in cal["cif_files"].items():
-        (td / f"{ph}.CIF").symlink_to(Path(src).resolve())
+    missing = [ph for ph in cal["phases"] if not Path(cal["cif_files"].get(ph, "")).is_file()]
+    for ph in cal["phases"]:
+        if ph not in missing:
+            (td / f"{ph}.CIF").symlink_to(Path(cal["cif_files"][ph]).resolve())
+    if missing:
+        # a calibration copied to another host: the recorded absolute CIF paths are gone,
+        # so look for the CIFs inside (or beside) the calibration folder instead
+        fit_dir = Path(cal["fit_dir"])
+        for root in (fit_dir, fit_dir.parent):
+            try:
+                _cif_shim(root, missing, td)
+                break
+            except FileNotFoundError:
+                continue
+        else:
+            raise FileNotFoundError(f"CIFs for {missing} not found at their recorded paths or "
+                                    f"in {fit_dir}; copy them into the calibration folder")
     gm = G.Gemmi(); gm.dir = str(td); gm.verbose = 0; gm.trace = {"d": d, "y": None}
     gm.SD = any(k.startswith("zeta") for k in cal["params"])
     with contextlib.redirect_stdout(io.StringIO()):
