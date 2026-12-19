@@ -309,17 +309,89 @@ def template_seed(repo: Path) -> str:
     return tpl.read_text(encoding="utf-8")
 
 
+_RULE = "# " + "=" * 78
+SETTINGS_HEADER = (
+    _RULE,
+    "#  YOUR ACTIVE SETTINGS",
+    "#  APEXA reads these lines at startup. Edit them here, or rerun ./setup_user.sh.",
+    "#  To turn on a setting from the reference below, copy its line up here.",
+    _RULE,
+)
+SETTINGS_FOOTER = (
+    _RULE,
+    "#  END OF ACTIVE SETTINGS",
+    "#  Everything below is reference: what each setting does, with commented-out",
+    "#  examples. Nothing below takes effect unless it is uncommented.",
+    _RULE,
+)
+SETTINGS_END = SETTINGS_FOOTER[1]
+
+
 def env_text(original: str, updates: dict[str, str], removed=()) -> str:
-    """Preserve unrelated settings/comments, including quoted multiline values."""
+    """Rewrite .env with every active setting in one block at the TOP.
+
+    Setup used to append new keys after ~700 lines of documentation, so an operator
+    could not see what was actually set. Now active lines (including quoted multiline
+    values and `export KEY=` lines) are gathered, in their existing order, between two
+    marker lines at the top; updates replace a key in place or join the end of the
+    block; comments, blank lines and commented-out examples stay below as reference.
+    Idempotent: markers from a previous run are recognised and not duplicated.
+    """
     replaced = set(updates) | set(removed)
-    kept = "".join(item.original.string for item in parse_stream(io.StringIO(original))
-                   if item.key not in replaced)
-    if kept and not kept.endswith("\n"):
-        kept += "\n"
+    head_text, rest = "", original
+    hdr, ftr = "\n".join(SETTINGS_HEADER), "\n".join(SETTINGS_FOOTER)
+    if original.startswith(hdr) and ftr in original:
+        cut = original.index(ftr) + len(ftr)
+        head_text, rest = original[:cut], original[cut:]   # our own block, by position
+    settings: dict[str, str] = {}          # key -> line; a repeated key keeps its LAST line
+    reference: list[str] = []
+
+    def collect(text_block: str, keep_comments: bool):
+        for item in parse_stream(io.StringIO(text_block)):
+            text = item.original.string
+            if item.key is None:
+                if keep_comments:
+                    reference.append(text)
+            elif item.key not in replaced:
+                settings.pop(item.key, None)    # dotenv: the last occurrence wins
+                text = text.lstrip("\n")           # the parser attaches preceding blank lines
+                settings[item.key] = text if text.endswith("\n") else text + "\n"
+
+    collect(head_text, keep_comments=False)    # the managed block's own comments are regenerated
+    collect(rest, keep_comments=True)
     for key, value in updates.items():
         quoted = value.replace("\\", "\\\\").replace("'", "\\'")
-        kept += f"{key}='{quoted}'\n"
-    return kept
+        settings[key] = f"{key}='{quoted}'\n"
+    body = "".join(reference).lstrip("\n")
+    if body and not body.endswith("\n"):
+        body += "\n"
+    block = "".join(settings.values()) or "# (none yet)\n"
+    head = ("\n".join(SETTINGS_HEADER) + "\n\n" + block + "\n"
+            + "\n".join(SETTINGS_FOOTER) + "\n")
+    return head + ("\n\n" + body if body else "")
+
+
+def tidy_env(path: Path) -> int:
+    """Reorganise an existing .env (settings on top) without changing any value."""
+    from dotenv import dotenv_values
+    if not path.exists():
+        print(f"No {path} to tidy.")
+        return 1
+    original = path.read_text(encoding="utf-8")
+    new = env_text(original, {})
+    if dict(dotenv_values(stream=io.StringIO(new))) != dict(dotenv_values(stream=io.StringIO(original))):
+        print("Refusing to tidy: the result would change a value. .env left untouched.", file=sys.stderr)
+        return 1
+    if new == original:
+        print(f"{path} is already tidy.")
+        return 0
+    backup = path.with_name(path.name + ".bak")
+    backup.write_text(original, encoding="utf-8")
+    staged = prepare_env(path, new)
+    os.replace(staged, path)
+    n = len(dotenv_values(stream=io.StringIO(new)))
+    print(f"Tidied {path}: {n} active setting line(s) now at the top. Previous file: {backup}")
+    return 0
 
 
 def prepare_env(path: Path, text: str) -> Path:
@@ -510,8 +582,11 @@ def main():
     mode.add_argument("--options", action="store_true", help="List mechanisms without login or configuration changes")
     mode.add_argument("--mcp-config", choices=("codex", "claude"), help="Print credential-free MCP config for an official subscription client")
     mode.add_argument("--serve-mcp", choices=CLIENT_SERVERS, help=argparse.SUPPRESS)
+    mode.add_argument("--tidy-env", action="store_true", help="Move every active setting in .env to the top (values unchanged; keeps .env.bak)")
     args = parser.parse_args()
     try:
+        if args.tidy_env:
+            return tidy_env(ROOT / ".env")
         if args.options:
             show_options()
             return 0
