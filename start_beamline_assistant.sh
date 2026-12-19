@@ -14,6 +14,16 @@ export NUMEXPR_MAX_THREADS=10
 # Change to script directory
 cd "$(dirname "$0")"
 
+# Per-host environment. Hosts sharing this home directory share .venv, but an
+# offline host on an older OS can't use one built elsewhere and `uv run` would try
+# to rebuild it from the internet. scripts/build_host_env.sh <host> (run on an
+# internet host) builds .venv-<host>; when it exists, use it and stay offline.
+_apexa_host="$(hostname -s 2>/dev/null || hostname)"
+if [ -z "$UV_PROJECT_ENVIRONMENT" ] && [ -d ".venv-$_apexa_host" ]; then
+    export UV_PROJECT_ENVIRONMENT=".venv-$_apexa_host"
+    export UV_OFFLINE=1
+fi
+
 # ── Screen recording (on by default; opt out with APEXA_NO_SCREENLOG=1) ────────
 # Record the ENTIRE terminal session verbatim — narration, ▸ tool markers,
 # APEXA: replies, and any traceback — to a timestamped file, so there is always a
