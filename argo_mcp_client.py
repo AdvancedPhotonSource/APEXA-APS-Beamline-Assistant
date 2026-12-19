@@ -1643,8 +1643,13 @@ class APEXAClient:
         and is the correct fallback on every OS.
         """
         if script_path.endswith('.py'):
-            _cands = [Path(".venv/Scripts/python.exe"),
-                      Path(".venv/bin/python3"), Path(".venv/bin/python")]
+            # UV_PROJECT_ENVIRONMENT: a per-host env (.venv-<host>, set by
+            # start_beamline_assistant.sh) on hosts that share this directory but
+            # can't run the default .venv. Spawning servers from .venv there loads
+            # binaries built for another OS (GLIBC_2.30 not found on RHEL 8).
+            _env = Path(os.environ.get("UV_PROJECT_ENVIRONMENT") or ".venv")
+            _cands = [_env / "Scripts" / "python.exe",
+                      _env / "bin" / "python3", _env / "bin" / "python"]
             _vp = next((p for p in _cands if p.exists()), None)
             return str(_vp) if _vp else sys.executable
         return "node"
