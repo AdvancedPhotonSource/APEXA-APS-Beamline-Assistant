@@ -36,7 +36,8 @@ if [ -n "$_relay" ] && [ -z "$HTTPS_PROXY" ] && command -v curl >/dev/null 2>&1 
     if ! (exec 3<>"/dev/tcp/127.0.0.1/$_port") 2>/dev/null; then
         ssh -f -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
             -o StrictHostKeyChecking=accept-new -D "127.0.0.1:$_port" "$_relay" \
-            || echo "⚠ Argo relay: could not open an SSH tunnel to $_relay (key-based SSH needed)"
+            </dev/null >/dev/null 2>>"$HOME/.apexa/argo_relay.log" \
+            || echo "⚠ Argo relay: could not open an SSH tunnel to $_relay (key-based SSH needed; see ~/.apexa/argo_relay.log)"
     fi
     export HTTPS_PROXY="socks5h://127.0.0.1:$_port"
     export NO_PROXY="localhost,127.0.0.1"
