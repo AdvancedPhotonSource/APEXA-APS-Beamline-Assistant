@@ -435,10 +435,33 @@ def find_midas_installation() -> Path:
             print(f"  MIDAS: {selected}", file=sys.stderr)
         return selected
 
-    # No valid installation found
-    print("❌ No valid MIDAS installation found. "
-          "Clone https://github.com/marinerhemant/MIDAS and set MIDAS_PATH.", file=sys.stderr)
+    # No source clone. That is the normal deployment when the pip midas-suite is
+    # configured (APEXA_MIDAS_BIN): every typed tool runs from it, and only forward
+    # simulation and the legacy AutoCalibrateZarr engine need a clone. Say which
+    # MIDAS is in use instead of a red error that operators read as "MIDAS is broken".
+    global _PIP_MIDAS_BIN
+    _PIP_MIDAS_BIN = _pip_midas_bin()
+    if _PIP_MIDAS_BIN:
+        print(f"  MIDAS: pip suite at {_PIP_MIDAS_BIN} (no source clone: forward "
+              f"simulation and the legacy calibration engine are unavailable)", file=sys.stderr)
+    else:
+        print("❌ No MIDAS found: APEXA_MIDAS_BIN is unset or has no midas-pipeline, and no "
+              "source clone was found. Set APEXA_MIDAS_BIN to a midas-suite env's bin/ "
+              "(see .env.template) or MIDAS_PATH to a built clone.", file=sys.stderr)
     return Path.home() / ".MIDAS"
+
+
+_PIP_MIDAS_BIN = ""
+
+
+def _pip_midas_bin() -> str:
+    """APEXA_MIDAS_BIN when it holds a usable midas-pipeline, else ""."""
+    pinned = os.environ.get("APEXA_MIDAS_BIN", "").strip()
+    if not pinned:
+        return ""
+    exe = Path(pinned).expanduser() / "midas-pipeline"
+    ok = _probe_within(lambda: exe.exists(), _fs_probe_timeout())
+    return str(Path(pinned).expanduser()) if ok else ""
 
 # MIDAS installation paths
 MIDAS_ROOT = find_midas_installation()
@@ -494,7 +517,7 @@ def _resolve_detector_preset(name_or_alias: str):
     return None, sorted(presets.keys())
 
 _autocal_script = MIDAS_UTILS / "AutoCalibrateZarr.py"
-if not _autocal_script.exists():
+if not _autocal_script.exists() and not _PIP_MIDAS_BIN:
     # Not fatal: only the legacy engine uses this script. The canonical v2 recipe,
     # the in-process native engine and the pip console script all run from the pip
     # midas-suite with no repo clone.
