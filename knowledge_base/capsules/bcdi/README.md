@@ -98,7 +98,7 @@ check_bcdi_environment(host="")   # versions, scripts, beamline modules, GPUs, d
 | 4 | Preprocess (beamline + standard) | `run_bcdi(steps="preprocess")` | ROI, corrections and binning set what phasing sees |
 | 5 | Phase on a GPU | `run_bcdi(steps="reconstruct")` | the expensive step |
 | 6 | Post-process: VTK, strain | `run_bcdi(steps="postprocess")` | needs the geometry to be right |
-| 7 | Summarize and report | `summarize_bcdi_run`, `generate_run_report` | the error curve, support and weights decide whether to trust it |
+| 7 | Summarize and report | `summarize_bcdi_run`, `generate_run_report` | the error curve, support and weights decide whether to trust it; the report prints the full recipe (conf files, per-peak geometry, `apexa_bcdi_log.json`: build, host, env, commands, every value APEXA changed) because phasing is sensitive to its parameters and can stop in a local minimum, and draws a shaded 3D isosurface coloured by phase or u (ParaView's Contour + colour-by, offline) |
 
 ## Sibling doc sets
 

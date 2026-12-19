@@ -592,6 +592,143 @@ def _planes_through(vol: np.ndarray, c):
             (vol[:, :, c[2]], "axis 0 → , axis 1 ↓", f"axis 2 = {c[2]}")]
 
 
+def _bcdi_recipe(run: Path, result_dirs) -> List[Dict[str, str]]:
+    """The recipe that produced the reconstruction, verbatim: phase retrieval is sensitive
+    to its parameters and can stop in a local minimum, so the exact configuration, the
+    commands, the build and every value APEXA changed travel with the figures."""
+    import json
+    out: List[Dict[str, str]] = []
+    conf = run / "conf"
+    order = ["config", "config_instr", "config_prep", "config_data", "config_rec", "config_mp", "config_disp"]
+    names = [n for n in order if (conf / n).is_file()]
+    names += sorted(p.name for p in conf.glob("config_rec_*") if p.is_file()) if conf.is_dir() else []
+    for n in names:
+        out.append({"section": "Recipe", "title": f"conf/{n}",
+                    "text": (conf / n).read_text(errors="replace").strip()})
+    for g in sorted(run.glob("mp_*/geometry")):
+        out.append({"section": "Recipe", "title": f"{g.parent.name}/geometry",
+                    "note": "per-peak geometry used by the multi-peak fit",
+                    "text": g.read_text(errors="replace").strip()})
+    log = run / "apexa_bcdi_log.json"
+    if log.is_file():
+        try:
+            hist = json.loads(log.read_text())
+        except Exception:
+            hist = []
+        lines = []
+        for ev in hist if isinstance(hist, list) else []:
+            lines.append(f"[{ev.get('time')}] {ev.get('event')}"
+                         + (f"  status={ev['status']}" if ev.get("status") else "")
+                         + f"  host={ev.get('host')}")
+            b = ev.get("build") or {}
+            if b.get("versions"):
+                lines.append("  build: " + ", ".join(f"{k} {v}" for k, v in b["versions"].items()))
+            if b.get("python"):
+                lines.append(f"  python: {b['python']}")
+            if ev.get("request"):
+                lines.append("  request: " + ", ".join(f"{k}={v}" for k, v in ev["request"].items()))
+            if ev.get("env"):
+                lines.append("  env: " + " ".join(f"{k}={v}" for k, v in ev["env"].items()))
+            if ev.get("steps_run"):
+                lines.append(f"  steps: {', '.join(ev['steps_run'])}"
+                             + (f"  (skipped: {', '.join(ev['steps_skipped'])})" if ev.get("steps_skipped") else ""))
+            for c in ev.get("commands") or []:
+                lines.append(f"  $ {c.get('command')}    rc={c.get('rc')}  {c.get('elapsed_s')} s")
+            for n in ev.get("apexa_changes") or []:
+                lines.append(f"  APEXA: {n}")
+            for t in ev.get("traps") or []:
+                lines.append(f"  lint: {t}")
+            if ev.get("failed_step"):
+                lines.append(f"  failed at {ev['failed_step']}: {ev.get('stderr_tail', '')[-300:]}")
+        if lines:
+            out.append({"section": "Recipe", "title": "How APEXA ran it",
+                        "note": "apexa_bcdi_log.json: build, host, environment, commands, and "
+                                "every value APEXA changed or derived",
+                        "text": "\n".join(lines)})
+    else:
+        out.append({"section": "Recipe", "title": "How it was run",
+                    "note": "no apexa_bcdi_log.json",
+                    "text": "This experiment was not set up or run through APEXA's BCDI tools, so "
+                            "the build, commands and GPU are not recorded. The conf/ files above "
+                            "are the recipe as written."})
+    for d in result_dirs:
+        d = Path(d)
+        rel = d.relative_to(run).as_posix() if d.is_relative_to(run) else d.name
+        for name, note in (("ranks.txt", "GA: rank and metrics of every seed in every generation"),
+                           ("metrics.txt", "metrics of the reconstruction kept")):
+            f = d / name
+            if f.is_file():
+                out.append({"section": "Recipe", "title": f"{rel}/{name}", "note": note,
+                            "text": f.read_text(errors="replace").rstrip()[:20000]})
+    return out
+
+
+def _surface_render(amp: np.ndarray, col: np.ndarray, *, frac: float = 0.3, sigma: float = 1.0,
+                    elev: float = 20.0, azim: float = 30.0, clip: bool = False):
+    """A shaded isosurface of ``amp`` coloured by ``col`` at the surface, seen from
+    (elev, azim): what ParaView's Contour + colour-by gives, computed with numpy/scipy so
+    it renders offline. Returns (value at surface, Lambert shade, hit mask)."""
+    from scipy import ndimage
+    a = ndimage.gaussian_filter(np.asarray(amp, float), sigma) if sigma else np.asarray(amp, float)
+    thr = frac * float(a.max())
+    m = np.isfinite(col)
+    c = np.where(m, col, 0.0)
+    w = m.astype(float)
+
+    def rot(v):
+        v = ndimage.rotate(v, azim, axes=(1, 2), reshape=True, order=1, mode="constant")
+        return ndimage.rotate(v, elev, axes=(0, 2), reshape=True, order=1, mode="constant")
+    a, c, w = rot(a), rot(c), rot(w)
+    if clip:   # cut away the half nearest the viewer: the cut face shows the interior
+        a[:, :, : a.shape[2] // 2] = 0.0
+    mask = a > thr
+    hit = mask.any(axis=2)
+    depth = np.argmax(mask, axis=2).astype(float)
+    ii, jj = np.nonzero(hit)
+    kk = depth[ii, jj].astype(int)
+    val = np.full(hit.shape, np.nan)
+    acc = np.zeros(len(ii))
+    wt = np.zeros(len(ii))
+    for dk in range(3):   # a few voxels inward, where the colour field is defined
+        k = np.minimum(kk + dk, a.shape[2] - 1)
+        acc += c[ii, jj, k]
+        wt += w[ii, jj, k]
+    val[ii, jj] = np.where(wt > 0.5, acc / np.maximum(wt, 1e-12), np.nan)
+    far = float(depth[hit].max()) if hit.any() else 0.0
+    d = ndimage.gaussian_filter(np.where(hit, depth, far), 0.7)
+    gy, gx = np.gradient(d)
+    n = np.stack([-gx, -gy, np.ones_like(gx)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    shade = 0.35 + 0.65 * np.clip(n @ np.array([-0.45, -0.45, 0.77]), 0, 1)
+    return val, shade, hit
+
+
+def _surface_plate(Plate, plt, _png, amp, cols, labels, key, title, subtitle):
+    """One row per colour field: two views of the surface and one cut at the centre."""
+    import matplotlib as mpl
+    views = [(20, 30, False, "view 1"), (20, 120, False, "view 2"), (20, 30, True, "view 1, cut at centre")]
+    fig, axes = plt.subplots(len(cols), 3, figsize=(10.2, 3.3 * len(cols)), squeeze=False)
+    cmap = mpl.colormaps["RdBu_r"]
+    for r, (col, lab) in enumerate(zip(cols, labels)):
+        fin = col[np.isfinite(col)]
+        lim = float(np.percentile(np.abs(fin), 99)) if fin.size else 1.0
+        norm = mpl.colors.Normalize(-lim, lim)
+        for j, (el, az, cl, vt) in enumerate(views):
+            val, shade, hit = _surface_render(amp, col, elev=el, azim=az, clip=cl)
+            rgb = cmap(norm(np.nan_to_num(val)))[..., :3] * shade[..., None]
+            grey = np.isnan(val) & hit
+            rgb[grey] = 0.75 * shade[grey, None]
+            rgba = np.dstack([rgb, hit.astype(float)])
+            ax = axes[r, j]
+            ax.imshow(np.transpose(rgba, (1, 0, 2)), origin="lower", interpolation="bilinear")
+            ax.set_axis_off()
+            if r == 0:
+                ax.set_title(vt, fontsize=8)
+        fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axes[r].tolist(),
+                     label=lab, shrink=0.85)
+    return Plate(key=key, title=title, subtitle=subtitle, png_b64=_png(fig))
+
+
 def bcdi_plates(run_dir: str):
     """cohere experiment: ``results_phasing*/`` with metrics.txt or errors.txt
     (single peak: image.npy complex; multi-peak: shared_density + shared_u1..3).
@@ -738,6 +875,21 @@ def bcdi_plates(run_dir: str):
                          + ("; phase and u relative to their median inside the crystal" if len(rows) > 1 else ""),
                 png_b64=_png(fig)))
             r.setdefault("crystal_box_voxels", [s.stop - s.start for s in box])
+            try:
+                amp_c = np.asarray(rows[0][0])[box]
+                cols = [np.asarray(v)[box] for v, _, _, _ in rows[1:]]
+                labs = [lab for _, lab, _, _ in rows[1:]]
+                if cols:
+                    plates.append(_surface_plate(
+                        Plate, plt, _png, amp_c, cols, labs, f"bcdi_3d_{rel}",
+                        "Crystal surface, 3D",
+                        f"{rel} · isosurface at 30 % of the maximum {rows[0][1]} after a 1-voxel "
+                        "Gaussian smooth, coloured by " + ", ".join(labs) + " at the surface; "
+                        "right: the same view cut at the centre to show the interior "
+                        "(ParaView's Contour + colour-by, drawn offline)"))
+            except Exception as e:  # noqa: BLE001
+                finds.append(Finding(title="3D surface not drawn", body=f"{type(e).__name__}: {e}",
+                                     severity="warn", tag="bcdi"))
 
         # 5. multi-peak weights, labelled by hkl
         pw = d / "peak_weights.txt"
@@ -778,7 +930,8 @@ def bcdi_plates(run_dir: str):
     return plates, finds, tiles, {
         "verdict_note": f"{len(dirs)} cohere reconstruction(s)"
                         + (f", {len(ctx['hkls'])} peaks" if ctx["multipeak"] else ""),
-        "title": title, "subtitle": sub, "header_pairs": ctx["pairs"]}
+        "title": title, "subtitle": sub, "header_pairs": ctx["pairs"],
+        "appendix": _bcdi_recipe(run, dirs)}
 
 
 def bcdi_fringe_plates(run_dir: str):

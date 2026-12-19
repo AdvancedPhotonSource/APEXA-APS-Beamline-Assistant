@@ -48,6 +48,7 @@ export interface ReportData {
   actions?: Action[]
   plates?: Plate[]
   logbook?: Logbook
+  appendix?: { section?: string; title: string; text: string; note?: string }[]
   provenance?: { name: string; status?: string; elapsed_s?: number | string }[]
   verdict?: 'pass' | 'look' | 'fail' | 'unknown'
   verdict_note?: string
@@ -295,6 +296,35 @@ export function ReportView({ data }: { data: ReportData }) {
           ))}
         </Section>
       )}
+
+      {!!d.appendix?.length && Array.from(new Set(d.appendix.map(a => a.section || 'Appendix'))).map(sec => {
+        const items = d.appendix!.filter(a => (a.section || 'Appendix') === sec)
+        return (
+          <Section key={sec} title={sec} kicker={`${items.length} items · verbatim`}>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {items.map((a, i) => (
+                <details key={i} style={{
+                  border: '1px solid var(--apexa-border)', borderRadius: 9,
+                  background: 'var(--apexa-surface)', padding: '8px 13px',
+                }}>
+                  <summary style={{
+                    cursor: 'pointer', fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12,
+                    color: dark ? TEAL_D : TEAL,
+                  }}>
+                    {a.title}
+                    {a.note && <span style={{ color: 'var(--apexa-text-muted)' }}>{` · ${a.note}`}</span>}
+                  </summary>
+                  <pre style={{
+                    margin: '8px 0 2px', fontSize: 11.5, whiteSpace: 'pre', overflowX: 'auto',
+                    fontFamily: 'ui-monospace, Menlo, monospace',
+                    color: 'var(--apexa-text-2, var(--apexa-text-muted))',
+                  }}>{a.text}</pre>
+                </details>
+              ))}
+            </div>
+          </Section>
+        )
+      })}
 
       {!!d.logbook?.entries?.length && (
         <Section title="Logbook" kicker={`${d.logbook.entries.length} most recent · verbatim`}>

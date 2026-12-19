@@ -7,6 +7,21 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI report — recipe and 3D surface (18 Dec 2026)
+- Phase retrieval is sensitive to its parameters and can stop in a local minimum
+  (M. Angelone), so the report now carries the recipe verbatim in a collapsible
+  **Recipe** section: every `conf/` file, each `mp_*/geometry`, GA `ranks.txt`,
+  `metrics.txt`, and **`apexa_bcdi_log.json`** — a new log that `setup_bcdi_experiment`
+  and `run_bcdi` append to (build versions, host, python, env such as `CUDA_PATH`,
+  each command with rc and elapsed time, and every value APEXA changed or derived).
+  A run made outside APEXA has no log, and the report says so instead of guessing.
+- New plate **Crystal surface, 3D**: isosurface at 30 % of the maximum amplitude after a
+  1-voxel Gaussian, coloured by phase (or u1–u3 for multi-peak), two views plus one cut
+  at the centre — the ParaView Contour + colour-by view, computed with numpy/scipy so it
+  renders offline.
+- `ReportSpec.appendix` is generic (`{section, title, text, note}`), rendered in both the
+  HTML report and the web UI (`ReportView.tsx`).
+
 ### BCDI — first end-to-end run on copland (18 Dec 2026)
 - Tested as s20hedm on copland against Mauricio Angelone's STO example
   `AGG_STO_gr9386_s2105_e5` (scan 356): raw `.lmd.h5` → beamline preprocess → standard

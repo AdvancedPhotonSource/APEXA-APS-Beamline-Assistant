@@ -95,6 +95,9 @@ class ReportSpec:
     plates: List[Plate] = field(default_factory=list)
     logbook: Dict[str, Any] = field(default_factory=dict)
     provenance: List[Dict[str, Any]] = field(default_factory=list)
+    # Verbatim text a reader needs to reproduce the run (config files, commands):
+    # [{"section": "Recipe", "title": "conf/config_rec", "text": "...", "note": ""}]
+    appendix: List[Dict[str, str]] = field(default_factory=list)
     verdict: str = "unknown"         # pass | look | fail | unknown
     verdict_note: str = ""
     source_path: str = ""
@@ -675,6 +678,8 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                         spec.subtitle = _meta["subtitle"]
                     if _meta.get("header_pairs") and not spec.header_pairs:
                         spec.header_pairs = [tuple(p) for p in _meta["header_pairs"]]
+                if _meta and _meta.get("appendix"):
+                    spec.appendix.extend(dict(a) for a in _meta["appendix"])
                 if stage == "run" and spec.verdict in ("unknown", "pass"):
                     spec.verdict = "look"
                     spec.verdict_note = (_meta or {}).get("verdict_note") or (
@@ -898,6 +903,21 @@ def render_html(spec: ReportSpec) -> str:
                    '<span class="k">unavailable</span></div>'
                    f'<div class="find warn"><p>{_e(lb["error"])}</p></div></section>')
 
+    apx_html = ""
+    groups: Dict[str, List[Dict[str, str]]] = {}
+    for a in spec.appendix or []:
+        groups.setdefault(str(a.get("section") or "Appendix"), []).append(a)
+    for sec, items in groups.items():
+        blocks = "".join(
+            '<details class="le apx">'
+            f'<summary class="lt">{_e(a.get("title"))}'
+            + (f' <span class="k">· {_e(a.get("note"))}</span>' if a.get("note") else "")
+            + f'</summary><pre class="cmd">{_e(a.get("text"))}</pre></details>'
+            for a in items)
+        apx_html += ('<section class="sec"><div class="sec-h">'
+                     f'<h2>{_e(sec)}</h2><span class="k">{len(items)} item(s) · verbatim</span></div>'
+                     f'<div class="logs">{blocks}</div></section>')
+
     prov = "".join(
         f'<li><code>{_e(p["name"])}</code> <span class="pstat">{_e(p.get("status"))}</span>'
         + (f' <span class="pel">{_e(p.get("elapsed_s"))}s</span>' if p.get("elapsed_s") not in (None, "") else "")
@@ -918,7 +938,7 @@ def render_html(spec: ReportSpec) -> str:
         acts=(f'<section class="sec"><div class="sec-h"><h2>What to do next</h2>'
               f'<span class="k">diagnosis → lever</span></div>'
               f'<div class="acts">{acts}</div></section>' if acts else ""),
-        logbook=lb_html,
+        logbook=apx_html + lb_html,
         plates=(f'<section class="sec"><div class="sec-h"><h2>Figures</h2>'
                 f'<span class="k">{len(spec.plates)} plates</span></div>{plates}</section>'
                if plates else ""),
@@ -976,6 +996,7 @@ h1{font-size:clamp(26px,4vw,42px);line-height:1.06;margin:.28em 0 .1em;letter-sp
 .copy{font-family:var(--mono);font-size:11.5px;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--teal-ink);cursor:pointer}
 .copy:hover{background:color-mix(in srgb,var(--teal) 12%,transparent)}
 .copy:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+details.apx>summary{cursor:pointer}details.apx .cmd{white-space:pre}
 .cmd{margin:10px 0 0;padding:11px 13px;background:var(--plate);border:1px solid var(--plate-line);border-radius:9px;font-family:var(--mono);font-size:12.5px;color:#16191c;white-space:pre-wrap;overflow-x:auto}
 .why{margin:9px 0 0;font-size:12.5px;color:var(--mut)}
 .logs{display:grid;gap:10px}

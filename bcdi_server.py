@@ -167,6 +167,34 @@ def _cuda_env(defects: Dict[str, Any], notes: List[str]) -> Dict[str, str]:
     return {}
 
 
+RUN_LOG = "apexa_bcdi_log.json"
+
+
+def _log_event(exp: Path, event: Dict[str, Any]) -> None:
+    """Append what APEXA did to the experiment's own log, so the report can print the
+    recipe that actually ran: build, host, GPU, CUDA_PATH, commands and every value APEXA
+    changed. Fail-open: a log that cannot be written never stops a run."""
+    try:
+        p = exp / RUN_LOG
+        hist = json.loads(p.read_text()) if p.is_file() else []
+        if not isinstance(hist, list):
+            hist = []
+        hist.append({"time": time.strftime("%Y-%m-%d %H:%M:%S"), **event})
+        p.write_text(json.dumps(hist, indent=1, default=str))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _build_summary(host: str) -> Dict[str, Any]:
+    e = _env(host)
+    if e.get("status") != "success":
+        return {"error": e.get("error")}
+    return {"python": e.get("python"), "source": e.get("source"),
+            "versions": {k: v for k, v in (e.get("versions") or {}).items()
+                         if k.startswith(("cohere", "cupy", "numpy"))},
+            "gpus": e.get("gpus")}
+
+
 def _peaks_prepared(exp: Path) -> List[str]:
     return sorted(p.name for p in exp.glob("mp_*")
                   if (p / "geometry").is_file() and (p / "phasing_data").is_dir())
@@ -377,6 +405,14 @@ async def setup_bcdi_experiment(
         (conf_dir / name).write_text(B.format_cohere_config(d))
 
     ver = await asyncio.to_thread(_runner, ["verify", str(exp)], host=host)
+    _log_event(exp, {"event": "setup_bcdi_experiment", "host": host or "local",
+                     "build": await asyncio.to_thread(_build_summary, host),
+                     "request": {"beamline": beamline, "scans": scans, "data_dir": data_dir,
+                                 "detector": detector, "energy_kev": energy_kev,
+                                 "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared)},
+                     "written": sorted(confs), "apexa_changes": notes,
+                     "traps": [f"{t['severity']}: {t['key']}" for t in traps],
+                     "cohere_verify": ver.get("status")})
     return fmt({"status": "success" if ver.get("status") == "success" else "warning",
                 "experiment_dir": str(exp), "written": sorted(confs),
                 "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
@@ -497,13 +533,19 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
             cmd = [f"{bindir}/{script}", str(exp)]
             if rec_id and script in ("cohere_reconstruction", "beamline_postprocess"):
                 cmd += ["--rec_id", rec_id]
+            tc = time.time()
             r = await asyncio.to_thread(_shell, cmd, host=host, timeout=int(timeout_s),
                                         env=cuda_env)
             entry = {"step": step, "command": " ".join(cmd), "rc": r.get("rc"),
+                     "elapsed_s": round(time.time() - tc, 1),
                      "stdout_tail": (r.get("stdout") or "")[-1500:],
                      "stderr_tail": (r.get("stderr") or "")[-1500:]}
             log.append(entry)
             if r.get("error") or r.get("rc") != 0:
+                _log_event(exp, {"event": "run_bcdi", "status": "error", "host": host or "local",
+                                 "failed_step": step, "env": cuda_env, "apexa_changes": notes,
+                                 "commands": [{k: e[k] for k in ("command", "rc", "elapsed_s")} for e in log],
+                                 "stderr_tail": (r.get("stderr") or "")[-600:]})
                 return fmt({"status": "error", "experiment_dir": str(exp), "failed_step": step,
                             "error": r.get("error") or f"{script} exited {r.get('rc')}",
                             "log": log, "bcdi_traps": traps, "notes": notes})
@@ -529,6 +571,12 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
                            "but did not write. Read log stdout before trusting this run.")
     if "reconstruct" in want and not stale:
         out["summary"] = B.summarize_results(exp)
+    _log_event(exp, {"event": "run_bcdi", "status": out["status"], "host": host or "local",
+                     "build": await asyncio.to_thread(_build_summary, host),
+                     "steps_run": want, "steps_skipped": skipped, "env": cuda_env,
+                     "rec_config": rec_name, "apexa_changes": notes,
+                     "commands": [{k: e[k] for k in ("command", "rc", "elapsed_s")} for e in log],
+                     "elapsed_s": out["elapsed_s"]})
     return fmt(out)
 
 

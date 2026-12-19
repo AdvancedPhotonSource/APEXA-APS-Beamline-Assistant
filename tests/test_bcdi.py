@@ -198,9 +198,49 @@ def test_report_provider_draws_bcdi_plates(tmp_path):
     np.save(exp / "results_phasing" / "image.npy",
             (rng.random((8, 8, 8)) * np.exp(1j * rng.random((8, 8, 8)))).astype(np.complex64))
     plates, finds, tiles, meta = bcdi_plates(str(exp))
-    assert {p.key.split("_")[1] for p in plates} == {"err", "obj", "w"}
+    assert {p.key.split("_")[1] for p in plates} >= {"err", "obj", "w"}
     assert any(t.key == "chi (final)" for t in tiles)
     assert meta["title"].startswith("BCDI")
+    # no APEXA run log: the recipe says so rather than inventing a build
+    assert any(a["title"] == "How it was run" for a in meta["appendix"])
+
+
+def test_bcdi_surface_render_is_a_shaded_isosurface():
+    pytest.importorskip("scipy")
+    from apexa_workflow_plates import _surface_render
+    z, y, x = np.mgrid[-10:11, -10:11, -10:11]
+    amp = (x**2 + y**2 + z**2 < 49).astype(float)
+    val, shade, hit = _surface_render(amp, y.astype(float), elev=0, azim=0)  # y lies in the image plane
+    assert 100 < hit.sum() < 400                     # a disc of radius ~7, not the whole array
+    assert np.nanmax(val) > 0 > np.nanmin(val)       # the colour field reaches the surface
+    assert shade[hit].max() > shade[hit].min()       # lit, not flat
+    _, _, hit_cut = _surface_render(amp, x.astype(float), elev=0, azim=0, clip=True)
+    assert hit_cut.sum() <= hit.sum()
+
+
+def test_bcdi_recipe_carries_conf_geometry_and_apexa_log(tmp_path):
+    import json
+    import apexa_report as R
+    exp = _results(tmp_path, low_peak=False)
+    (exp / "conf").mkdir(exist_ok=True)
+    (exp / "conf" / "config_rec").write_text('algorithm_sequence = "3* (20*ER+180*HIO)+20*ER"\n')
+    (exp / "mp_356_011").mkdir()
+    (exp / "mp_356_011" / "geometry").write_text("hkl = [0, 1, 1]\n")
+    (exp / "apexa_bcdi_log.json").write_text(json.dumps([{
+        "time": "2026-12-18T10:00:00", "event": "run_bcdi", "status": "success", "host": "copland",
+        "build": {"python": "/env/bin/python", "versions": {"cohere": "4.4.0"}},
+        "env": {"CUDA_PATH": "/usr/local/cuda-12.8"},
+        "commands": [{"command": "cohere_reconstruction x", "rc": 0, "elapsed_s": 12.0}],
+        "apexa_changes": ["CUDA_PATH set to the toolkit matching cupy's NVRTC"]}]))
+    spec = R.build_report({}, run_dir=str(exp), source_path=str(exp))
+    titles = [a["title"] for a in spec.appendix]
+    assert "conf/config_rec" in titles and "mp_356_011/geometry" in titles
+    log = next(a for a in spec.appendix if a["title"] == "How APEXA ran it")
+    assert "cohere 4.4.0" in log["text"] and "CUDA_PATH=/usr/local/cuda-12.8" in log["text"]
+    assert "APEXA: CUDA_PATH set" in log["text"] and "rc=0" in log["text"]
+    html = R.render_html(spec)
+    assert "algorithm_sequence" in html and "How APEXA ran it" in html
+    assert spec.to_dict()["appendix"]
 
 
 def test_bcdi_report_header_and_data_plate_from_conf(tmp_path):
@@ -345,6 +385,10 @@ def test_run_executes_steps_sets_gpu_and_reports_fresh_outputs(server, tmp_path)
     assert r["status"] == "success", r
     assert B.read_experiment_configs(exp)["config_rec"]["device"] == [1]
     assert r["fresh_outputs"]["reconstruct"] and r["summary"]["results"][0]["metrics"]["chi"] == 0.05
+    log = json.loads((exp / "apexa_bcdi_log.json").read_text())
+    assert [e["event"] for e in log] == ["setup_bcdi_experiment", "run_bcdi"]
+    assert log[-1]["status"] == "success" and log[-1]["commands"]
+    assert all("elapsed_s" in c for c in log[-1]["commands"])
 
 
 def test_run_reports_stale_when_nothing_is_written(server, tmp_path):

@@ -32,6 +32,9 @@ metadata:
 4. `run_bcdi(experiment_dir, steps="preprocess,reconstruct,postprocess")` — GPU picked
    by free memory. Re-lints first.
 5. `summarize_bcdi_run` then `generate_run_report(run_dir=experiment_dir)`.
+   The report carries the recipe verbatim (conf/, `mp_*/geometry`, `ranks.txt`,
+   `metrics.txt`, and `apexa_bcdi_log.json`, which setup and run append to) and a 3D
+   surface plate. A run outside APEXA's tools has no log, and the report says so.
 
 ### Config keys (cohere manual: `knowledge_base/capsules/bcdi/manual/config_*.rst`)
 | file | keys that matter first |
