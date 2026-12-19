@@ -982,7 +982,7 @@ def bcdi_fringe_plates(run_dir: str):
         plates.append(Plate(key=f"bcdi_fringes_{tag}", title="Fringes before phasing",
                             subtitle=f"{fp.name} · band-summed profiles through the peak, "
                                      f"frames {r.get('frames_summed')}; copper = minima "
-                                     f"≥ {B._MIN_SIG:g}σ (Poisson)",
+                                     f"≥ {(r.get('inputs') or {}).get('min_sigma', B._MIN_SIG):g}σ (Poisson)",
                             png_b64=_png(fig)))
         for key, lab in (("along_x", "D along x"), ("along_y", "D along y")):
             fm = r.get(key) or {}

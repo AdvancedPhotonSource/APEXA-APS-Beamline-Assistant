@@ -712,7 +712,7 @@ FF-HEDM reconstruction of the same sample. Requires a cohere env
    Detector motor positions for the BCDI detector are not computed.
    `estimate_bcdi_fringes` on a measured scan gives the crystal size along detector x, y
    and the rocking direction, and the pixels per fringe (phasing needs at least 2), from
-   band-summed profiles with minima at least 3σ above Poisson noise. Distance and pixel
+   band-summed profiles with minima at least 2σ (`min_sigma`) above Poisson noise. Distance and pixel
    size are never assumed.
 3. `setup_bcdi_experiment`: writes the cohere `conf/` files (single or multi-peak), runs
    cohere's verifier and the lint. **Energy and detector are required**; they are never

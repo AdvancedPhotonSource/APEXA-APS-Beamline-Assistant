@@ -537,11 +537,13 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
 # * frames inside the rocking-curve FWHM are summed and the lineout is a band,
 #   not a single pixel row: a photon-counting detector away from the peak holds
 #   0–3 counts per pixel, and minima of such a line are shot noise;
-# * a minimum counts only if it is ≥ 3σ below both neighbouring maxima, judged
+# * a minimum counts only if it is ≥ 2σ below both neighbouring maxima, judged
 #   after the Anscombe transform (Poisson → unit variance);
 # * an FFT of a crop is not used: its peaks follow the crop size.
 
-_MIN_SIG = 3.0        # minimum depth, in Poisson σ, for a fringe minimum
+# 2σ, not 3σ: the BCDI practice at 20-ID (M. Angelone, 18 Dec 2026) — 3σ rejected
+# fringes the beamline accepts. Per-call override: fringe_size(min_sigma=...).
+_MIN_SIG = 2.0        # minimum depth, in Poisson σ, for a fringe minimum
 
 
 def _anscombe(counts: np.ndarray) -> np.ndarray:
@@ -684,7 +686,7 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
                 omega_deg: Optional[np.ndarray] = None, wavelength_A: float = 0.0,
                 L_m: float = 0.0, two_theta_deg: float = 0.0, pixel_um: float = 0.0,
                 band_px: int = 2, roi_half_px: int = 20, window_px: int = 100,
-                peak_near_yx=None) -> Dict[str, Any]:
+                peak_near_yx=None, min_sigma: float = _MIN_SIG) -> Dict[str, Any]:
     """Crystal size from the fringes of one rocking scan (frames × rows × cols).
 
     Sizes are given only for inputs that were supplied; periods in pixels and
@@ -760,7 +762,8 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
                     "counts": [float(v) for v in rock], "peak_index": kpk,
                     "peak_at": float(w[kpk])},
         "inputs": {"wavelength_A": wavelength_A or None, "L_m": L_m or None,
-                   "two_theta_deg": two_theta_deg or None, "pixel_um": pixel_um or None},
+                   "two_theta_deg": two_theta_deg or None, "pixel_um": pixel_um or None,
+                   "min_sigma": float(min_sigma)},
     }
     if fw:
         res["rocking"]["fwhm"] = fw[0]
@@ -774,7 +777,7 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
     for name, axis, label in (("along_x", 1, "detector columns (x)"),
                               ("along_y", 0, "detector rows (y)")):
         prof, ctr, lo = band(axis)
-        fm = fringe_minima(prof, ctr)
+        fm = fringe_minima(prof, ctr, sig=min_sigma)
         fm["profile"] = [None if not np.isfinite(v) else float(v) for v in prof]
         fm["profile_start_px"] = int(lo)
         fm["direction"] = label
@@ -786,7 +789,7 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
     # rocking direction: fringes if resolved, else the FWHM as a lower bound
     rk = res["rocking"]
     if w_unit == "deg":
-        rf = fringe_minima(rock, kpk)
+        rf = fringe_minima(rock, kpk, sig=min_sigma)
         rk["fringes"] = {k: v for k, v in rf.items() if k != "peak_counts"}
         if two_theta_deg and wavelength_A:
             s = math.sin(math.radians(two_theta_deg / 2))

@@ -576,3 +576,17 @@ def test_peak_candidates_merges_a_flat_top():
     img[45, 10] = 0.0
     _, peaks = B.peak_candidates(img, size=1, border=0)
     assert len(peaks) == 1
+
+
+def test_fringe_minimum_threshold_is_two_sigma():
+    # one dip 2.5 σ deep (Anscombe units) on each side of a central lobe
+    x = np.arange(41)
+    a = np.full(41, 40.0)
+    a[20] = 60.0
+    for m in (14, 26):
+        a[m] = 40.0 - 2.5
+    counts = (a / 2.0) ** 2 - 0.375              # inverse Anscombe
+    two = B.fringe_minima(counts, 20)
+    assert two["significance_sigma"] == 2.0 and {14, 26} <= set(two["minima_px"])
+    three = B.fringe_minima(counts, 20, sig=3.0)
+    assert not ({14, 26} & set(three["minima_px"]))

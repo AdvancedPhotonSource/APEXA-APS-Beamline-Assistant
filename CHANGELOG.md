@@ -7,6 +7,12 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI fringe gate: minima at 2σ, not 3σ (18 Dec 2026)
+- A fringe minimum now counts at ≥ 2σ (Poisson, Anscombe units) below both neighbouring
+  maxima, the 20-ID BCDI practice (M. Angelone); 3σ rejected fringes the beamline
+  accepts. `estimate_bcdi_fringes(min_sigma=...)` overrides it per run; the value used is
+  in the result's `inputs` and in the report's fringe plate.
+
 ### BCDI setup builds the cohere config from the scan file (18 Dec 2026)
 - The first dec26 trial (gr50158 scan 519) recovered from six failures by hand. Four
   came from the scan file layout, so `setup_bcdi_experiment` now reads the file itself

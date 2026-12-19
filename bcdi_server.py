@@ -676,14 +676,15 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
                                 detector_xyz_mm: Optional[List[float]] = None,
                                 two_theta_deg: float = 0.0, pixel_um: float = 0.0,
                                 band_px: int = 2, output_dir: str = "",
-                                peak_near_yx: Optional[List[int]] = None) -> str:
+                                peak_near_yx: Optional[List[int]] = None,
+                                min_sigma: float = 2.0) -> str:
     """Crystal size from the fringes of one BCDI rocking scan, before phasing.
 
     Use this — not an FFT in run_command — to answer "how big is the crystal" or
     "are the fringes oversampled". It masks hot pixels from the dark and from pixels
     bright through the whole scan (never from a frame's own brightness, which masks
     the peak), sums the frames inside the rocking-curve FWHM, takes band-summed
-    profiles through the peak along detector x and y, and keeps only minima ≥ 3σ of
+    profiles through the peak along detector x and y, and keeps only minima ≥ 2σ (min_sigma) of
     Poisson noise. Size D = λL/(period_px·pixel) per direction; rocking direction
     D = λ/(2·sinθ·Δω). Also reports pixels per fringe (phasing needs ≥ 2) and the
     largest phaseable size λL/(2p) — a detector limit, not a crystal size.
@@ -706,6 +707,8 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
         peak_near_yx: (row, col) of the reflection to analyse when the frames hold
             more than one peak; default the brightest. The result lists
             peak_candidates_yx so a second grain's peak is visible.
+        min_sigma: depth a fringe minimum needs below both neighbouring maxima, in
+            Poisson σ (default 2, the 20-ID BCDI practice).
         output_dir: write bcdi_fringes_<scan>.json here (then generate_run_report on
             the folder draws the plates). Empty = return only.
     """
@@ -735,7 +738,7 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
         B.fringe_size, m["frames"], dark=m["dark"], omega_deg=m.get("omega_deg"),
         wavelength_A=lam, L_m=g.get("L_m", 0.0), two_theta_deg=g.get("two_theta_deg", 0.0),
         pixel_um=float(pixel_um), band_px=int(band_px),
-        peak_near_yx=peak_near_yx)
+        peak_near_yx=peak_near_yx, min_sigma=float(min_sigma))
     if r.get("status") != "success":
         return fmt(r)
     r["scan_file"] = str(sf)
