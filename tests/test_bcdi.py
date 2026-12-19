@@ -389,6 +389,7 @@ def test_run_executes_steps_sets_gpu_and_reports_fresh_outputs(server, tmp_path)
     assert [e["event"] for e in log] == ["setup_bcdi_experiment", "run_bcdi"]
     assert log[-1]["status"] == "success" and log[-1]["commands"]
     assert all("elapsed_s" in c for c in log[-1]["commands"])
+    assert _run(server.run_bcdi(str(exp), steps=["reconstruct"]))["steps_run"] == ["reconstruct"]
 
 
 def test_run_reports_stale_when_nothing_is_written(server, tmp_path):

@@ -648,9 +648,10 @@ def _bcdi_recipe(run: Path, result_dirs) -> List[Dict[str, str]]:
     else:
         out.append({"section": "Recipe", "title": "How it was run",
                     "note": "no apexa_bcdi_log.json",
-                    "text": "This experiment was not set up or run through APEXA's BCDI tools, so "
-                            "the build, commands and GPU are not recorded. The conf/ files above "
-                            "are the recipe as written."})
+                    "text": "No APEXA run log in this experiment: it was run outside APEXA's BCDI "
+                            "tools, or by an APEXA older than the log (18 Dec 2026). The build, "
+                            "commands and GPU are not recorded; the conf/ files above are the "
+                            "recipe as written."})
     for d in result_dirs:
         d = Path(d)
         rel = d.relative_to(run).as_posix() if d.is_relative_to(run) else d.name

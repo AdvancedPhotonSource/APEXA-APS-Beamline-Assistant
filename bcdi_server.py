@@ -478,7 +478,9 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
     if not (exp / "conf" / "config").is_file():
         return fmt({"status": "error", "nothing_was_run": True,
                     "error": f"{exp}/conf/config not found (it must be visible from this host)."})
-    want = [s.strip() for s in steps.split(",") if s.strip()]
+    # a comma string or a list: models send either
+    want = [s.strip() for s in (steps.split(",") if isinstance(steps, str) else steps or [])
+            if str(s).strip()]
     bad = [s for s in want if s not in _STEP_CMDS]
     if bad:
         return fmt({"status": "error", "nothing_was_run": True, "error": f"unknown steps {bad}"})
