@@ -545,7 +545,10 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
                            impurity_limits: Optional[Dict[str, float]] = None,
                            allow_extrapolation: bool = False, normalize_by_monitor: bool = False,
                            read_furnace: bool = True, poll_s: float = 5.0,
-                           max_runtime_h: float = 12.0) -> str:
+                           max_runtime_h: float = 12.0,
+                           objective_weights: Optional[Dict[str, float]] = None,
+                           hold_temperature_C: Optional[float] = None,
+                           hold_band_C: float = 5.0) -> str:
     """Start live SHADOW-MODE endpoint monitoring of an in-situ heating run. Never actuates.
 
     A background watcher reads each new 6-BM .xy scan as it is written (a half-written
@@ -573,6 +576,12 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
             calibrated on 463–701 °C) — say so in the run notes.
         normalize_by_monitor: divide amounts by the scan's I1 monitor.
         read_furnace: log the Linkam readbacks (APEXA_FURNACE_PREFIX) with each scan.
+        objective_weights: J(t) = Σ weight·(crystalline weight fraction), logged per scan
+            with the best valid J so far (Phase I plan: J = w_NFPP − λ₁w_NaFePO₄ −
+            λ₂w_Na₂FeP₂O₇). Default +1 target, −1 every other phase. Reported only: the
+            trigger stays on absolute amounts.
+        hold_temperature_C: isothermal hold (e.g. 440); t_hold_s counts from the first scan
+            whose sample temperature is within hold_band_C of it (t = 0 at arrival).
     """
     import uuid
     if criterion not in ("decline", "reached"):
@@ -596,6 +605,10 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
             return format_result({"tool": "synth_live_start", "status": "error",
                                   "error": f"impurity phase {name!r} not in {phases}"})
         imp.append(f"{phases.index(name)}:{float(lim)}")
+    for name in (objective_weights or {}):
+        if name not in phases:
+            return format_result({"tool": "synth_live_start", "status": "error",
+                                  "error": f"objective phase {name!r} not in {phases}"})
     run_id = "live-" + uuid.uuid4().hex[:10]
     run = LIVE_DIR / run_id
     run.mkdir(parents=True, exist_ok=True)
@@ -620,6 +633,10 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
         args.append("--normalize-ic")
     if read_furnace and FURNACE_PREFIX:
         args += ["--furnace-prefix", FURNACE_PREFIX]
+    if objective_weights:
+        args.append("--objective=" + ",".join(f"{k}:{float(v)}" for k, v in objective_weights.items()))
+    if hold_temperature_C is not None:
+        args += [f"--hold-T={hold_temperature_C}", f"--hold-band={hold_band_C}"]
     env = dict(os.environ, MPLBACKEND="Agg", PYTHONNOUSERSITE="1")
     with open(run / "watcher.log", "w") as log:
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env,
@@ -659,8 +676,9 @@ async def synth_live_status(run_id: str, last_n: int = 5) -> str:
         lines = log.read_text().splitlines()[-max(1, last_n):]
         for l in lines:
             e = json.loads(l)
-            recent.append({k: e.get(k) for k in ("scan_time", "T_sample_C", "Rp", "valid",
-                                                  "fractions", "persistence", "endpoint", "reason")})
+            recent.append({k: e.get(k) for k in ("scan_time", "t_hold_s", "T_sample_C", "Rp",
+                                                  "valid", "fractions", "amounts", "J", "J_valid",
+                                                  "persistence", "endpoint", "reason")})
     return format_result({"tool": "synth_live_status", "run_id": run_id, **state,
                           "recent_decisions": recent, "decisions_log": str(log)})
 

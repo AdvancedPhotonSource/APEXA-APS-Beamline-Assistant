@@ -181,3 +181,25 @@ def test_live_start_validates_before_launch(tmp_path, monkeypatch):
     assert _run(S.synth_live_start(["/x.xy"], str(tmp_path), 0, 1, 0, 2, criterion="bad"))["status"] == "error"
     assert "not a synth_fit_series" in _run(S.synth_live_start(["/x.xy"], str(tmp_path), 0, 1, 0, 2))["error"]
     assert "run_id" in _run(S.synth_live_status("../../etc"))["error"]
+
+
+def test_live_start_passes_objective_and_hold(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "_env_ok", lambda need_engine=False: None)
+    monkeypatch.setattr(S, "LIVE_DIR", tmp_path / "live")
+    cal = tmp_path / "cal"
+    cal.mkdir()
+    (cal / "apexa_synthesis_manifest.json").write_text(
+        json.dumps({"recipe": {"phases": ["NFPP", "Na2FeP2O7", "NaFePO4"]}}))
+    bad = _run(S.synth_live_start(["/x"], str(cal), 0, 1, 0, 2, objective_weights={"Carbon": 1}))
+    assert bad["status"] == "error" and "Carbon" in bad["error"]
+    launched = []
+
+    class FakeProc:
+        pid = 4242
+
+    monkeypatch.setattr(S.subprocess, "Popen", lambda args, **kw: launched.append(args) or FakeProc())
+    out = _run(S.synth_live_start(["/x"], str(cal), 0, 1, -1e-9, 2.4, hold_temperature_C=440,
+                                  objective_weights={"NaFePO4": -0.5}))
+    assert out["status"] == "submitted"
+    args = launched[0]
+    assert "--objective=NaFePO4:-0.5" in args and "--hold-T=440" in args and "--hold-band=5.0" in args

@@ -36,6 +36,16 @@ the fractions.
 6. **`synth_report`** on the fit directory (pass the saved recommend / kinetics JSONs to
    include them). Present its verdict and findings, not your own summary of fractions.
 
+### Live 440 °C hold (Phase I plan, Experiment 1)
+`synth_live_start(..., hold_temperature_C=440, allow_extrapolation=True)` logs, per scan,
+the crystalline-only weight fractions, absolute amounts, Rp, `t_hold_s` (t = 0 at the first
+scan within `hold_band_C` of 440 °C) and **J = w_NFPP − w_NaFePO₄ − w_Na₂FeP₂O₇**
+(`objective_weights` to change λ), with `best_J`. J is REPORTED, never the trigger: on the
+Sample16 ramp J peaked at 466 °C while the NFPP amount kept growing to ~580 °C. Refit the
+calibration on the first ~25 min of 440 °C scans (`synth_fit_series`) and restart the
+watcher: sam14 covers 463–701 °C on another sample. Unmodelled precursor lines keep early
+scans above the Rp gate (no fractions, no J) — correct, not a bug.
+
 ### Position scans (z-profiles, crucible maps, alignment): `synth_position_map`
 Not a temperature series, so do NOT ingest/fit them. One call per scan folder: intensity
 vs the scanned motor vs d, a counts-vs-position profile (`signal_extent` = where the

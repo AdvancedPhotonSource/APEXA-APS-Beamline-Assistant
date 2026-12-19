@@ -1199,6 +1199,34 @@ def _furnace_read(prefix: str, timeout: float = 2.0) -> Dict[str, Any]:
     return out
 
 
+def objective_weights(phases: Sequence[str], target: str,
+                      spec: str = "") -> Dict[str, float]:
+    """Weights for J = Σ w_i·f_i over crystalline weight fractions f_i.
+
+    Default (the Phase I plan, Feng Wang): +1 for the target phase, −1 for every other
+    phase (λ₁ = λ₂ = 1). `spec` overrides per phase: "NFPP:1,NaFePO4:-1,Na2FeP2O7:-0.5";
+    phases not named keep the default.
+    """
+    w = {ph: (1.0 if ph == target else -1.0) for ph in phases}
+    for item in filter(None, (x.strip() for x in (spec or "").split(","))):
+        name, _, val = item.partition(":")
+        if name not in w:
+            raise ValueError(f"objective phase {name!r} not in {list(phases)}")
+        w[name] = float(val)
+    return w
+
+
+def objective_score(fractions: Optional[Sequence[float]], phases: Sequence[str],
+                    weights: Dict[str, float]) -> Optional[float]:
+    """J(t) = w_NFPP − λ₁·w_NaFePO₄ − λ₂·w_Na₂FeP₂O₇ (Phase I plan §5), or None."""
+    if fractions is None or len(fractions) != len(phases):
+        return None
+    f = np.asarray(fractions, dtype=float)
+    if not np.all(np.isfinite(f)):
+        return None
+    return float(sum(weights[ph] * fi for ph, fi in zip(phases, f)))
+
+
 def cmd_live(a) -> Dict[str, Any]:
     """Shadow-mode watcher: analyse each new scan, log the endpoint decision, never actuate."""
     run = Path(a.run_dir).expanduser()
@@ -1212,6 +1240,9 @@ def cmd_live(a) -> Dict[str, Any]:
     rule = EndpointRule(target=target, criterion=a.criterion, drop=a.drop, target_abs=a.target_abs,
                         persist=a.persist, rp_max=a.rp_max, impurity_limits=impurity,
                         T_range=cal["T_range"], allow_extrapolation=a.allow_extrapolation)
+    weights = objective_weights(cal["phases"], cal["phases"][target], a.objective)
+    hold_t0: Dict[str, Any] = {"t_epoch": None}
+    best_j: Dict[str, Any] = {"J": None}
     from pybaselines.spline import pspline_asls
     log = run / "decisions.jsonl"
     status = run / "status.json"
@@ -1225,7 +1256,12 @@ def cmd_live(a) -> Dict[str, Any]:
                              "calibration": cal["fit_dir"], "calibrated_T_range_C": cal["T_range"],
                              "phases": cal["phases"], "target_phase": cal["phases"][target],
                              "criterion": a.criterion, "watch": a.xy, "scans_processed": 0,
-                             "endpoint": None, "last": None, "started": started}
+                             "endpoint": None, "last": None, "started": started,
+                             "objective": {"J": " + ".join(f"{v:+g}·w[{k}]" for k, v in weights.items()),
+                                           "weights": weights, "use": "reported, not a trigger",
+                                           "fractions": "crystalline-only weight fractions"},
+                             "hold_T_C": a.hold_T, "hold_band_C": a.hold_band,
+                             "hold_t0": None, "best_J": None}
     _atomic_json(status, state)
     while True:
         if stop.exists():
@@ -1270,6 +1306,18 @@ def cmd_live(a) -> Dict[str, Any]:
             ev = {"scan_time": m["tstamp"], "t_epoch": m["tXRD"], "T_sample_C": T, "T_furnace_C": tf,
                   "I1": ic, "amounts": amt.tolist(), "Rp": rp, "analysis_s": time.time() - t0,
                   "logged_after_scan_s": time.time() - m["tXRD"], **dec}
+            J = objective_score(dec.get("fractions"), cal["phases"], weights)
+            ev["J"] = J
+            ev["J_valid"] = bool(J is not None and dec.get("valid"))
+            if a.hold_T is not None and hold_t0["t_epoch"] is None and np.isfinite(T) \
+                    and abs(T - a.hold_T) <= a.hold_band:
+                hold_t0["t_epoch"] = m["tXRD"]
+                state["hold_t0"] = {"scan_time": m["tstamp"], "T_sample_C": T}
+            ev["t_hold_s"] = (m["tXRD"] - hold_t0["t_epoch"]) if hold_t0["t_epoch"] is not None else None
+            if ev["J_valid"] and (best_j["J"] is None or J > best_j["J"]):
+                best_j.update(J=J)
+                state["best_J"] = {"J": J, "scan_time": m["tstamp"], "t_hold_s": ev["t_hold_s"],
+                                   "fractions": dec.get("fractions")}
             if a.furnace_prefix:
                 ev["furnace"] = _furnace_read(a.furnace_prefix)
             if dec["endpoint"] and first["endpoint_scan"] is None:
@@ -1283,6 +1331,8 @@ def cmd_live(a) -> Dict[str, Any]:
             state["scans_processed"] += 1
             state["last"] = {k: ev[k] for k in ("scan_time", "T_sample_C", "Rp", "valid", "reason")}
             state["last"]["fractions"] = ev.get("fractions")
+            state["last"].update(J=ev["J"], J_valid=ev["J_valid"], t_hold_s=ev["t_hold_s"],
+                                 amounts=ev["amounts"])
             _atomic_json(status, state)
         if a.once or (a.replay_limit and new):
             state["status"] = "finished"
@@ -1620,6 +1670,9 @@ def main(argv=None) -> int:
     p.add_argument("--max-runtime", type=float, default=12 * 3600)
     p.add_argument("--once", action="store_true", help="process what exists, then exit")
     p.add_argument("--replay-limit", type=int, default=0)
+    p.add_argument("--objective", default="", help="J weights per phase, e.g. NFPP:1,NaFePO4:-1")
+    p.add_argument("--hold-T", type=float, default=None, help="isothermal hold, °C (t = 0 on arrival)")
+    p.add_argument("--hold-band", type=float, default=5.0)
     p = sp.add_parser("posmap")
     p.add_argument("--xy", nargs="+", required=True)
     p.add_argument("--p0", type=float, required=True)

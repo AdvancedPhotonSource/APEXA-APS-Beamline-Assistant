@@ -308,3 +308,17 @@ def test_position_map_refuses_headerless_only(tmp_path):
                            cif_dir="", top=12, name="", output_dir=str(tmp_path / "out"))
     with pytest.raises(ValueError, match="combined motor_cam file"):
         R.cmd_posmap(a)
+
+
+# ── J(t) objective (Phase I plan) ────────────────────────────────────────────
+def test_objective_default_and_override():
+    ph = ["NFPP", "Na2FeP2O7", "NaFePO4"]
+    w = R.objective_weights(ph, "NFPP")
+    assert w == {"NFPP": 1.0, "Na2FeP2O7": -1.0, "NaFePO4": -1.0}
+    assert R.objective_score([0.7, 0.2, 0.1], ph, w) == pytest.approx(0.4)
+    w2 = R.objective_weights(ph, "NFPP", "NaFePO4:-0.5")
+    assert R.objective_score([0.7, 0.2, 0.1], ph, w2) == pytest.approx(0.45)
+    assert R.objective_score(None, ph, w) is None
+    assert R.objective_score([np.nan, 0.5, 0.5], ph, w) is None
+    with pytest.raises(ValueError):
+        R.objective_weights(ph, "NFPP", "Carbon:1")
