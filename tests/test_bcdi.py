@@ -461,3 +461,110 @@ def test_multipeak_final_spike_is_reported_against_the_tail_median(tmp_path):
     r = B.summarize_results(tmp_path / "e")["results"][0]
     assert abs(r["error_tail_median"] - 0.035) < 0.006
     assert any("spike" in f["title"] for f in r["findings"])
+
+
+# ── config from the scan file ───────────────────────────────────────────────
+
+def _scan_h5(d, scan=519, layout="instrument/", peaks=((30, 40),), tower=(1480.63, -136.7), hot=True):
+    h5py = pytest.importorskip("h5py")
+    d.mkdir(parents=True, exist_ok=True)
+    n, H, W = 20, 96, 80                       # file frames are (n, rows, cols)
+    rng = np.random.default_rng(0)
+    fr = rng.poisson(2, (n, H, W)).astype(np.uint32)
+    yy, xx = np.mgrid[:H, :W]
+    for j, (r, c) in enumerate(peaks):
+        blob = np.exp(-((yy - r) ** 2 + (xx - c) ** 2) / 8.0)
+        for k in range(n):
+            fr[k] += (4000 / (j + 1) * blob * np.exp(-((k - 10 - j) ** 2) / 4.0)).astype(np.uint32)
+    if hot:
+        fr[::3, 0, 0] = 8192                   # bit-flip glitch at the corner
+        fr[:, 5, 7] = 50_000_000               # stuck pixel, same in every frame
+    with h5py.File(d / f"gr_s1_{scan:06d}.lmd.h5", "w") as h:
+        h["exchange/data"] = fr
+        h[f"{layout}SMS/E/HR/samRy"] = -120.43 + 0.002 * np.arange(n)
+        h[f"{layout}HEM/Energy"] = [42.0017]
+        if tower:
+            h[f"{layout}DMS/D4_1/x"] = [tower[0]] * 5
+            h[f"{layout}DMS/D4_1/y"] = [tower[1]] * 5
+    with h5py.File(d / f"gr_s1_dark_before_{scan - 1:06d}.lmd.h5", "w") as h:
+        h["exchange/data"] = rng.poisson(2, (5, H, W)).astype(np.uint32)
+    return d
+
+
+def test_config_from_scan_reads_both_layouts_and_finds_the_peak(tmp_path):
+    for layout in ("", "instrument/"):
+        d = _scan_h5(tmp_path / (layout.strip("/") or "root"), layout=layout)
+        r = B.config_from_scan("aps_20ide", d, "519")
+        assert r["status"] == "success", r
+        i = r["instrument"]
+        assert i["detector"] == "Lambda" and i["energy"] == pytest.approx(42.0017)
+        assert i["scanmot"] == "samRy" and i["samRy"] == pytest.approx(-120.43)
+        assert i["scanmot_del"] == pytest.approx(0.002)
+        assert "DetX" not in i and r["tower_mm"] == {"x": 1480.63, "y": -136.7}
+        assert i["darkfield_filename"].endswith("_dark_before_000518.lmd.h5")
+        # cohere orientation is the transpose: roi centre = (col, row) of the peak
+        assert r["prep"]["roi"][:2] == [40, 30] and r["prep"]["roi_format"] == "center_point_dist"
+        assert r["cohere_reads_file"] is (layout == "")
+
+
+def test_config_from_scan_two_peaks_lists_both_and_honours_peak_near(tmp_path):
+    d = _scan_h5(tmp_path / "s", peaks=((30, 30), (70, 60)))
+    r = B.config_from_scan("aps_20ide", d, "519")
+    assert len(r["roi_detail"]["peaks"]) == 2 and r["prep"]["roi"][:2] == [30, 30]
+    r2 = B.config_from_scan("aps_20ide", d, "519", peak_near_yx=[69, 61])
+    assert r2["prep"]["roi"][:2][::-1] != [30, 30] and "nearest" in r2["roi_detail"]["chosen"]
+    assert r2["roi_detail"]["peak_px"] == [60, 70]
+    assert r2["roi_detail"]["capped_by_neighbour"] in (True, False)
+
+
+def test_setup_builds_config_from_the_scan_and_needs_the_detector_offset(server, tmp_path):
+    raw = _scan_h5(tmp_path / "raw")
+    exp = tmp_path / "e"
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}))
+    assert r["status"] == "error" and any(t["key"] == "DetX" for t in r["bcdi_traps"])
+    assert "offset" in next(t for t in r["bcdi_traps"] if t["key"] == "DetX")["message"]
+    # the raw tower values passed as DetX/DetY are refused too
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922, "DetX": 1480.63, "DetY": -136.7}))
+    assert r["status"] == "error" and "raw D4 tower" in json.dumps(r["bcdi_traps"])
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}, detector_offset_mm=[346.8, 237.3]))
+    assert r["status"] in ("success", "warning"), r
+    c = B.read_experiment_configs(exp)["config_instr"]
+    assert c["DetX"] == pytest.approx(1827.43) and c["DetY"] == pytest.approx(100.6)
+    assert c["energy"] == pytest.approx(42.0017) and c["detector"] == "Lambda"
+    assert c["scanmot"] == "samRy" and c["scanmot_del"] == pytest.approx(0.002)
+    assert B.read_experiment_configs(exp)["config_prep"]["roi"][:2] == [40, 30]
+    assert "offset 346.8" in r["derived_from_scan"]["DetX"]["source"]
+    assert any("instrument/" in n for n in r["notes"])
+
+
+def test_fringe_gate_reports_a_second_peak():
+    rng = np.random.default_rng(1)
+    n, H, W = 15, 60, 60
+    f = rng.poisson(1, (n, H, W)).astype(np.float32)
+    yy, xx = np.mgrid[:H, :W]
+    for (r, c), a in (((20, 20), 3000), ((40, 42), 1500)):
+        f += (a * np.exp(-((yy - r) ** 2 + (xx - c) ** 2) / 6.0))[None] * \
+             np.exp(-((np.arange(n) - 7) ** 2) / 4.0)[:, None, None]
+    res = B.fringe_size(f)
+    assert res["peak_pixel_yx"] == [20, 20] and len(res["peak_candidates_yx"]) == 2
+    assert any("2 peaks" in x["title"] for x in B.fringe_findings(res))
+    near = B.fringe_size(f, peak_near_yx=[39, 41])
+    assert abs(near["peak_pixel_yx"][0] - 40) <= 1 and abs(near["peak_pixel_yx"][1] - 42) <= 1
+
+
+def test_setup_lists_a_bare_device_and_refuses_a_three_value_roi(server, tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    exp = tmp_path / "e"
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", str(raw), detector="Lambda",
+                                          energy_kev=41.97, rec={"device": 0},
+                                          prep={"roi": [354, 42, 40], "roi_format": "center_point_dist"}))
+    assert r["status"] == "error" and any(t["key"] == "roi" for t in r["bcdi_traps"])
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", str(raw), detector="Lambda",
+                                          energy_kev=41.97, rec={"device": 0},
+                                          instrument={"darkfield_filename": "/d.tif"},
+                                          prep={"roi": [354, 42, 40, 40], "roi_format": "center_point_dist"}))
+    assert B.read_experiment_configs(exp)["config_rec"]["device"] == [0]

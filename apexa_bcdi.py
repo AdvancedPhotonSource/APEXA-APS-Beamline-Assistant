@@ -357,6 +357,16 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
             f"({', '.join(k for k in ('cpu_xlogy', 'cpu_get') if defects.get(k))}). Use "
             "\"cp\" or \"auto\" on a GPU host.", "Traps: CPU path"))
 
+    prep = confs.get("config_prep") or {}
+    roi = prep.get("roi")
+    if roi is not None and str(prep.get("roi_format", "")) == "center_point_dist" and \
+            (not isinstance(roi, (list, tuple)) or len(roi) != 4):
+        traps.append(_trap(
+            "error", "roi",
+            f"roi {roi} with roi_format \"center_point_dist\" needs four values "
+            "[centre_x, centre_y, size_x, size_y]; cohere unpacks exactly four (det.py) and "
+            "the run fails in preprocess.", "Traps: 20-ID dark"))
+
     # prepared multi-peak data: no beamline preprocess (no dark used), and each peak's
     # geometry file carries its own DetX/DetY/DetZ
     prepared_mp = multipeak and peak_geometry
@@ -673,7 +683,8 @@ def geometry_from(*, detector_distance_m: float = 0.0, two_theta_deg: float = 0.
 def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
                 omega_deg: Optional[np.ndarray] = None, wavelength_A: float = 0.0,
                 L_m: float = 0.0, two_theta_deg: float = 0.0, pixel_um: float = 0.0,
-                band_px: int = 2, roi_half_px: int = 20, window_px: int = 100) -> Dict[str, Any]:
+                band_px: int = 2, roi_half_px: int = 20, window_px: int = 100,
+                peak_near_yx=None) -> Dict[str, Any]:
     """Crystal size from the fringes of one rocking scan (frames × rows × cols).
 
     Sizes are given only for inputs that were supplied; periods in pixels and
@@ -690,8 +701,11 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
         total += np.clip(f[k].astype(np.float32) - d, 0, None)
     total[bad] = 0
     from scipy.ndimage import uniform_filter
-    sm = uniform_filter(total, size=5)
-    cy, cx = (int(v) for v in np.unravel_index(int(np.argmax(sm)), sm.shape))
+    _, peaks = peak_candidates(total)
+    if not peaks:
+        return {"status": "error", "error": "no peak above background in the summed frames"}
+    chosen, why = choose_peak(peaks, peak_near_yx)
+    cy, cx = chosen["px"]
     y0, y1 = max(0, cy - roi_half_px), min(H, cy + roi_half_px + 1)
     x0, x1 = max(0, cx - roi_half_px), min(W, cx + roi_half_px + 1)
     roi_bad = bad[y0:y1, x0:x1]
@@ -712,8 +726,13 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
         img += np.clip(f[k].astype(np.float32) - d, 0, None)
     img[bad] = np.nan
     # re-centre on the summed frames (the rocking peak can drift a few pixels)
+    # near the chosen peak only: a brighter second peak must not pull it away
     s2 = uniform_filter(np.nan_to_num(img), size=3)
-    cy, cx = (int(v) for v in np.unravel_index(int(np.argmax(s2)), s2.shape))
+    rc = 5                                            # "a few pixels" of drift
+    wy0, wx0 = max(0, cy - rc), max(0, cx - rc)
+    win = s2[wy0:cy + rc + 1, wx0:cx + rc + 1]
+    dy, dx = (int(v) for v in np.unravel_index(int(np.argmax(win)), win.shape))
+    cy, cx = wy0 + dy, wx0 + dx
     b = int(max(0, band_px))
 
     def band(axis: int) -> Tuple[np.ndarray, int, int]:
@@ -733,7 +752,8 @@ def fringe_size(frames: np.ndarray, *, dark: Optional[np.ndarray] = None,
 
     res: Dict[str, Any] = {
         "status": "success", "frames": int(n), "shape": [int(H), int(W)],
-        "peak_pixel_yx": [cy, cx], "masked_pixels": mcounts,
+        "peak_pixel_yx": [cy, cx], "peak_chosen": why,
+        "peak_candidates_yx": [q["px"] for q in peaks], "masked_pixels": mcounts,
         "masked_in_peak_roi": int(roi_bad.sum()),
         "frames_summed": [int(sel[0]), int(sel[-1])], "band_px": b,
         "rocking": {"axis_unit": w_unit, "axis": [float(v) for v in w],
@@ -791,6 +811,11 @@ def fringe_findings(r: Dict[str, Any]) -> List[Dict[str, str]]:
             "wavelength, detector distance and pixel size are all needed for D = λL/(period·p); "
             "periods are given in pixels only. Supply them from the scan metadata, config_instr "
             "or the logbook — not from a previous answer.")
+    if len(r.get("peak_candidates_yx") or []) > 1:
+        add("warn", f"{len(r['peak_candidates_yx'])} peaks in these frames",
+            f"analysed the peak at row/col {r.get('peak_pixel_yx')} ({r.get('peak_chosen')}); "
+            f"others at {r['peak_candidates_yx'][1:]}. If it is not the target grain's "
+            "reflection, rerun with peak_near_yx.")
     if r.get("masked_in_peak_roi"):
         add("warn", f"{r['masked_in_peak_roi']} masked pixels inside the peak",
             "masked pixels are bridged, not zeroed, but a hole in the central lobe can hide a minimum. "
@@ -911,3 +936,193 @@ def read_scan(scan_file, dark_files: Optional[Sequence[str]] = None) -> Dict[str
     meta["frames"] = frames
     meta["dark"] = dark
     return meta
+
+
+# ── config from the scan file ───────────────────────────────────────────────
+# What cohere's 20ide reader (diffractometers.py parse_metadata) looks for, at the
+# file root. Later 20-ID files keep the same groups under instrument/, where cohere
+# finds nothing and says nothing; without scanmot_del its geometry step raises.
+_H5_SCANMOT = {"samRy": ("SMS/E/HR/samRy", "instrument/SMS/E/HR/samRy")}
+# The detector tower (D4) motors. They are NOT cohere's DetX/DetY: at the start of a
+# beamtime the beam is put on the detector centre and that offset is logged; the
+# detector position is tower + offset (the beamline's "calculated" D4X_L/D4Y_L).
+_H5_TOWER = {"x": ("DMS/D4_1/x", "instrument/DMS/D4_1/x"),
+             "y": ("DMS/D4_1/y", "instrument/DMS/D4_1/y")}
+# cohere names 20-ID scans xxx_<scan>.<detector>.h5; the token is short for the class.
+_DET_TOKEN = {"lmd": "Lambda", "lambda": "Lambda", "asi": "ASI", "bse": "BSE"}
+_SCAN_READERS = {"aps_20ide"}
+
+
+def find_scan_file(data_dir, scan: int) -> Optional[Path]:
+    """The scan's .h5 by cohere's own rule: int(name.split('.')[0].split('_')[-1])."""
+    d = Path(data_dir)
+    if not d.is_dir():
+        return None
+    for p in sorted(d.iterdir()):
+        if not (p.is_file() and p.name.endswith(".h5")):
+            continue
+        try:
+            n = int(p.name.split(".")[0].split("_")[-1])
+        except ValueError:
+            continue
+        if n == scan and "dark" not in p.name.lower():
+            return p
+    return None
+
+
+def _rocking_signal(ds) -> np.ndarray:
+    """Σ frames − n·min(frames) per pixel: what changes through the rocking scan. A Bragg
+    peak rocks through; a hot or stuck pixel and the background are the same in every
+    frame and drop out (a dark does not mask a pixel that is only hot under beam)."""
+    acc = np.zeros(ds.shape[1:], np.float64)
+    lo = np.full(ds.shape[1:], np.inf)
+    for i in range(0, ds.shape[0], 16):
+        blk = np.asarray(ds[i:i + 16], np.float64)
+        acc += blk.sum(axis=0)
+        lo = np.minimum(lo, blk.min(axis=0))
+    return acc - ds.shape[0] * lo
+
+
+def peak_candidates(img: np.ndarray, *, size: int = 5, border: int = 3, rel: float = 0.05,
+                    min_sep: int = 10, n: int = 6) -> Tuple[np.ndarray, List[Dict[str, Any]]]:
+    """Distinct peaks in a 2-D image, brightest first: local maxima of a `size`-pixel
+    median (which removes isolated hot, flickering and bit-flip pixels, not a peak
+    spread over many pixels), `border` edge pixels ignored, at least `rel` of the
+    brightest above background and `min_sep` pixels apart. Returns (smoothed, peaks)."""
+    from scipy import ndimage
+    sm = ndimage.median_filter(np.nan_to_num(np.asarray(img, np.float64)), size=size)
+    if border:
+        sm[:border] = 0
+        sm[-border:] = 0
+        sm[:, :border] = 0
+        sm[:, -border:] = 0
+    bkg = float(np.median(sm))
+    mx = float(sm.max())
+    lm = (ndimage.maximum_filter(sm, size=2 * min_sep + 1) == sm) & (sm > bkg + rel * (mx - bkg))
+    ii, jj = np.nonzero(lm)
+    order = np.argsort(sm[ii, jj])[::-1][:n]
+    return sm, [{"px": [int(ii[k]), int(jj[k])], "counts": float(sm[ii[k], jj[k]])} for k in order]
+
+
+def choose_peak(peaks: List[Dict[str, Any]], near=None) -> Tuple[Dict[str, Any], str]:
+    """The peak nearest `near` (a pixel in the same orientation), else the brightest."""
+    if near is not None and peaks:
+        p = min(peaks, key=lambda q: math.hypot(q["px"][0] - near[0], q["px"][1] - near[1]))
+        d = math.hypot(p["px"][0] - near[0], p["px"][1] - near[1])
+        return p, f"nearest to the requested pixel {list(near)} ({d:.0f} px away)"
+    return peaks[0], "brightest" + (f" of {len(peaks)} peaks" if len(peaks) > 1 else "")
+
+
+def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: float = 1.25,
+                   min_size: int = 32, clearance_px: int = 10) -> Dict[str, Any]:
+    """A center_point_dist roi around one peak: the box holding every pixel connected to
+    it above background + frac·(peak − background), widened by `margin`, square and even,
+    shrunk so other peaks stay `clearance_px` outside it, and kept inside the detector."""
+    from scipy import ndimage
+    sm, peaks = peak_candidates(img)
+    if not peaks:
+        raise ValueError("no peak above background")
+    pk_, why = choose_peak(peaks, near)
+    cx, cy = pk_["px"]
+    bkg = float(np.median(sm))
+    pk = float(sm[cx, cy])
+    lab, _ = ndimage.label(sm > bkg + frac * (pk - bkg))
+    xs, ys = np.nonzero(lab == lab[cx, cy])
+    ext = max(int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1))
+    size = max(min_size, int(math.ceil(ext * margin / 2.0)) * 2)
+    capped = False
+    for q in peaks:
+        if q is pk_:
+            continue
+        cheb = max(abs(q["px"][0] - cx), abs(q["px"][1] - cy))
+        cap = 2 * (cheb - clearance_px)
+        if min_size <= cap < size:
+            size, capped = (cap // 2) * 2, True
+    size = min(size, (min(img.shape) // 2) * 2)
+    h = size // 2
+    ccx = min(max(cx, h), img.shape[0] - h)
+    ccy = min(max(cy, h), img.shape[1] - h)
+    return {"roi": [ccx, ccy, size, size], "roi_format": "center_point_dist",
+            "peak_px": [cx, cy], "chosen": why, "peaks": peaks, "peak_counts": pk,
+            "background_counts": bkg, "feature_extent_px": ext, "threshold_frac": frac,
+            "margin": margin, "capped_by_neighbour": capped,
+            "shifted_to_fit": (ccx, ccy) != (cx, cy)}
+
+
+def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None) -> Dict[str, Any]:
+    """config_instr / config_prep values read from a single-peak scan file, each with
+    the file path it came from. Never invents one: a value the file lacks is absent.
+    peak_near_yx: (row, col) in the file's frame, as estimate_bcdi_fringes reports it,
+    for a scan holding more than one peak; default the brightest.
+
+    Returns {status, file, instrument, prep, sources, darks, roi_detail,
+    cohere_reads_file, tower_mm}. tower_mm is the raw D4 tower position, never written
+    as DetX/DetY: the caller adds the logged detector offset."""
+    import h5py
+    if beamline not in _SCAN_READERS:
+        return {"status": "unsupported", "reason": f"no scan reader for {beamline}"}
+    m = re.match(r"\s*(\d+)\s*$", str(scans))
+    if not m:
+        return {"status": "unsupported", "reason": f"scans={scans!r} is not one scan"}
+    f = find_scan_file(data_dir, int(m.group(1)))
+    if f is None:
+        return {"status": "not_found", "reason": f"no *_{int(m.group(1)):d}.*.h5 scan file in {data_dir}"}
+    instr: Dict[str, Any] = {}
+    src: Dict[str, str] = {}
+    parts = f.name.split(".")
+    if len(parts) >= 3 and parts[-2].lower() in _DET_TOKEN:
+        instr["detector"] = _DET_TOKEN[parts[-2].lower()]
+        src["detector"] = f"file name token .{parts[-2]}."
+    with h5py.File(f, "r") as h:
+        ep = _first(h, _H5_ENERGY)
+        if ep:
+            instr["energy"] = float(np.ravel(h[ep][()])[0])
+            src["energy"] = ep
+        for mot, paths in _H5_SCANMOT.items():
+            sp = _first(h, paths)
+            if sp:
+                arr = np.ravel(np.asarray(h[sp][()], float))
+                if arr.size >= 2:
+                    instr["scanmot"] = mot
+                    instr[mot] = float(arr[0])
+                    instr["scanmot_del"] = float(arr[1] - arr[0])   # cohere's own definition
+                    src["scanmot"] = src[mot] = src["scanmot_del"] = sp
+                    med = float(np.median(np.diff(arr)))
+                    if med and abs(instr["scanmot_del"] - med) > 0.01 * abs(med):
+                        src["scanmot_del"] += f" (first step; median step {med:.6g})"
+        for ax, paths in _H5_DET.items():
+            dp = _first(h, paths)
+            if dp:
+                instr[ax] = float(np.ravel(h[dp][()])[0])
+                src[ax] = dp
+        tower: Dict[str, float] = {}
+        for ax, paths in _H5_TOWER.items():
+            tp = _first(h, paths)
+            if tp:
+                tower[ax] = float(np.ravel(h[tp][()])[0])
+                src[f"tower_{ax}"] = tp
+        root_ok = all(p in h for p in ("SMS/E/HR/samRy", "HEM/Energy"))
+        fp = _first(h, _H5_FRAMES)
+        img = _rocking_signal(h[fp]) if fp else None
+        nfr = int(h[fp].shape[0]) if fp else 0
+    darks = nearest_darks(f)
+    prep: Dict[str, Any] = {}
+    roi_detail: Dict[str, Any] = {}
+    if darks:
+        instr["darkfield_filename"] = darks[0]
+        src["darkfield_filename"] = "nearest dark scan beside the data"
+    if img is not None:
+        try:
+            # cohere reads frames as exchange/data[:].T, so its roi indexes the transpose
+            near = (peak_near_yx[1], peak_near_yx[0]) if peak_near_yx is not None else None
+            roi_detail = roi_from_image(img.T, near=near)
+            roi_detail["peaks_yx"] = [[q["px"][1], q["px"][0]] for q in roi_detail["peaks"]]
+            prep = {"roi": roi_detail["roi"], "roi_format": roi_detail["roi_format"]}
+            src["roi"] = (f"{fp}: rocking signal (sum − n·min) of {nfr} frames; peak "
+                          f"{roi_detail['chosen']}, file row/col "
+                          f"{roi_detail['peak_px'][1]}/{roi_detail['peak_px'][0]}")
+        except Exception as e:  # noqa: BLE001
+            roi_detail = {"error": f"{type(e).__name__}: {e}"}
+    return {"status": "success", "file": str(f), "instrument": instr, "prep": prep,
+            "sources": src, "darks": darks, "roi_detail": roi_detail,
+            "cohere_reads_file": root_ok, "tower_mm": tower, "frames": nfr}

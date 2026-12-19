@@ -287,7 +287,9 @@ async def setup_bcdi_experiment(
         data: Optional[Dict[str, Any]] = None, rec: Optional[Dict[str, Any]] = None,
         disp: Optional[Dict[str, Any]] = None, multipeak: Optional[Dict[str, Any]] = None,
         peaks_prepared: bool = False, overwrite: bool = False,
-        ignore_bcdi_traps: bool = False, host: str = "") -> str:
+        ignore_bcdi_traps: bool = False, host: str = "",
+        read_scan_metadata: bool = True, detector_offset_mm: Optional[List[float]] = None,
+        peak_near_yx: Optional[List[int]] = None) -> str:
     """Set up a BCDI (Bragg coherent diffraction imaging) reconstruction: write a
     cohere experiment's conf/ files and check them before anything runs.
 
@@ -300,8 +302,9 @@ async def setup_bcdi_experiment(
         beamline: cohere beamline module, e.g. "aps_20ide" or "aps_1ide".
         scans: scan number(s) as cohere expects, e.g. "356", "2075-2108", "389, 374".
         data_dir: folder holding the scan files (20-ID: *_<scan>.h5; 1-ID: spec + images).
-        detector: cohere detector name ("Lambda", "ASI", "BSE"). Never guessed.
-        energy_kev: beam energy in keV (required unless in `instrument`). Never guessed.
+        detector: cohere detector name ("Lambda", "ASI", "BSE"). Default: the scan file
+            name token (20-ID: xxx_<scan>.lmd.h5 → Lambda). Never guessed.
+        energy_kev: beam energy in keV. Default: HEM/Energy in the scan file.
         instrument: extra config_instr keys (DetX/DetY/DetZ, specfile, whitefield_filename,
             darkfield_filename, roi, diffractometer, ...).
         prep: config_prep keys (roi, roi_format, max_crop, remove_outliers, ...).
@@ -314,6 +317,17 @@ async def setup_bcdi_experiment(
         overwrite: replace existing conf/ files.
         ignore_bcdi_traps: write and allow running despite error traps.
         host: probe the cohere build on this host (default APEXA_COHERE_HOST, else here).
+        read_scan_metadata: build config_instr/config_prep from the scan file (single
+            peak, data_dir visible here): energy, detector, rotation motor start and step
+            (samRy, scanmot_del), Det* motors if recorded, the nearest dark, and a roi
+            around the peak. Values you pass always win; each derived one is reported
+            with the file path it came from.
+        detector_offset_mm: [dx, dy] logged at the start of the beamtime (beam put on the
+            detector centre). The detector position cohere needs is the D4 tower position
+            in the file plus this offset (DetX = D4_1/x + dx, DetY = D4_1/y + dy) — the
+            FF-predicted spot position. The raw tower position is never used as DetX/DetY.
+        peak_near_yx: (row, col) of the reflection to phase when the scan holds more than
+            one peak, as estimate_bcdi_fringes reports peak_pixel_yx. Default: brightest.
     """
     host = host or _host()
     exp = Path(experiment_dir).expanduser()
@@ -321,6 +335,63 @@ async def setup_bcdi_experiment(
     if msg:
         return fmt({"status": "error", "nothing_was_run": True, "error": msg})
     instrument = dict(instrument or {})
+    prep = dict(prep or {})
+    derived: Dict[str, Dict[str, Any]] = {}
+    scan_traps: List[Dict[str, str]] = []
+    scan_meta: Dict[str, Any] = {}
+    if read_scan_metadata and not multipeak:
+        if Path(data_dir).is_dir():
+            try:
+                scan_meta = await asyncio.to_thread(B.config_from_scan, beamline, data_dir,
+                                                    scans, peak_near_yx)
+            except Exception as e:  # noqa: BLE001
+                scan_meta = {"status": "error", "reason": f"{type(e).__name__}: {e}"}
+        else:
+            scan_meta = {"status": "not_read", "reason": f"{data_dir} is not visible on this host"}
+    given = set(instrument) | ({"energy"} if energy_kev else set()) | ({"detector"} if detector else set())
+    if scan_meta.get("status") == "success":
+        srcs = scan_meta.get("sources", {})
+        for k, v in scan_meta.get("instrument", {}).items():
+            if k not in given:
+                instrument[k] = v
+                derived[k] = {"value": v, "source": f"{scan_meta['file']}: {srcs.get(k, '')}"}
+        tower = scan_meta.get("tower_mm") or {}
+        if {"x", "y"} <= set(tower) and "DetX" in given and "DetY" in given and \
+                abs(float(instrument["DetX"]) - tower["x"]) < 1e-2 and \
+                abs(float(instrument["DetY"]) - tower["y"]) < 1e-2:
+            scan_traps.append(B._trap(
+                "error", "DetX",
+                f"DetX/DetY ({instrument['DetX']}, {instrument['DetY']}) are the raw D4 tower "
+                "motor positions from the scan file. cohere needs the detector position: "
+                "tower + the offset logged when the beam was put on the detector centre "
+                "(pass detector_offset_mm and drop DetX/DetY), or the FF-predicted spot "
+                "position.", "Traps: 20-ID metadata"))
+        if not ({"DetX", "DetY"} & set(instrument)) and tower:
+            if detector_offset_mm and len(detector_offset_mm) == 2 and {"x", "y"} <= set(tower):
+                for ax, t, o in (("DetX", "x", detector_offset_mm[0]), ("DetY", "y", detector_offset_mm[1])):
+                    instrument[ax] = round(tower[t] + float(o), 4)
+                    derived[ax] = {"value": instrument[ax],
+                                   "source": f"{srcs.get('tower_' + t)} {tower[t]:.4f} + logged "
+                                             f"offset {float(o):g} mm"}
+            else:
+                scan_traps.append(B._trap(
+                    "error", "DetX",
+                    f"the scan file records the detector tower D4_1 at x={tower.get('x')}, "
+                    f"y={tower.get('y')} mm but no DetX/DetY. The tower position is not the "
+                    "detector position: add the offset logged when the beam was put on the "
+                    "detector centre (pass detector_offset_mm=[dx, dy]), or pass DetX/DetY "
+                    "(the FF-predicted spot position) in `instrument`.", "Traps: 20-ID metadata"))
+        if "roi" not in prep and scan_meta.get("prep"):
+            prep.update(scan_meta["prep"])
+            rd = scan_meta.get("roi_detail", {})
+            derived["roi"] = {"value": prep["roi"], "source": srcs.get("roi", ""),
+                              "peaks_yx": rd.get("peaks_yx")}
+            if len(rd.get("peaks") or []) > 1 and peak_near_yx is None:
+                scan_traps.append(B._trap(
+                    "warning", "roi",
+                    f"the scan holds {len(rd['peaks'])} peaks (row/col {rd.get('peaks_yx')}); "
+                    f"the roi is around the brightest. If that is not the target grain's "
+                    "reflection, pass peak_near_yx.", "Traps: 20-ID metadata"))
     if energy_kev:
         instrument["energy"] = float(energy_kev)
     if detector:
@@ -339,12 +410,17 @@ async def setup_bcdi_experiment(
         "config": {"working_dir": str(exp.parent), "experiment_id": exp.name,
                    "scan": str(scans), "beamline": beamline},
         "config_instr": instrument,
-        "config_prep": dict(prep or {}),
+        "config_prep": prep,
         "config_data": {"intensity_threshold": 1.0, **(data or {})},
         "config_rec": {**_REC_DEFAULT, **(rec or {})},
         "config_disp": {"results_dir": str(exp), **_DISP_DEFAULT, **(disp or {})},
     }
     notes: List[str] = []
+    dev = confs["config_rec"].get("device")
+    if isinstance(dev, int) and not isinstance(dev, bool):
+        confs["config_rec"]["device"] = [dev]
+        notes.append(f"config_rec device written as [{dev}]: cohere accepts a list of GPU "
+                     "indices, \"all\", or a cluster dict, not a bare integer")
     if multipeak:
         mp = dict(multipeak)
         mp.setdefault("scan", str(scans))
@@ -365,10 +441,19 @@ async def setup_bcdi_experiment(
     defects = await asyncio.to_thread(_defects, host)
     if defects.get("converter_ver") is not None:
         confs["config"].setdefault("converter_ver", defects["converter_ver"])
-    traps = B.lint_experiment(confs, defects, peak_geometry=bool(peaks_prepared))
+    traps = scan_traps + B.lint_experiment(confs, defects, peak_geometry=bool(peaks_prepared))
+    if derived:
+        notes.append("from the scan file: " + "; ".join(
+            f"{k} = {d['value']} ({d['source']})" for k, d in derived.items()))
+    if scan_meta.get("status") == "success" and not scan_meta.get("cohere_reads_file"):
+        notes.append("this file keeps its metadata under instrument/, where cohere's 20ide "
+                     "reader does not look (it reads the file root and skips silently), so "
+                     "the values above are written explicitly; without scanmot_del cohere's "
+                     "geometry step raises KeyError")
     if _blocking(traps) and not ignore_bcdi_traps:
         return fmt({"status": "error", "nothing_was_run": True, "nothing_was_written": True,
                     "bcdi_traps": traps, "build_probe": "ok" if defects else "unavailable",
+                    "derived_from_scan": derived,
                     "hint": "Fix the error traps, or pass ignore_bcdi_traps=True to proceed."})
 
     conf_dir = exp / "conf"
@@ -409,7 +494,8 @@ async def setup_bcdi_experiment(
                      "build": await asyncio.to_thread(_build_summary, host),
                      "request": {"beamline": beamline, "scans": scans, "data_dir": data_dir,
                                  "detector": detector, "energy_kev": energy_kev,
-                                 "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared)},
+                                 "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
+                                 "detector_offset_mm": detector_offset_mm, "peak_near_yx": peak_near_yx},
                      "written": sorted(confs), "apexa_changes": notes,
                      "traps": [f"{t['severity']}: {t['key']}" for t in traps],
                      "cohere_verify": ver.get("status")})
@@ -417,7 +503,9 @@ async def setup_bcdi_experiment(
                 "experiment_dir": str(exp), "written": sorted(confs),
                 "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
                 "cohere_verify": ver.get("verified") or ver.get("error"),
-                "bcdi_traps": traps, "notes": notes,
+                "bcdi_traps": traps, "notes": notes, "derived_from_scan": derived,
+                "scan_metadata": {k: scan_meta.get(k) for k in ("status", "file", "reason")
+                                  if scan_meta.get(k)},
                 "next": "run_bcdi(experiment_dir=...)"})
 
 
@@ -587,7 +675,8 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
                                 energy_kev: float = 0.0, detector_distance_m: float = 0.0,
                                 detector_xyz_mm: Optional[List[float]] = None,
                                 two_theta_deg: float = 0.0, pixel_um: float = 0.0,
-                                band_px: int = 2, output_dir: str = "") -> str:
+                                band_px: int = 2, output_dir: str = "",
+                                peak_near_yx: Optional[List[int]] = None) -> str:
     """Crystal size from the fringes of one BCDI rocking scan, before phasing.
 
     Use this — not an FFT in run_command — to answer "how big is the crystal" or
@@ -614,6 +703,9 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
         two_theta_deg: Bragg 2θ of this reflection (for the rocking-direction size).
         pixel_um: detector pixel size in µm (Lambda 750K: 55). Never assumed.
         band_px: half-width of the profile band (profile = sum over 2·band+1 lines).
+        peak_near_yx: (row, col) of the reflection to analyse when the frames hold
+            more than one peak; default the brightest. The result lists
+            peak_candidates_yx so a second grain's peak is visible.
         output_dir: write bcdi_fringes_<scan>.json here (then generate_run_report on
             the folder draws the plates). Empty = return only.
     """
@@ -642,7 +734,8 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
     r = await asyncio.to_thread(
         B.fringe_size, m["frames"], dark=m["dark"], omega_deg=m.get("omega_deg"),
         wavelength_A=lam, L_m=g.get("L_m", 0.0), two_theta_deg=g.get("two_theta_deg", 0.0),
-        pixel_um=float(pixel_um), band_px=int(band_px))
+        pixel_um=float(pixel_um), band_px=int(band_px),
+        peak_near_yx=peak_near_yx)
     if r.get("status") != "success":
         return fmt(r)
     r["scan_file"] = str(sf)

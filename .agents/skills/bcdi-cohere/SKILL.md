@@ -23,9 +23,15 @@ metadata:
    an FFT of a crop in run_command** (its peaks follow the crop size). λL/p is the pixel
    limit, not a size. Distance and pixel size come from config_instr, the logbook or the
    user — the 20-ID Lambda files carry no Det* motors.
-3b. `setup_bcdi_experiment(...)` — writes `conf/` and lints. **energy_kev and detector are
-   required**: read them from the scan (20-ID h5: `instrument/HEM/Energy`; DetX/DetY/DetZ are NOT in the current Lambda
-   files and cohere does not find energy there either — put both in `instrument`) or ask.
+3b. `setup_bcdi_experiment(...)` — writes `conf/` and lints. For a single-peak 20-ID scan it
+   **builds the config from the scan file** (`read_scan_metadata=True`): energy, detector,
+   `scanmot`/`samRy`/`scanmot_del`, nearest dark, roi around the peak — check
+   `derived_from_scan` for each value's source. Do not hand-write these.
+   **DetX/DetY**: the file holds the D4 tower position, not the detector position. Pass
+   `detector_offset_mm=[dx, dy]` (logged when the beam was centred on the detector) or
+   DetX/DetY from the FF prediction; never the raw tower values (refused). **DetZ** (mm)
+   comes from the logbook. If the scan holds several peaks, pass `peak_near_yx` (row, col
+   from `estimate_bcdi_fringes`) for the target grain's reflection.
    Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
    twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
    `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.

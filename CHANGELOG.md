@@ -7,6 +7,25 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI setup builds the cohere config from the scan file (18 Dec 2026)
+- The first dec26 trial (gr50158 scan 519) recovered from six failures by hand. Four
+  came from the scan file layout, so `setup_bcdi_experiment` now reads the file itself
+  (`apexa_bcdi.config_from_scan`, both root and `instrument/` layouts). It writes energy,
+  detector (from the file name token), `scanmot`/`samRy`/`scanmot_del`, the nearest
+  dark and a `center_point_dist` roi around the peak, and reports each value's source.
+  Values you pass win. cohere's own reader finds none of these in the Dec 2026 layout
+  and skips them silently, then postprocess raises `KeyError scanmot_del`, then `samRy`.
+- DetX/DetY: the file records the D4 tower, not the detector position. Setup computes
+  tower + `detector_offset_mm` (logged when the beam is centred on the detector) or takes
+  the FF-predicted position, and refuses the raw tower values as DetX/DetY.
+- Peak finding: a 5-pixel median on the rocking signal (Σ frames − n·min) ignores
+  bit-flip, stuck and flickering Lambda pixels. When a scan holds more than one
+  reflection, setup and `estimate_bcdi_fringes` list the peaks and take `peak_near_yx`.
+  Mauricio's scan 356 has two, and he phased the weaker one. The fringe gate's re-centring
+  could jump to the brighter peak; it now stays within 5 px.
+- A bare integer `device` is written as a list; a 3-value `center_point_dist` roi is a
+  lint error.
+
 ### BCDI report — recipe and 3D surface (18 Dec 2026)
 - Phase retrieval is sensitive to its parameters and can stop in a local minimum
   (M. Angelone), so the report now carries the recipe verbatim in a collapsible
