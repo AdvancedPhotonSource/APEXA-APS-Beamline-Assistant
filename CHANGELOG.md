@@ -20,6 +20,10 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   raw scans runs `standard_preprocess` only and skips postprocess with a note.
 - `run_bcdi` steps may be split: `beamline_preprocess`, `standard_preprocess`.
 - `summarize_bcdi_run` states why its verdict is always "look".
+- Multi-peak tested on Mauricio's `mp_4_ranked` (4 peaks, prepared geometry): ≈50 s on GPU;
+  error tail median 0.040 vs 0.039 in his run. His reported chi (0.173) is a last-iteration
+  spike from a peak switch, so summaries now report `error_tail_median` and flag the spike.
+  Prepared multi-peak runs no longer warn about the dark or DetX/DetY/DetZ.
 
 
 ### Summary of September–December 2026

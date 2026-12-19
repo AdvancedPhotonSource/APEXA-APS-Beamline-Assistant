@@ -357,7 +357,10 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
             f"({', '.join(k for k in ('cpu_xlogy', 'cpu_get') if defects.get(k))}). Use "
             "\"cp\" or \"auto\" on a GPU host.", "Traps: CPU path"))
 
-    if beamline in (defects.get("dark_fallback_ignored") or []) and \
+    # prepared multi-peak data: no beamline preprocess (no dark used), and each peak's
+    # geometry file carries its own DetX/DetY/DetZ
+    prepared_mp = multipeak and peak_geometry
+    if beamline in (defects.get("dark_fallback_ignored") or []) and not prepared_mp and \
             not instr.get("darkfield_filename"):
         traps.append(_trap(
             "warning", "darkfield_filename",
@@ -366,7 +369,7 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
             "pixel mask is applied. Pass darkfield_filename explicitly.",
             "Traps: 20-ID dark"))
 
-    if str(instr.get("diffractometer", "")) == "20ide" or beamline == "aps_20ide":
+    if (str(instr.get("diffractometer", "")) == "20ide" or beamline == "aps_20ide") and not prepared_mp:
         gone = [k for k in ("DetX", "DetY", "DetZ") if k not in instr]
         if gone:
             traps.append(_trap(
@@ -444,7 +447,18 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
                 r["error_final"] = float(fin[-1])
                 r["error_min"] = float(fin.min())
                 r["iterations"] = int(err.size)
-                if fin.size > 5 and fin[-1] > 2 * fin.min():
+                tail = fin[-max(10, fin.size // 5):]
+                r["error_tail_median"] = float(np.median(tail))
+                multipeak = (d / "peak_weights.txt").is_file()
+                if multipeak and fin.size > 20 and fin[-1] > 2 * r["error_tail_median"]:
+                    r["findings"].append({
+                        "severity": "info",
+                        "title": f"Final error {fin[-1]:.3g} is a spike: the median of the last "
+                                 f"{tail.size} iterations is {r['error_tail_median']:.3g}",
+                        "body": "In a multi-peak run the error at each iteration is the active peak's, "
+                                "and the peak switches every few iterations, so the last value (the "
+                                "reported chi) belongs to one peak. Compare runs by the tail median."})
+                elif fin.size > 5 and fin[-1] > 2 * fin.min():
                     r["findings"].append({
                         "severity": "warn",
                         "title": f"Final error {fin[-1]:.3g} is {fin[-1] / fin.min():.1f}× the minimum {fin.min():.3g}",

@@ -142,8 +142,12 @@ def test_cpu_processing_and_missing_dark():
     c["config_instr"].pop("darkfield_filename")
     t = B.lint_experiment(c, DEV3, peak_geometry=True)
     assert "processing" in _keys(t, "error")          # multi-peak .get() crash
-    assert "darkfield_filename" in _keys(t, "warning")
     assert "reproducibility" in _keys(t, "info")
+    # prepared peaks skip the beamline preprocess, the only step that uses the dark
+    assert "darkfield_filename" not in _keys(t, "warning")
+    single = {k: dict(v) for k, v in c.items() if k != "config_mp"}
+    single["config"]["multipeak"] = False
+    assert "darkfield_filename" in _keys(B.lint_experiment(single, DEV3), "warning")
 
 
 def test_unknown_build_runs_only_build_independent_checks():
@@ -382,3 +386,15 @@ def test_cuda_env_prefers_explicit_then_matching(monkeypatch):
     assert S._cuda_env(d, notes) == {"CUDA_PATH": "/usr/local/cuda-12.8"} and "bundles" in notes[0]
     monkeypatch.setenv("APEXA_COHERE_CUDA_PATH", "/opt/cuda12")
     assert S._cuda_env(d, []) == {"CUDA_PATH": "/opt/cuda12"}
+
+
+def test_multipeak_final_spike_is_reported_against_the_tail_median(tmp_path):
+    d = tmp_path / "e" / "results_phasing"
+    d.mkdir(parents=True)
+    errs = [0.5] * 10 + [0.03, 0.04] * 50 + [0.17]
+    (d / "errors.txt").write_text(" ".join(map(str, errs)))
+    (d / "metrics.txt").write_text("{'chi': 0.17, 'area': 100}")
+    (d / "peak_weights.txt").write_text("1.0 0.9\n1.0 0.9\n")
+    r = B.summarize_results(tmp_path / "e")["results"][0]
+    assert abs(r["error_tail_median"] - 0.035) < 0.006
+    assert any("spike" in f["title"] for f in r["findings"])
