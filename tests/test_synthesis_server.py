@@ -52,6 +52,20 @@ def test_ingest_passes_negative_calibration_safely(captured):
     assert _run(S.synth_ingest_xy(["/x"], 1, 1, 1, 1, t_calibration=[1, 2]))["status"] == "error"
 
 
+
+def test_position_map_args_and_validation(captured):
+    out = _run(S.synth_position_map(["/d/zprofile_x"], 0.014, 0.0264, -3.3e-09, 2.4,
+                                    detector=2, phases=["NFPP"], cif_dir="/c"))
+    assert out["tool"] == "synth_position_map"
+    sub, args, _, engine = captured[0]
+    assert sub == "posmap" and engine is False
+    assert "--p2=-3.3e-09" in args and "--column=2" in args
+    assert args[args.index("--phases") + 1] == "NFPP"
+    assert _run(S.synth_position_map([], 1, 1, 1, 1))["status"] == "error"
+    assert _run(S.synth_position_map(["/x"], 1, 1, 1, 1, detector=3))["status"] == "error"
+    assert _run(S.synth_position_map(["/x"], 1, 1, 1, 1, phases=["A"]))["status"] == "error"
+    assert len(captured) == 1
+
 def test_fit_series_rejects_mismatched_abc(captured):
     out = _run(S.synth_fit_series("/x.h5", ["A", "B"], abc_scale_permil=[1]))
     assert out["status"] == "error" and not captured

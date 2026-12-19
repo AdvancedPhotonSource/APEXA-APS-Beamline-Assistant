@@ -1343,6 +1343,194 @@ def cmd_furnace(a) -> Dict[str, Any]:
                f"; no temperature drop yet after {a.verify_s:.0f} s (thermal lag) — keep watching")}
 
 
+def cif_reflections(cif_path: str, d_min: float, d_max: float, top: int = 12,
+                    wavelength_A: float = 1.5406) -> List[Dict[str, Any]]:
+    """Strongest reflections of a CIF phase inside [d_min, d_max] (Å), for marker ticks.
+
+    Heights follow the reference-card convention: |F|² × multiplicity × Lorentz-
+    polarisation for Cu Kα (λ = 1.5406 Å), X-ray form factors. Without LP the list is
+    biased to small d (NFPP's strong 5.3/5.6 Å lines drop out of the top 12). They are
+    not EDXRD intensities, which also depend on the incident spectrum and detector
+    response; positions are exact for the CIF's cell. Systematic absences are skipped
+    and only symmetry-equivalent hkl are merged.
+    """
+    import gemmi
+    st = gemmi.read_small_structure(str(cif_path))
+    sg = (gemmi.find_spacegroup_by_name(st.spacegroup_hm) if st.spacegroup_hm else None) \
+        or gemmi.SpaceGroup("P 1")
+    calc = gemmi.StructureFactorCalculatorX(st.cell)
+    gops, asu = sg.operations(), gemmi.ReciprocalAsu(sg)
+    groups: Dict[tuple, List[Any]] = {}
+    for h in gemmi.make_miller_array(st.cell, sg, d_min, d_max, unique=False):
+        h = [int(v) for v in h]
+        if gops.is_systematically_absent(h):
+            continue
+        key = tuple(int(v) for v in asu.to_asu(h, gops)[0])
+        g = groups.setdefault(key, [st.cell.calculate_d(h), 0.0, 0])
+        g[1] += abs(calc.calculate_sf_from_small_structure(st, h)) ** 2
+        g[2] += 1
+    refl = []
+    for hkl, (d, F2m, mult) in groups.items():
+        s = wavelength_A / (2 * d)
+        if not 0 < s < 1:
+            continue
+        th = math.asin(s)
+        lp = (1 + math.cos(2 * th) ** 2) / (math.sin(th) ** 2 * math.cos(th))
+        refl.append({"d": round(d, 4), "hkl": list(hkl), "multiplicity": mult, "I": F2m * lp})
+    refl.sort(key=lambda r: -r["I"])
+    refl = refl[:top]
+    imax = max((r["I"] for r in refl), default=1.0) or 1.0
+    for r in refl:
+        r["I_rel"] = round(100 * r.pop("I") / imax, 1)
+    return sorted(refl, key=lambda r: r["d"])
+
+
+def cmd_posmap(a) -> Dict[str, Any]:
+    """Intensity vs scan position vs d for a 6-BM motor_cam position scan.
+
+    The plot edd_viewer users make for z-profiles and crucible maps: where along the
+    motor the sample is, and which phases appear where. No fitting.
+    """
+    paths: List[Path] = []
+    for src in a.xy:
+        s = Path(src).expanduser()
+        paths += sorted(s.glob("*.xy")) if s.is_dir() else [s]
+    scans = [sc for p in paths for sc in parse_xy(str(p), column=a.column)]
+    if not scans:
+        raise ValueError("no scans with headers found. Point at the combined motor_cam file "
+                         "(e.g. zprofile_x.xy) or its folder; the numbered -001.xy split files "
+                         "carry no motor positions.")
+    n_ch = int(np.bincount([len(sc["counts"]) for sc in scans]).argmax())
+    scans = [sc for sc in scans if len(sc["counts"]) == n_ch]   # drop a half-written last scan
+    metas = [_scan_meta(sc["command"], sc["header"]) for sc in scans]
+    motor = a.motor or metas[0]["motor_kind"]
+    have = all(motor in m["motor"] for m in metas)
+    pos = np.array([m["motor"][motor] for m in metas], dtype=float) if have \
+        else np.arange(len(scans), dtype=float)
+    order = np.argsort(pos, kind="stable")
+    pos = pos[order]
+    X = np.vstack([scans[i]["counts"] for i in order]).astype(float)
+    I1 = np.array([metas[i]["motor"].get("I1", np.nan) for i in order], dtype=float)
+    if a.normalize_ic:
+        if not np.all(np.isfinite(I1) & (I1 > 0)):
+            raise ValueError("normalize_ic requested but I1 is missing or non-positive in some scans")
+        X = X / I1[:, None] * np.nanmedian(I1)
+
+    d = edxrd_d_axis(n_ch, a.p0, a.p1, a.p2, a.two_theta)
+    ok = np.isfinite(d) & (d > 0)
+    keep = ok & (d >= a.d_min) & (d <= a.d_max)
+    if keep.sum() < 10:
+        raise ValueError(f"fewer than 10 channels fall inside d {a.d_min}–{a.d_max} Å; check the "
+                         "energy calibration and two-theta")
+    idx = np.where(keep)[0][::-1]                    # ascending d
+    dd, M = d[idx], X[:, idx]
+    total = M.sum(axis=1)
+    thr = 0.5 * np.nanmax(total) if np.nanmax(total) > 0 else np.inf
+    inside = np.where(total >= thr)[0]
+    extent = [float(pos[inside[0]]), float(pos[inside[-1]])] if inside.size else None
+
+    name = a.name or metas[0]["file"] or Path(paths[0]).stem
+    out = Path(a.output_dir).expanduser() if a.output_dir else \
+        Path.home() / ".apexa" / "synth_maps" / name
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / f"posmap_{name}.npz", position=pos, d=dd, counts=M, motor=motor)
+    import csv
+    with open(out / f"posmap_{name}_profile.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow([motor if have else "scan", "total_counts_in_window", "I1", "tXRD"])
+        for k, i in enumerate(order):
+            w.writerow([pos[k], total[k], I1[k], metas[i]["tXRD"]])
+
+    markers: Dict[str, List[Dict[str, Any]]] = {}
+    if a.phases:
+        if not a.cif_dir:
+            raise ValueError("phases need cif_dir")
+        with tempfile.TemporaryDirectory() as tmp:
+            shim = _cif_shim(Path(a.cif_dir).expanduser(), a.phases.split(","), Path(tmp))
+            for ph, path in shim.items():
+                markers[ph] = cif_reflections(path, float(dd[0]), float(dd[-1]), top=a.top)
+
+    import matplotlib
+    matplotlib.use("Agg")
+    matplotlib.rcParams.update({"svg.fonttype": "none", "pdf.fonttype": 42,
+                                "font.family": "sans-serif",
+                                "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+                                "axes.spines.top": False, "axes.spines.right": False})
+    import matplotlib.pyplot as plt
+
+    def edges(v):
+        v = np.asarray(v, float)
+        if v.size == 1:
+            return np.array([v[0] - 0.5, v[0] + 0.5])
+        m = 0.5 * (v[1:] + v[:-1])
+        return np.concatenate([[2 * v[0] - m[0]], m, [2 * v[-1] - m[-1]]])
+
+    nm = len(markers)
+    fig = plt.figure(figsize=(7.2, 4.6 + 0.25 * nm))
+    gs = fig.add_gridspec(2, 2, width_ratios=[4.2, 1], height_ratios=[0.35 * max(nm, 1), 4],
+                          hspace=0.05, wspace=0.05)
+    ax = fig.add_subplot(gs[1, 0])
+    img = np.log10(np.clip(M, 0, None) + 1.0)
+    mesh = ax.pcolormesh(edges(dd), edges(pos), img, cmap="viridis", shading="flat",
+                         rasterized=True)          # the map is a genuine image; text stays text
+    ax.set_xlabel("d-spacing (Å)")
+    ax.set_ylabel(f"{motor} (mm)" if have else "scan index")
+    axp = fig.add_subplot(gs[1, 1], sharey=ax)
+    axp.plot(total, pos, color="k", lw=1)
+    if extent:
+        axp.axhspan(extent[0], extent[1], color="0.85", zorder=0)
+    axp.set_xlabel("Σ counts")
+    axp.tick_params(labelleft=False)
+    axp.ticklabel_format(axis="x", style="sci", scilimits=(0, 0))
+    if nm:
+        axm = fig.add_subplot(gs[0, 0], sharex=ax)
+        colors = ["#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b"]
+        for k, (ph, refl) in enumerate(markers.items()):
+            for r in refl:
+                axm.vlines(r["d"], k + 0.15, k + 0.15 + 0.7 * max(r["I_rel"], 15) / 100,
+                           color=colors[k % len(colors)], lw=1.2)
+            axm.text(1.005, k + 0.5, ph, transform=axm.get_yaxis_transform(), va="center",
+                     fontsize=8, color=colors[k % len(colors)])
+        axm.set_ylim(0, nm)
+        axm.set_yticks([])
+        axm.tick_params(labelbottom=False)
+        for s in ("left", "top", "right"):
+            axm.spines[s].set_visible(False)
+    cb = fig.colorbar(mesh, ax=[ax, axp], location="bottom", shrink=0.5, pad=0.14, aspect=30)
+    cb.set_label("log10(counts + 1)")
+    fig.suptitle(f"{name} — det{a.column}, 2θ = {a.two_theta:g}°", fontsize=10)
+    figs = {}
+    for ext in ("pdf", "png", "svg"):
+        f = out / f"posmap_{name}.{ext}"
+        fig.savefig(f, dpi=300 if ext == "png" else None, bbox_inches="tight")
+        figs[ext] = str(f)
+    plt.close(fig)
+
+    step = max(1, len(dd) // 600)                    # keep the interactive payload small
+    return {
+        "status": "success", "tool": "synth_position_map", "sample": name,
+        "files_read": sorted({sc["file"] for sc in scans}), "n_scans": int(len(pos)),
+        "motor": motor if have else None,
+        "position_range": [float(pos.min()), float(pos.max())],
+        "d_window_A": [round(float(dd[0]), 4), round(float(dd[-1]), 4)],
+        "detector_column": a.column, "normalized_by_I1": bool(a.normalize_ic),
+        "signal_extent": extent,
+        "signal_extent_rule": "positions where counts in the d window are ≥ 50% of the maximum",
+        "markers": markers, "figures": figs,
+        "data": {"npz": str(out / f"posmap_{name}.npz"),
+                 "profile_csv": str(out / f"posmap_{name}_profile.csv")},
+        "title": f"{name} — intensity vs {motor if have else 'scan'} and d",
+        "plotly": {"data": [{"type": "heatmap", "x": dd[::step], "y": pos, "z": img[:, ::step],
+                             "colorscale": "Viridis",
+                             "colorbar": {"title": "log10(counts+1)"}}],
+                   "layout": {"xaxis": {"title": "d (Å)"},
+                              "yaxis": {"title": f"{motor} (mm)" if have else "scan"}}},
+        "note": ("Model-free map. Marker positions are exact for each CIF cell; heights are "
+                 "reference-card intensities (|F|²·m·LP for Cu Kα), not EDXRD intensities."
+                 if markers else "Model-free map."),
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1432,6 +1620,22 @@ def main(argv=None) -> int:
     p.add_argument("--max-runtime", type=float, default=12 * 3600)
     p.add_argument("--once", action="store_true", help="process what exists, then exit")
     p.add_argument("--replay-limit", type=int, default=0)
+    p = sp.add_parser("posmap")
+    p.add_argument("--xy", nargs="+", required=True)
+    p.add_argument("--p0", type=float, required=True)
+    p.add_argument("--p1", type=float, required=True)
+    p.add_argument("--p2", type=float, required=True)
+    p.add_argument("--two-theta", type=float, required=True)
+    p.add_argument("--column", type=int, choices=[1, 2], default=1)
+    p.add_argument("--motor", default="")
+    p.add_argument("--d-min", type=float, default=1.0)
+    p.add_argument("--d-max", type=float, default=6.0)
+    p.add_argument("--normalize-ic", action="store_true")
+    p.add_argument("--phases", default="")
+    p.add_argument("--cif-dir", default="")
+    p.add_argument("--top", type=int, default=12)
+    p.add_argument("--name", default="")
+    p.add_argument("--output-dir", default="")
     p = sp.add_parser("furnace")
     p.add_argument("--action", choices=["status", "cool"], required=True)
     p.add_argument("--prefix", required=True)
@@ -1452,7 +1656,7 @@ def main(argv=None) -> int:
                 raise ValueError("signal='fractions' needs --table")
         fn = {"ingest": cmd_ingest, "inspect": cmd_inspect, "pca": cmd_pca, "fit": cmd_fit,
               "recommend": cmd_recommend, "kinetics": cmd_kinetics, "live": cmd_live,
-              "furnace": cmd_furnace}[a.cmd]
+              "furnace": cmd_furnace, "posmap": cmd_posmap}[a.cmd]
         _output(fn(a))
         return 0
     except ImportError as e:

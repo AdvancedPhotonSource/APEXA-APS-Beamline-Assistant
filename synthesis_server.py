@@ -213,6 +213,67 @@ async def synth_ingest_xy(xy_paths: List[str], p0: float, p1: float, p2: float,
 
 
 @mcp.tool()
+async def synth_position_map(xy_paths: List[str], p0: float, p1: float, p2: float,
+                             two_theta_deg: float, detector: int = 1, motor: str = "",
+                             d_min: float = 1.0, d_max: float = 6.0,
+                             normalize_ic: bool = False,
+                             phases: Optional[List[str]] = None, cif_dir: str = "",
+                             name: str = "", output_dir: str = "") -> str:
+    """Map intensity vs scan POSITION vs d-spacing for a 6-BM position scan (z-profile,
+    crucible map, alignment): where the sample sits along the motor and which phases are
+    where. Model-free; no fitting. For temperature series use synth_ingest_xy instead.
+
+    Reads the combined motor_cam .xy file (or its folder; the numbered -001.xy split files
+    carry no positions). Position comes from the scanned motor in each scan's header
+    (default: the motor named in #COMMAND). Writes a publication figure as PDF + PNG
+    (300 dpi) + editable SVG, plus the map (.npz) and a counts-vs-position profile (.csv),
+    to ~/.apexa/synth_maps/<name>/ by default. Never into the raw-data folder.
+
+    Optional reference ticks per phase from CIFs: positions exact for the CIF cell,
+    heights as on a reference card (|F|²·m·LP, Cu Kα), not EDXRD intensities.
+
+    Args:
+        xy_paths: combined .xy files and/or folders.
+        p0, p1, p2: energy calibration, E(keV) = p0 + p1·channel + p2·channel² for this
+            detector (6-BM: Inst/detpar rows 2–4 of the edd_detinfo .mat).
+        two_theta_deg: fixed scattering angle of this detector (degrees).
+        detector: 1 or 2 (column in the .xy file).
+        motor: header motor to use as position (default: the scanned motor).
+        d_min, d_max: d window in Å.
+        normalize_ic: divide each scan by its I1 monitor reading.
+        phases: phase names for reference ticks (needs cif_dir; <phase>.cif, any case).
+        cif_dir: folder holding the CIFs.
+        name: output name (default: from the scan command).
+        output_dir: where outputs go (default ~/.apexa/synth_maps/<name>).
+    """
+    if not xy_paths:
+        return format_result({"tool": "synth_position_map", "status": "error",
+                              "error": "xy_paths is required."})
+    if detector not in (1, 2):
+        return format_result({"tool": "synth_position_map", "status": "error",
+                              "error": "detector must be 1 or 2."})
+    if phases and not cif_dir:
+        return format_result({"tool": "synth_position_map", "status": "error",
+                              "error": "phases need cif_dir (folder with <phase>.cif)."})
+    # '=' form: negative calibration values must not parse as flags
+    args = ["--xy", *xy_paths, f"--p0={p0}", f"--p1={p1}", f"--p2={p2}",
+            f"--two-theta={two_theta_deg}", f"--column={detector}",
+            f"--d-min={d_min}", f"--d-max={d_max}"]
+    if motor:
+        args += ["--motor", motor]
+    if normalize_ic:
+        args += ["--normalize-ic"]
+    if phases:
+        args += ["--phases", ",".join(phases), "--cif-dir", cif_dir]
+    if name:
+        args += ["--name", name]
+    if output_dir:
+        args += ["--output-dir", output_dir]
+    out = await asyncio.to_thread(_run_runner, "posmap", args, 600)
+    return format_result(_tag("synth_position_map", out))
+
+
+@mcp.tool()
 async def synth_inspect_series(h5_path: str, d_min: float = 0.0,
                                d_max: Optional[float] = None,
                                output_dir: str = "") -> str:

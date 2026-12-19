@@ -74,6 +74,7 @@ SKILL_FOR_TOOL = {
     "run_tomo_reconstruction": "tomo-reconstruct",
     # in-situ synthesis XRD (synthesis_server.py) — batch phase evolution vs T
     "synth_ingest_xy": "insitu-synthesis",
+    "synth_position_map": "insitu-synthesis",
     "synth_inspect_series": "insitu-synthesis",
     "synth_pca_map": "insitu-synthesis",
     "synth_fit_series": "insitu-synthesis",

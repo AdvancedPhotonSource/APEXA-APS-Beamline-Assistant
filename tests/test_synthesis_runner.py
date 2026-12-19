@@ -259,3 +259,52 @@ def test_furnace_write_refused_without_host_enable(monkeypatch):
     monkeypatch.setenv("APEXA_FURNACE_WRITE", "1")
     a.ramp_rate = 500
     assert "out of bounds" in R.cmd_furnace(a)["error"]
+
+
+# ── position map on a synthetic motor_cam file ──────────────────────────────
+def _motor_cam(path, positions, n_ch=200, partial_last=False):
+    lines = ["#COMMAND: motor_cam zprof_syn yr 1 3 3 20\n"]
+    for k, y in enumerate(positions):
+        lines += [f"#Scan {k} Fri Dec 18 17:35:{10 + k:02d} 2026\n",
+                  "#At end of scan, time, counts: 1 1 1 1 0 1\n",
+                  f"#xr yr zr ksamx ksamz ksamrx ksamrz preci tiltx I1 = 0 {y} 0 0 0 0 0 0 0 2\n"]
+        n = n_ch // 3 if (partial_last and k == len(positions) - 1) else n_ch
+        for c in range(1, n + 1):
+            counts = 50 if c == 100 + 10 * k else 1          # one peak that moves with yr
+            lines.append(f"{c} {counts} 0\n")
+    path.write_text("".join(lines))
+
+
+def test_position_map_reads_positions_sorts_and_drops_partial(tmp_path):
+    pytest.importorskip("matplotlib")
+    import argparse
+    xy = tmp_path / "zprof_syn.xy"
+    _motor_cam(xy, [3.0, 1.0, 2.0, 4.0], partial_last=True)
+    (tmp_path / "zprof_syn-001.xy").write_text("1 0 0\n2 0 0\n")   # header-less split file
+    a = argparse.Namespace(xy=[str(tmp_path)], p0=0.1, p1=0.5, p2=0.0, two_theta=2.4, column=1,
+                           motor="", d_min=0.1, d_max=50.0, normalize_ic=False, phases="",
+                           cif_dir="", top=12, name="", output_dir=str(tmp_path / "out"))
+    r = R.cmd_posmap(a)
+    assert r["status"] == "success" and r["motor"] == "yr"
+    assert r["n_scans"] == 3                                   # half-written 4th scan dropped
+    assert r["position_range"] == [1.0, 3.0]
+    for ext in ("pdf", "png", "svg"):
+        assert Path(r["figures"][ext]).stat().st_size > 0
+    svg = Path(r["figures"]["svg"]).read_text()
+    assert "<text" in svg                                      # editable text, not outlines
+    m = np.load(r["data"]["npz"])
+    assert list(m["position"]) == [1.0, 2.0, 3.0]
+    assert np.all(np.diff(m["d"]) > 0)                         # ascending d
+    # scan at yr=1 was recorded second (k=1): its peak is at channel 110
+    d_peak = R.edxrd_d_axis(200, 0.1, 0.5, 0.0, 2.4)[109]
+    assert abs(m["d"][m["counts"][0].argmax()] - d_peak) < 1e-9
+
+
+def test_position_map_refuses_headerless_only(tmp_path):
+    import argparse
+    (tmp_path / "x-001.xy").write_text("1 0 0\n")
+    a = argparse.Namespace(xy=[str(tmp_path)], p0=0.1, p1=0.5, p2=0.0, two_theta=2.4, column=1,
+                           motor="", d_min=0.1, d_max=50.0, normalize_ic=False, phases="",
+                           cif_dir="", top=12, name="", output_dir=str(tmp_path / "out"))
+    with pytest.raises(ValueError, match="combined motor_cam file"):
+        R.cmd_posmap(a)

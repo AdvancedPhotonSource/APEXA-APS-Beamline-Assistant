@@ -36,6 +36,17 @@ the fractions.
 6. **`synth_report`** on the fit directory (pass the saved recommend / kinetics JSONs to
    include them). Present its verdict and findings, not your own summary of fractions.
 
+### Position scans (z-profiles, crucible maps, alignment): `synth_position_map`
+Not a temperature series, so do NOT ingest/fit them. One call per scan folder: intensity
+vs the scanned motor vs d, a counts-vs-position profile (`signal_extent` = where the
+sample is in the beam), optional CIF reference ticks (`phases` + `cif_dir`). Writes
+PDF/PNG/SVG + `.npz`/`.csv` to `~/.apexa/synth_maps/<name>/`. Calibration is per
+detector and per beamtime: 6-BM Dec 2026 (`edd_detinfo_16dec2026_2p4deg.mat`,
+`Inst/detpar` col 1): p0 0.014023665819, p1 0.026443431263, p2 −3.3363166186e-9,
+**2θ 2.40°** (verified on CeO₂ (111)/(200) at 94.74/109.30 keV). detpar row 1 (5.30) is
+NOT 2θ; the 34.7/39.3/40.2 keV ceria peaks are Ce K fluorescence. Tick heights are
+reference-card intensities (|F|²·m·LP, Cu Kα), not EDXRD intensities: match positions.
+
 ### The collaborator's reference recipe (Sample16 heating)
 `phases=["NFPP","Na2FeP2O7","NaFePO4"]`, `abc_scale_permil=[5,10,-10]`, `begin=28`,
 **`d_min=3.6, d_max=6.0`**, `constraints="cooling"`, `d_dependent_width=True`,
