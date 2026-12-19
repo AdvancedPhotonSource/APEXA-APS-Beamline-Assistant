@@ -7,6 +7,21 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI — first end-to-end run on copland (18 Dec 2026)
+- Tested as s20hedm on copland against Mauricio Angelone's STO example
+  `AGG_STO_gr9386_s2105_e5` (scan 356): raw `.lmd.h5` → beamline preprocess → standard
+  preprocess → GPU phasing (≈1 min on an A6000) → VTK. chi 0.079 vs 0.077 in his run
+  (this build reseeds from the clock); from his prepared data, 0.077.
+- Four failures fixed, each generic and feature-detected in the build:
+  `converter_ver` now written (fresh configs crashed cohere's converter); `CUDA_PATH` set to a
+  toolkit matching cupy's NVRTC (CUDA 13.3 headers broke every kernel compile;
+  `APEXA_COHERE_CUDA_PATH` overrides); an HDF5 dark is converted to the TIFF cohere's 20-ID
+  detectors require and cropped to the roi where the build does not; prepared data without
+  raw scans runs `standard_preprocess` only and skips postprocess with a note.
+- `run_bcdi` steps may be split: `beamline_preprocess`, `standard_preprocess`.
+- `summarize_bcdi_run` states why its verdict is always "look".
+
+
 ### Summary of September–December 2026
 
 **Documentation**

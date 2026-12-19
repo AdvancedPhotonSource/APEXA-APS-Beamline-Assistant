@@ -327,6 +327,28 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
                 "the shrink-wrap weight gate never fires. Write it as a float "
                 f"({float(init)}).", "Traps: adaptive threshold"))
 
+    cv = defects.get("converter_ver")
+    have = (confs.get("config") or {}).get("converter_ver")
+    if cv is not None and (have is None or (isinstance(have, int) and have < cv)):
+        traps.append(_trap(
+            "error", "converter_ver",
+            f"conf/config has converter_ver = {have} but this cohere build is at {cv}: cohere "
+            "will try to convert it as an old-format config, and its converter raises on keys a "
+            f"current config does not have (KeyError 'pc_interval'). Add converter_ver = {cv} to "
+            "conf/config (setup_bcdi_experiment writes it).", "Traps: config converter"))
+
+    ch = defects.get("cuda_headers") or {}
+    if ch.get("mismatch") and not ch.get("matching_cuda_path") and \
+            str(rec.get("processing", "auto")).lower() not in ("np", "numpy", "cpu"):
+        traps.append(_trap(
+            "error", "CUDA_PATH",
+            f"cupy's NVRTC {ch.get('nvrtc')} would compile against the CUDA "
+            f"{ch.get('cuda_path_version')} headers at {ch.get('cuda_path')}, which it cannot "
+            "parse, and no matching toolkit was found under /usr/local: every reconstruction "
+            "fails and cohere's GA stops with 'IndexError: list index out of range'. Set "
+            "APEXA_COHERE_CUDA_PATH to a CUDA toolkit with the same major version as NVRTC.",
+            "Traps: CUDA headers"))
+
     proc = str(rec.get("processing", "auto")).lower()
     if proc in ("np", "numpy", "cpu") and (defects.get("cpu_xlogy") or defects.get("cpu_get")):
         traps.append(_trap(
@@ -465,6 +487,10 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
         out.append(r)
     flagged = any(f["severity"] == "warn" for r in out for f in r["findings"])
     return {"status": "success", "verdict": "look", "flagged": flagged,
+            "verdict_reason": ("phase retrieval has no automatic acceptance test, so a run is never "
+                               "called a pass: look at the amplitude and phase. "
+                               + ("Findings above need attention first." if flagged else
+                                  "No check failed (error curve, support at the edge, peak weights).")),
             "n_results": len(out), "results": out}
 
 

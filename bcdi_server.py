@@ -78,11 +78,14 @@ def fmt(d: Dict[str, Any]) -> str:
 
 
 def _shell(cmd: List[str], *, host: str = "", timeout: int = 600,
-           cwd: Optional[str] = None) -> Dict[str, Any]:
-    """Run argv here, or on ``host`` through a login shell over SSH."""
+           cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Run argv here, or on ``host`` through a login shell over SSH; ``env`` adds
+    variables for this command only."""
+    env = env or {}
     if host:
         from apexa_remote_exec import remote_run, ssh_hint
-        r = remote_run(host, " ".join(shlex.quote(c) for c in cmd),
+        prefix = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
+        r = remote_run(host, (prefix + " " if prefix else "") + " ".join(shlex.quote(c) for c in cmd),
                        remote_dir=cwd, timeout=timeout)
         out = {"rc": r.get("return_code"), "stdout": r.get("stdout", ""),
                "stderr": r.get("stderr", ""), "host": host}
@@ -92,7 +95,8 @@ def _shell(cmd: List[str], *, host: str = "", timeout: int = 600,
             out["error"] = f"timed out after {timeout}s on {host}"
         return out
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                           env={**os.environ, **env} if env else None)
         return {"rc": p.returncode, "stdout": p.stdout, "stderr": p.stderr, "host": "local"}
     except FileNotFoundError as e:
         return {"rc": None, "stdout": "", "stderr": str(e), "error": str(e), "host": "local"}
@@ -146,6 +150,23 @@ def _defects(host: str = "") -> Dict[str, Any]:
     return e.get("defects") or {} if e.get("status") == "success" else {}
 
 
+def _cuda_env(defects: Dict[str, Any], notes: List[str]) -> Dict[str, str]:
+    """CUDA_PATH for cohere's commands: APEXA_COHERE_CUDA_PATH if set, else a toolkit
+    whose major version matches cupy's NVRTC when the default one does not."""
+    explicit = os.environ.get("APEXA_COHERE_CUDA_PATH", "").strip()
+    if explicit:
+        return {"CUDA_PATH": explicit}
+    ch = defects.get("cuda_headers") or {}
+    if ch.get("mismatch") and ch.get("matching_cuda_path"):
+        notes.append(f"CUDA_PATH={ch['matching_cuda_path']} for cohere: the default toolkit "
+                     f"{ch.get('cuda_path')} is CUDA {ch.get('cuda_path_version')}, which cupy's "
+                     f"NVRTC {ch.get('nvrtc')} cannot compile against"
+                     + ("" if ch.get("matching_has_headers") else
+                        "; that directory has no headers, so cupy uses the ones it bundles"))
+        return {"CUDA_PATH": ch["matching_cuda_path"]}
+    return {}
+
+
 def _peaks_prepared(exp: Path) -> List[str]:
     return sorted(p.name for p in exp.glob("mp_*")
                   if (p / "geometry").is_file() and (p / "phasing_data").is_dir())
@@ -181,6 +202,10 @@ async def check_bcdi_environment(host: str = "") -> str:
             (f"in-file dark ignored for {d.get('dark_fallback_ignored')}: pass darkfield_filename",
              d.get("dark_fallback_ignored")),
             ("runs are not reproducible (wall-clock seeding)", not d.get("deterministic")),
+            (f"default CUDA toolkit {(d.get('cuda_headers') or {}).get('cuda_path')} does not match "
+             f"cupy's NVRTC {(d.get('cuda_headers') or {}).get('nvrtc')}: run_bcdi sets CUDA_PATH="
+             f"{(d.get('cuda_headers') or {}).get('matching_cuda_path') or '(none found; set APEXA_COHERE_CUDA_PATH)'}",
+             (d.get("cuda_headers") or {}).get("mismatch")),
         ) if on]
     return fmt(e)
 
@@ -308,6 +333,8 @@ async def setup_bcdi_experiment(
                     "error": f"peaks_prepared=True but no mp_*/geometry + phasing_data/ in {exp}"})
 
     defects = await asyncio.to_thread(_defects, host)
+    if defects.get("converter_ver") is not None:
+        confs["config"].setdefault("converter_ver", defects["converter_ver"])
     traps = B.lint_experiment(confs, defects, peak_geometry=bool(peaks_prepared))
     if _blocking(traps) and not ignore_bcdi_traps:
         return fmt({"status": "error", "nothing_was_run": True, "nothing_was_written": True,
@@ -319,6 +346,30 @@ async def setup_bcdi_experiment(
     if existing and not overwrite:
         return fmt({"status": "error", "nothing_was_written": True,
                     "error": f"conf/ already has {existing}; pass overwrite=True to replace."})
+    dark = str(instrument.get("darkfield_filename", ""))
+    tif_only = (defects.get("dark_tif_only") or {}).get(beamline, [])
+    if dark.lower().endswith((".h5", ".hdf5", ".hdf")) and instrument.get("detector") in tif_only:
+        out_tif = str(exp / "darkfield" / (Path(dark).name.split(".")[0] + ".tif"))
+        prep_c = confs.get("config_prep", {})
+        crop = ""
+        if beamline in (defects.get("dark_not_roi_cropped") or []) and prep_c.get("roi") is not None:
+            crop = json.dumps({"roi": prep_c["roi"], "roi_format": prep_c.get("roi_format"),
+                               "data_dir": data_dir})
+        cv = await asyncio.to_thread(_runner, ["dark_tif", dark, out_tif, beamline,
+                                               str(instrument.get("detector")), crop], host=host)
+        if cv.get("status") != "success":
+            return fmt({"status": "error", "nothing_was_run": True,
+                        "error": f"darkfield_filename {dark} is HDF5 and {beamline} "
+                                 f"{instrument.get('detector')} reads only a TIFF; converting it "
+                                 f"failed: {cv.get('error')}"})
+        instrument["darkfield_filename"] = out_tif
+        notes.append(f"darkfield_filename: {beamline} {instrument.get('detector')} reads only a "
+                     f"TIFF, so the median of {cv.get('frames')} dark frames ({cv.get('dataset')}) "
+                     f"in {dark} was written to {out_tif}"
+                     + (f", cropped from {cv.get('full_shape')} to the roi {cv.get('shape')} "
+                        "(this build crops frames to the roi before applying the dark, and "
+                        "never crops the dark)" if cv.get("cropped_to_roi") else "")
+                     + f"; {cv.get('masked_pixels')} pixels above zero are masked")
     conf_dir.mkdir(parents=True, exist_ok=True)
     for name, d in confs.items():
         (conf_dir / name).write_text(B.format_cohere_config(d))
@@ -334,6 +385,8 @@ async def setup_bcdi_experiment(
 
 _STEP_CMDS = {
     "preprocess": ["beamline_preprocess", "standard_preprocess"],
+    "beamline_preprocess": ["beamline_preprocess"],
+    "standard_preprocess": ["standard_preprocess"],
     "reconstruct": ["cohere_reconstruction"],
     "postprocess": ["beamline_postprocess"],
 }
@@ -370,7 +423,10 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
 
     Args:
         experiment_dir: the cohere experiment folder (with conf/).
-        steps: comma-separated subset of preprocess, reconstruct, postprocess.
+        steps: comma-separated subset of preprocess, reconstruct, postprocess; preprocess
+            may be split into beamline_preprocess and standard_preprocess. A single-peak
+            experiment with preprocessed_data/prep_data.tif and no raw data on this host
+            runs standard_preprocess only.
         device: "auto" (the GPU with the most free memory), a GPU index, or "keep"
             (leave config_rec's device as written).
         rec_id: use conf/config_rec_<rec_id>; results go to results_phasing_<rec_id>.
@@ -395,6 +451,23 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
         want.remove("preprocess")
         notes.append(f"preprocess skipped: per-peak data already prepared ({len(prepared)} peaks) "
                      "and cohere's multi-peak preprocess would overwrite it")
+    if (not multipeak and "preprocess" in want and not host
+            and (exp / "preprocessed_data" / "prep_data.tif").is_file()):
+        raw = str(confs.get("config_instr", {}).get("data_dir", "")).strip()
+        if not raw or not Path(raw).expanduser().exists():
+            want[want.index("preprocess")] = "standard_preprocess"
+            notes.append("beamline_preprocess skipped: preprocessed_data/prep_data.tif exists and the "
+                         f"raw data_dir ({raw or 'unset'}) is not on this host; ran standard_preprocess "
+                         "on the prepared data")
+
+    skipped: List[str] = []
+    raw_dir = str(confs.get("config_instr", {}).get("data_dir", "")).strip()
+    if "postprocess" in want and not host and raw_dir and not Path(raw_dir).expanduser().exists():
+        want.remove("postprocess")
+        skipped.append("postprocess")
+        notes.append(f"postprocess skipped: the beamline postprocess reads the scan files in "
+                     f"data_dir ({raw_dir}) for the geometry, and that folder is not on this host. "
+                     "Point data_dir at the raw scans and run steps='postprocess'.")
 
     defects = await asyncio.to_thread(_defects, host)
     traps = B.lint_experiment(confs, defects, peak_geometry=bool(prepared))
@@ -413,6 +486,7 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
                 notes.append(f"{rec_name}: device set to [{idx}]")
 
     bindir = str(Path(_cohere_python()).parent)
+    cuda_env = _cuda_env(defects, notes)
     t0 = time.time()
     log: List[Dict[str, Any]] = []
     for step in want:
@@ -420,7 +494,8 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
             cmd = [f"{bindir}/{script}", str(exp)]
             if rec_id and script in ("cohere_reconstruction", "beamline_postprocess"):
                 cmd += ["--rec_id", rec_id]
-            r = await asyncio.to_thread(_shell, cmd, host=host, timeout=int(timeout_s))
+            r = await asyncio.to_thread(_shell, cmd, host=host, timeout=int(timeout_s),
+                                        env=cuda_env)
             entry = {"step": step, "command": " ".join(cmd), "rc": r.get("rc"),
                      "stdout_tail": (r.get("stdout") or "")[-1500:],
                      "stderr_tail": (r.get("stderr") or "")[-1500:]}
@@ -431,15 +506,19 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
                             "log": log, "bcdi_traps": traps, "notes": notes})
 
     res_name = f"results_phasing_{rec_id}" if rec_id else "results_phasing"
+    prep_fresh = _newer(list(exp.glob("preprocessed_data/*")) + list(exp.glob("phasing_data/*"))
+                        + list(exp.glob("mp_*/phasing_data/*")), t0)
     fresh = {
-        "preprocess": _newer(list(exp.glob("preprocessed_data/*")) + list(exp.glob("phasing_data/*"))
-                             + list(exp.glob("mp_*/phasing_data/*")), t0),
+        "preprocess": prep_fresh,
+        "beamline_preprocess": _newer(list(exp.glob("preprocessed_data/*")), t0),
+        "standard_preprocess": _newer(list(exp.glob("phasing_data/*"))
+                                      + list(exp.glob("mp_*/phasing_data/*")), t0),
         "reconstruct": _newer(list(exp.glob(f"{res_name}/*")) + list(exp.glob(f"*/{res_name}/*")), t0),
         "postprocess": _newer(list(exp.rglob("*.vts")) + list(exp.rglob("*.vti")), t0),
     }
     stale = [s for s in want if not fresh[s]]
-    out = {"status": "warning" if stale else "success", "experiment_dir": str(exp),
-           "steps_run": want, "host": host or "local", "elapsed_s": round(time.time() - t0, 1),
+    out = {"status": "warning" if stale or skipped else "success", "experiment_dir": str(exp),
+           "steps_run": want, "steps_skipped": skipped, "host": host or "local", "elapsed_s": round(time.time() - t0, 1),
            "fresh_outputs": {s: fresh[s][:12] for s in want}, "log": log,
            "bcdi_traps": traps, "notes": notes}
     if stale:

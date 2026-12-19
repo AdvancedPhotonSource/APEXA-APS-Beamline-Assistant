@@ -315,7 +315,9 @@ def test_setup_multipeak_refuses_without_prepared_peaks(server, tmp_path):
 
 def test_run_executes_steps_sets_gpu_and_reports_fresh_outputs(server, tmp_path):
     exp = tmp_path / "e"
-    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", "/d", detector="Lambda",
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", str(raw), detector="Lambda",
                                       energy_kev=41.97, instrument={"darkfield_filename": "/d.tif"}))
     r = _run(server.run_bcdi(str(exp)))
     assert r["status"] == "success", r
@@ -325,7 +327,9 @@ def test_run_executes_steps_sets_gpu_and_reports_fresh_outputs(server, tmp_path)
 
 def test_run_reports_stale_when_nothing_is_written(server, tmp_path):
     exp = tmp_path / "e"
-    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", "/d", detector="Lambda",
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", str(raw), detector="Lambda",
                                       energy_kev=41.97, instrument={"darkfield_filename": "/d.tif"}))
     script = Path(os.environ["APEXA_COHERE_PYTHON"]).parent / "beamline_postprocess"
     script.write_text("#!/bin/sh\ntrue\n")          # exits 0, writes nothing
@@ -335,3 +339,46 @@ def test_run_reports_stale_when_nothing_is_written(server, tmp_path):
 
 def test_run_refuses_without_conf(server, tmp_path):
     assert _run(server.run_bcdi(str(tmp_path)))["status"] == "error"
+
+
+def test_run_skips_postprocess_without_raw_data_and_preprocess_with_prepared(server, tmp_path):
+    exp = tmp_path / "e"
+    _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "356", str(tmp_path / "gone"),
+                                      detector="Lambda", energy_kev=41.97,
+                                      instrument={"darkfield_filename": "/d.tif"}))
+    (exp / "preprocessed_data").mkdir()
+    (exp / "preprocessed_data" / "prep_data.tif").write_bytes(b"x")
+    r = _run(server.run_bcdi(str(exp)))
+    assert r["steps_skipped"] == ["postprocess"] and r["status"] == "warning"
+    assert r["steps_run"][0] == "standard_preprocess"
+    assert r["log"][0]["command"].split()[0].endswith("/standard_preprocess")
+
+
+def test_setup_writes_converter_ver_and_lint_flags_a_missing_one():
+    confs = {"config": {"beamline": "aps_20ide"}, "config_instr": {}, "config_rec": {}}
+    traps = B.lint_experiment(confs, {"converter_ver": 5})
+    assert any(t["key"] == "converter_ver" and t["severity"] == "error" for t in traps)
+    confs["config"]["converter_ver"] = 5
+    assert not any(t["key"] == "converter_ver" for t in B.lint_experiment(confs, {"converter_ver": 5}))
+
+
+def test_cuda_header_mismatch_without_a_toolkit_blocks():
+    confs = {"config": {"beamline": "aps_20ide", "converter_ver": 5}, "config_instr": {},
+             "config_rec": {"processing": "auto"}}
+    d = {"converter_ver": 5, "cuda_headers": {"mismatch": True, "nvrtc": "12.4", "cuda_path":
+                                              "/usr/local/cuda", "cuda_path_version": "13.3"}}
+    assert any(t["key"] == "CUDA_PATH" and t["severity"] == "error" for t in B.lint_experiment(confs, d))
+    d["cuda_headers"]["matching_cuda_path"] = "/usr/local/cuda-12.8"
+    assert not any(t["key"] == "CUDA_PATH" for t in B.lint_experiment(confs, d))
+
+
+def test_cuda_env_prefers_explicit_then_matching(monkeypatch):
+    import bcdi_server as S
+    notes = []
+    d = {"cuda_headers": {"mismatch": True, "matching_cuda_path": "/usr/local/cuda-12.8",
+                          "matching_has_headers": False, "nvrtc": "12.4",
+                          "cuda_path": "/usr/local/cuda", "cuda_path_version": "13.3"}}
+    monkeypatch.delenv("APEXA_COHERE_CUDA_PATH", raising=False)
+    assert S._cuda_env(d, notes) == {"CUDA_PATH": "/usr/local/cuda-12.8"} and "bundles" in notes[0]
+    monkeypatch.setenv("APEXA_COHERE_CUDA_PATH", "/opt/cuda12")
+    assert S._cuda_env(d, []) == {"CUDA_PATH": "/opt/cuda12"}
