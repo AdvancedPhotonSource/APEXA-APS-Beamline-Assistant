@@ -447,9 +447,13 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
                 r["error_final"] = float(fin[-1])
                 r["error_min"] = float(fin.min())
                 r["iterations"] = int(err.size)
-                tail = fin[-max(10, fin.size // 5):]
-                r["error_tail_median"] = float(np.median(tail))
+                # Multi-peak only: the error at each iteration is the active peak's, so the
+                # last value is one peak's. A single-peak ER/HIO sequence ends on ER, whose
+                # last value is the meaningful one (a tail would mix in HIO's ~1).
                 multipeak = (d / "peak_weights.txt").is_file()
+                tail = fin[-max(10, fin.size // 5):]
+                if multipeak:
+                    r["error_tail_median"] = float(np.median(tail))
                 if multipeak and fin.size > 20 and fin[-1] > 2 * r["error_tail_median"]:
                     r["findings"].append({
                         "severity": "info",

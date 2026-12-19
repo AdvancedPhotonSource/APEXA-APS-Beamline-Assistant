@@ -199,7 +199,25 @@ def test_report_provider_draws_bcdi_plates(tmp_path):
             (rng.random((8, 8, 8)) * np.exp(1j * rng.random((8, 8, 8)))).astype(np.complex64))
     plates, finds, tiles, meta = bcdi_plates(str(exp))
     assert {p.key.split("_")[1] for p in plates} == {"err", "obj", "w"}
-    assert any(t.key == "chi" for t in tiles)
+    assert any(t.key == "chi (final)" for t in tiles)
+    assert meta["title"].startswith("BCDI")
+
+
+def test_bcdi_report_header_and_data_plate_from_conf(tmp_path):
+    pytest.importorskip("matplotlib")
+    tifffile = pytest.importorskip("tifffile")
+    import apexa_report as R
+    exp = _results(tmp_path, low_peak=False)
+    (exp / "conf").mkdir(exist_ok=True)
+    (exp / "conf" / "config").write_text('experiment_id = "gr1"\nscan = "356"\nbeamline = "aps_20ide"\n')
+    (exp / "conf" / "config_instr").write_text('detector = "Lambda"\nenergy = 41.97\n')
+    (exp / "phasing_data").mkdir()
+    tifffile.imwrite(str(exp / "phasing_data" / "data.tif"),
+                     np.random.default_rng(1).poisson(3, (6, 8, 10)).astype(np.float32))
+    spec = R.build_report({}, run_dir=str(exp), source_path=str(exp))
+    assert spec.title == "BCDI · gr1" and "Lambda" in spec.subtitle
+    assert ("Energy", "41.970 keV") in spec.header_pairs and ("Scan", "356") in spec.header_pairs
+    assert any(p.key == "bcdi_data" for p in spec.plates)
 
 
 # ── runner probe (feature detection in source) ──────────────────────────────

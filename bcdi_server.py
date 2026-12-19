@@ -180,7 +180,8 @@ def _blocking(traps: List[Dict[str, str]]) -> List[Dict[str, str]]:
 
 @mcp.tool()
 async def check_bcdi_environment(host: str = "") -> str:
-    """Report the cohere build APEXA will drive: versions, commands, beamline
+    """Check the BCDI (Bragg coherent diffraction imaging) environment: the cohere
+    build APEXA will drive: versions, commands, beamline
     modules, GPUs with free memory, and which known cohere defects this build has
     (feature-detected in its source). Run this first on a new host.
 
@@ -259,7 +260,8 @@ async def setup_bcdi_experiment(
         disp: Optional[Dict[str, Any]] = None, multipeak: Optional[Dict[str, Any]] = None,
         peaks_prepared: bool = False, overwrite: bool = False,
         ignore_bcdi_traps: bool = False, host: str = "") -> str:
-    """Write a cohere experiment's conf/ files and check them before anything runs.
+    """Set up a BCDI (Bragg coherent diffraction imaging) reconstruction: write a
+    cohere experiment's conf/ files and check them before anything runs.
 
     Writes conf/config, config_instr, config_prep, config_data, config_rec,
     config_disp (and config_mp for multi-peak), runs cohere's own verifier, and
@@ -414,7 +416,8 @@ def _newer(paths, t0: float) -> List[str]:
 async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,postprocess",
                    device: str = "auto", rec_id: str = "", timeout_s: int = 14400,
                    ignore_bcdi_traps: bool = False, host: str = "") -> str:
-    """Run cohere on an experiment set up by setup_bcdi_experiment (or by hand).
+    """BCDI (Bragg coherent diffraction imaging) phase retrieval: run the cohere
+    reconstruction on an experiment set up by setup_bcdi_experiment (or by hand).
 
     Steps, in order: preprocess (beamline_preprocess + standard_preprocess),
     reconstruct (cohere_reconstruction, GPU), postprocess (beamline_postprocess:
@@ -632,7 +635,8 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
 
 @mcp.tool()
 async def summarize_bcdi_run(experiment_dir: str) -> str:
-    """Summarize a finished cohere reconstruction from its files: final and minimum
+    """Summarize a finished BCDI (Bragg coherent diffraction imaging) phase
+    retrieval, a cohere reconstruction, from its files: final and minimum
     error, metrics (chi, sharpness, area), GA seeds, multi-peak weights, and
     findings (error rising at the end, a down-weighted peak, support touching the
     array edge). For a full report with figures use generate_run_report."""

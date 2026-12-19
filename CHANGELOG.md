@@ -24,6 +24,14 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   error tail median 0.040 vs 0.039 in his run. His reported chi (0.173) is a last-iteration
   spike from a peak switch, so summaries now report `error_tail_median` and flag the spike.
   Prepared multi-peak runs no longer warn about the dark or DetX/DetY/DetZ.
+- BCDI reports: the header names the experiment (beamline, detector, energy, scans, peaks by
+  hkl, algorithm, seeds, ROI, from its `conf/`); new plates for the measured data (per peak
+  for multi-peak), GA seeds per generation, and the crystal cropped to its support with
+  labelled planes (amplitude and phase, or density and u1–u3); peak weights labelled by hkl.
+  A report provider can now set the title, subtitle and header when no ESAF does.
+- Tool search: BCDI tools are found from "coherent diffraction", "phase retrieval" or
+  "cohere" (domain hints), and a name word shared by few tools ("bcdi") now outweighs one
+  shared by many ("reconstruction"), which had put the FF report tool ahead of `run_bcdi`.
 
 
 ### Summary of September–December 2026

@@ -31,6 +31,7 @@ where lexical search is not enough.
 from __future__ import annotations
 
 import os
+import math
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
@@ -98,6 +99,12 @@ _DOMAIN_HINTS: Dict[str, tuple[str, ...]] = {
     "laptop":    ("export", "results"),
     "rsync":     ("export", "results"),
     "box drive": ("export", "results"),
+    # BCDI tools are named *_bcdi_*; users say "coherent diffraction", "phase retrieval" or
+    # "cohere", and "diffraction" alone pulls the powder/HEDM tools ahead of them.
+    "bcdi":            ("bcdi", "cohere"),
+    "cohere":          ("bcdi", "cohere"),
+    "coherent":        ("bcdi", "cohere"),
+    "phase retrieval": ("bcdi", "cohere", "reconstruction"),
     "synth":     ("synth", "synthesis", "in-situ", "heating", "anneal", "phase fraction",
                   "kinetics", "avrami", "jmak", "temperature step", "cathode"),
 }
@@ -315,6 +322,18 @@ def search(all_tools: Sequence[Dict[str, Any]], query: str,
                 qt |= _tokens(h)
 
     skip = set(exclude) | set(META_TOOLS) | _network_disabled()
+    # A word in few tool names ("bcdi", "tomo") says more than one in many
+    # ("reconstruction", "run"): name matches are weighted by rarity, 1.0 for a word
+    # in one name down to 0.5 for one in many, so a technique name outranks a generic one.
+    df: Dict[str, int] = {}
+    for t in all_tools:
+        for tok in _tokens(tool_name(t)):
+            df[tok] = df.get(tok, 0) + 1
+    n_tools = max(len(all_tools), 2)
+
+    def rare(tok: str) -> float:
+        return 0.5 + 0.5 * (1.0 - math.log(max(df.get(tok, 1), 1)) / math.log(n_tools))
+
     scored: List[tuple[float, str, str]] = []
     for t in all_tools:
         name = tool_name(t)
@@ -329,12 +348,12 @@ def search(all_tools: Sequence[Dict[str, Any]], query: str,
         if q.replace(" ", "_") in name.lower():
             score += 10.0
         # Token overlap with the name matters far more than with the description.
-        score += 3.0 * len(qt & nt)
+        score += sum(3.0 * rare(tok) for tok in qt & nt)
         score += 1.0 * len(qt & dt)
         # Partial-word name hits ("integrat" → "midas_integrate_series").
         for tok in qt:
             if len(tok) >= 5 and tok in name.lower():
-                score += 2.0
+                score += 2.0 * rare(tok)
         if score > 0:
             scored.append((score, name, desc))
 

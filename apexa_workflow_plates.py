@@ -524,82 +524,261 @@ def _central_slices(vol: np.ndarray):
     return vol[c[0]], vol[:, c[1]], vol[:, :, c[2]]
 
 
+def _bcdi_context(run: Path) -> Dict[str, Any]:
+    """What the experiment is, from its own conf/ files: header, peaks and data paths."""
+    import apexa_bcdi as B
+    confs = B.read_experiment_configs(run) if (run / "conf").is_dir() else {}
+    main, instr = confs.get("config", {}), confs.get("config_instr", {})
+    prep, rec, mp = confs.get("config_prep", {}), confs.get("config_rec", {}), confs.get("config_mp", {})
+    hkls = [tuple(int(x) for x in o) for o in (mp.get("orientations") or [])]
+    scans = [s.strip() for s in str(mp.get("scan") or main.get("scan") or "").split(",") if s.strip()]
+    peak_dirs: Dict[str, Path] = {}
+    for d in sorted(run.glob("mp_*")):
+        g = d / "geometry"
+        if g.is_file():
+            try:
+                peak_dirs[str(B.read_cohere_config(g).get("scan"))] = d
+            except Exception:
+                pass
+    pairs = []
+    def add(k, v):
+        if v not in (None, "", []):
+            pairs.append((k, str(v)))
+    add("Experiment", main.get("experiment_id") or run.name)
+    add("Beamline", main.get("beamline"))
+    add("Detector", instr.get("detector"))
+    if instr.get("energy"):
+        add("Energy", f"{float(instr['energy']):.3f} keV")
+    add("Scan" + ("s" if len(scans) > 1 else ""), ", ".join(scans))
+    if hkls:
+        add("Peaks", "  ".join("(" + " ".join(str(x) for x in h) + ")" for h in hkls))
+    add("Algorithm", rec.get("algorithm_sequence"))
+    n = rec.get("reconstructions")
+    if n:
+        ga = rec.get("ga_generations")
+        add("Seeds", f"{n}" + (f", GA {ga} generations" if ga else ""))
+    if prep.get("roi"):
+        add("ROI", f"{prep['roi']} ({prep.get('roi_format', '')})")
+    return {"confs": confs, "pairs": pairs, "hkls": hkls, "scans": scans,
+            "peak_dirs": peak_dirs, "multipeak": bool(main.get("multipeak")),
+            "experiment": main.get("experiment_id") or run.name}
+
+
+def _read_tif(path: Path):
+    try:
+        import tifffile
+        return np.asarray(tifffile.imread(str(path)), float)
+    except Exception:
+        return None
+
+
+def _hkl_label(h) -> str:
+    return "(" + " ".join(str(x) for x in h) + ")"
+
+
+def _crop_box(mask: np.ndarray, margin: int = 4):
+    idx = np.argwhere(mask)
+    if not idx.size:
+        return tuple(slice(0, n) for n in mask.shape)
+    lo = np.maximum(idx.min(0) - margin, 0)
+    hi = np.minimum(idx.max(0) + margin + 1, mask.shape)
+    return tuple(slice(int(l), int(h)) for l, h in zip(lo, hi))
+
+
+def _planes_through(vol: np.ndarray, c):
+    """The three orthogonal planes through voxel ``c``, with axis labels."""
+    return [(vol[c[0]], "axis 1 → , axis 2 ↓", f"axis 0 = {c[0]}"),
+            (vol[:, c[1]], "axis 0 → , axis 2 ↓", f"axis 1 = {c[1]}"),
+            (vol[:, :, c[2]], "axis 0 → , axis 1 ↓", f"axis 2 = {c[2]}")]
+
+
 def bcdi_plates(run_dir: str):
     """cohere experiment: ``results_phasing*/`` with metrics.txt or errors.txt
-    (single peak: image.npy complex; multi-peak: shared_density + shared_u1..3)."""
+    (single peak: image.npy complex; multi-peak: shared_density + shared_u1..3).
+    The header comes from the experiment's conf/; every figure from its files."""
     import apexa_bcdi as B
     dirs = B.results_dirs(run_dir)
     if not dirs:
         return None
     Finding, Plate, Tile, plt_, _png, TEAL, COPPER, MUTED = _report()
     plt = plt_()
+    run = Path(run_dir)
+    ctx = _bcdi_context(run)
     summ = B.summarize_results(run_dir)
     plates, finds, tiles = [], [], []
-    run = Path(run_dir)
+
+    # 1. the measured data that was phased
+    if ctx["multipeak"] and ctx["peak_dirs"]:
+        order = [s for s in ctx["scans"] if s in ctx["peak_dirs"]] or list(ctx["peak_dirs"])
+        show = order[:8]
+        ncol = min(4, len(show))
+        nrow = int(np.ceil(len(show) / ncol))
+        fig, axes = plt.subplots(nrow, ncol, figsize=(2.6 * ncol, 2.7 * nrow), squeeze=False)
+        for k, sc in enumerate(show):
+            ax = axes[k // ncol, k % ncol]
+            pd_ = ctx["peak_dirs"][sc] / "phasing_data"
+            arr = _read_tif(pd_ / "data.tif")
+            if arr is None:
+                arr = _read_tif(pd_ / "data_resampled.tif")
+            if arr is not None and arr.ndim == 3:
+                c = np.unravel_index(int(np.nanargmax(arr)), arr.shape)
+                ax.imshow(np.log10(1 + np.clip(arr[:, :, c[2]], 0, None)), cmap="magma")
+            i = ctx["scans"].index(sc) if sc in ctx["scans"] else -1
+            hk = _hkl_label(ctx["hkls"][i]) if 0 <= i < len(ctx["hkls"]) else ""
+            ax.set_title(f"{hk}  scan {sc}", fontsize=8)
+            ax.set_axis_off()
+        for k in range(len(show), nrow * ncol):
+            axes[k // ncol, k % ncol].set_axis_off()
+        plates.append(Plate(key="bcdi_data", title="Measured diffraction, per peak",
+                            subtitle="mp_<scan>_<hkl>/phasing_data/data.tif · log10(1 + I), "
+                                     "the plane through each peak's maximum",
+                            png_b64=_png(fig)))
+    else:
+        for name in ("phasing_data/data.tif", "preprocessed_data/prep_data.tif"):
+            arr = _read_tif(run / name)
+            if arr is not None and arr.ndim == 3:
+                c = np.unravel_index(int(np.nanargmax(arr)), arr.shape)
+                fig, axes = plt.subplots(1, 3, figsize=(10.0, 3.2))
+                for ax, (sl, lab, where) in zip(axes, _planes_through(arr, c)):
+                    im = ax.imshow(np.log10(1 + np.clip(sl, 0, None)), cmap="magma", aspect="auto")
+                    ax.set_title(where, fontsize=8); ax.set_xticks([]); ax.set_yticks([])
+                fig.colorbar(im, ax=axes.tolist(), label="log10(1 + counts)", shrink=0.85)
+                plates.append(Plate(key="bcdi_data", title="Measured diffraction",
+                                    subtitle=f"{name} {list(arr.shape)} · planes through the maximum",
+                                    png_b64=_png(fig)))
+                break
+
     for r in summ.get("results", []):
         d = Path(r["results_dir"])
         rel = d.relative_to(run).as_posix() if d.is_relative_to(run) else d.name
         for f in r["findings"]:
             finds.append(Finding(title=f"{rel}: {f['title']}", body=f["body"],
                                  severity=f["severity"], tag="bcdi"))
+
+        # 2. error curve
         err = B.read_floats(d / "errors.txt")
         err = err[np.isfinite(err) & (err > 0) & (err < 1e6)]
         if err.size:
-            fig, ax = plt.subplots(figsize=(6.4, 3.0))
-            ax.semilogy(err, lw=0.9, color=TEAL)
-            ax.axhline(err.min(), color=COPPER, lw=0.8)
-            ax.set_xlabel("iteration"); ax.set_ylabel("error"); _despine(ax)
+            fig, ax = plt.subplots(figsize=(6.8, 3.0))
+            ax.semilogy(err, lw=0.9, color=TEAL, label="error")
+            ax.axhline(err.min(), color=COPPER, lw=0.8, label=f"minimum {err.min():.3g}")
+            if r.get("error_tail_median"):
+                ax.axhline(r["error_tail_median"], color=MUTED, lw=0.8, ls="--",
+                           label=f"tail median {r['error_tail_median']:.3g}")
+            ax.set_xlabel("iteration"); ax.set_ylabel("error")
+            ax.legend(frameon=False, fontsize=7); _despine(ax)
             plates.append(Plate(key=f"bcdi_err_{rel}", title="Reconstruction error",
-                                subtitle=f"{rel}/errors.txt · copper = minimum", png_b64=_png(fig)))
-        vol = None
+                                subtitle=f"{rel}/errors.txt" + (" · best GA seed" if r.get("ga_seeds") else ""),
+                                png_b64=_png(fig)))
+
+        # 3. GA seeds
+        rk = d / "ranks.txt"
+        if rk.is_file():
+            try:
+                seeds = B.read_ranks(rk)
+            except Exception:
+                seeds = []
+            chis = [(s.get("seed") or s.get("name") or f"seed {i}", (s.get("metrics") or {}).get("chi") or [])
+                    for i, s in enumerate(seeds)]
+            chis = [(n, v) for n, v in chis if len(v) > 1]
+            if chis:
+                fig, ax = plt.subplots(figsize=(5.2, 2.8))
+                for n, v in chis:
+                    ax.plot(range(len(v)), v, "o-", lw=0.9, ms=3, label=str(n))
+                ax.set_xlabel("GA generation"); ax.set_ylabel("chi")
+                ax.set_xticks(range(max(len(v) for _, v in chis)))
+                ax.legend(frameon=False, fontsize=7); _despine(ax)
+                plates.append(Plate(key=f"bcdi_ga_{rel}", title="Genetic-algorithm seeds",
+                                    subtitle=f"{rel}/ranks.txt · chi of each seed per generation",
+                                    png_b64=_png(fig)))
+
+        # 4. the object, cropped to the crystal
+        rows = []
         try:
             if (d / "image.npy").is_file():
-                img = np.load(d / "image.npy", mmap_mode="r")
-                vol = (np.abs(img), np.angle(img), "amplitude", "phase (rad)", "image.npy")
+                img = np.asarray(np.load(d / "image.npy"))
+                amp = np.abs(img)
+                sup = amp > 0.1 * float(amp.max())
+                ph = np.angle(img)
+                ph = np.where(sup, ph - np.median(ph[sup]), np.nan)
+                rows = [(amp, "amplitude", "cividis", False), (ph, "phase (rad)", "RdBu_r", True)]
+                src = "image.npy"
             elif (d / "shared_density.npy").is_file():
-                rho = np.load(d / "shared_density.npy", mmap_mode="r")
-                us = [np.load(d / f"shared_u{i}.npy", mmap_mode="r")
-                      for i in (1, 2, 3) if (d / f"shared_u{i}.npy").is_file()]
-                umag = np.sqrt(sum(np.asarray(u, float) ** 2 for u in us)) if us else None
-                vol = (np.asarray(rho), umag, "density", "|u|", "shared_density / shared_u*.npy")
+                rho = np.asarray(np.load(d / "shared_density.npy"), float)
+                sup = rho > 0.1 * float(rho.max())
+                rows = [(rho, "density", "cividis", False)]
+                for i in (1, 2, 3):
+                    f = d / f"shared_u{i}.npy"
+                    if f.is_file():
+                        u = np.asarray(np.load(f), float)
+                        rows.append((np.where(sup, u - np.median(u[sup]), np.nan), f"u{i}", "RdBu_r", True))
+                src = "shared_density, shared_u1–3.npy"
         except Exception:
-            vol = None
-        if vol is not None and getattr(vol[0], "ndim", 0) == 3:
-            a, b, la, lb, src = vol
-            sup = np.asarray(a) > 0.1 * float(np.max(a))
-            fig, axes = plt.subplots(2 if b is not None else 1, 3, figsize=(9.6, 6.2 if b is not None else 3.2))
-            axes = np.atleast_2d(axes)
-            for j, sl in enumerate(_central_slices(np.asarray(a))):
-                im = axes[0, j].imshow(sl, cmap="cividis"); axes[0, j].set_axis_off()
-            fig.colorbar(im, ax=axes[0].tolist(), label=la, shrink=0.8)
-            if b is not None:
-                bb = np.where(sup, np.asarray(b), np.nan)
-                for j, sl in enumerate(_central_slices(bb)):
-                    im2 = axes[1, j].imshow(sl, cmap="RdBu_r" if "phase" in lb else "viridis")
-                    axes[1, j].set_axis_off()
-                fig.colorbar(im2, ax=axes[1].tolist(), label=lb + " (inside 10 % of max)", shrink=0.8)
-            plates.append(Plate(key=f"bcdi_obj_{rel}", title="Reconstructed object, central slices",
-                                subtitle=f"{rel}/{src} · three orthogonal mid-planes",
-                                png_b64=_png(fig)))
+            rows = []
+        if rows and rows[0][0].ndim == 3:
+            box = _crop_box(sup)
+            sub = sup[box]
+            com = [int(round(x)) for x in np.argwhere(sub).mean(0)] if sub.any() else [n // 2 for n in sub.shape]
+            fig, axes = plt.subplots(len(rows), 3, figsize=(9.6, 2.9 * len(rows)), squeeze=False)
+            for ri, (vol, lab, cmap, sym) in enumerate(rows):
+                v = vol[box]
+                lim = float(np.nanpercentile(np.abs(v), 99)) if sym else None
+                for j, (sl, axl, where) in enumerate(_planes_through(v, com)):
+                    ax = axes[ri, j]
+                    im = ax.imshow(sl.T, cmap=cmap, origin="lower",
+                                   vmin=-lim if sym else 0, vmax=lim if sym else None)
+                    ax.set_xticks([]); ax.set_yticks([]); ax.set_frame_on(False)
+                    if ri == 0:
+                        ax.set_title(where, fontsize=8)
+                fig.colorbar(im, ax=axes[ri].tolist(), label=lab, shrink=0.85)
+            plates.append(Plate(
+                key=f"bcdi_obj_{rel}", title="Reconstructed crystal",
+                subtitle=f"{rel}/{src} · cropped to the support (10 % of max) plus 4 voxels; "
+                         f"planes through its centre of mass; voxels, array axes as written"
+                         + ("; phase and u relative to their median inside the crystal" if len(rows) > 1 else ""),
+                png_b64=_png(fig)))
+            r.setdefault("crystal_box_voxels", [s.stop - s.start for s in box])
+
+        # 5. multi-peak weights, labelled by hkl
         pw = d / "peak_weights.txt"
         if pw.is_file():
             w = np.atleast_2d(B.read_floats(pw))
             if w.ndim == 2 and w.shape[0] > 1:
                 fig, ax = plt.subplots(figsize=(6.4, 3.0))
                 for k in range(w.shape[1]):
-                    ax.plot(w[:, k], lw=0.9, label=f"peak {k}")
-                ax.set_xlabel("weight update"); ax.set_ylabel("weight")
+                    lab = _hkl_label(ctx["hkls"][k]) if k < len(ctx["hkls"]) else f"peak {k}"
+                    if k < len(ctx["scans"]):
+                        lab += f"  scan {ctx['scans'][k]}"
+                    ax.plot(w[:, k], lw=0.9, label=lab)
+                ax.set_xlabel("weight update"); ax.set_ylabel("weight"); ax.set_ylim(0, 1.05)
                 ax.legend(frameon=False, fontsize=7); _despine(ax)
-                plates.append(Plate(key=f"bcdi_w_{rel}", title="Multi-peak weights",
-                                    subtitle=f"{rel}/peak_weights.txt", png_b64=_png(fig)))
+                plates.append(Plate(key=f"bcdi_w_{rel}", title="Peak weights",
+                                    subtitle=f"{rel}/peak_weights.txt · a falling weight is a "
+                                             "reflection the coupled fit stopped trusting",
+                                    png_b64=_png(fig)))
+
         m = r.get("metrics") or {}
         if "chi" in m:
-            tiles.append(Tile("chi", f"{m['chi']:.4f}", rel))
+            tiles.append(Tile("chi (final)", f"{m['chi']:.4f}", rel))
+        if r.get("error_tail_median"):
+            tiles.append(Tile("error, tail median", f"{r['error_tail_median']:.4f}",
+                              f"last {max(10, int(r.get('iterations', 0)) // 5)} iterations"))
         if "area" in m:
             tiles.append(Tile("support area", f"{m['area']:,.0f}", "voxels"))
+        if r.get("crystal_box_voxels"):
+            tiles.append(Tile("crystal box", " × ".join(str(x) for x in r["crystal_box_voxels"]),
+                              f"of {' × '.join(str(x) for x in r.get('array_shape', []))}"))
         if r.get("ga_seeds"):
             tiles.append(Tile("GA seeds", str(r["ga_seeds"]), "ranks.txt"))
-    return plates, finds, tiles, {"verdict_note": f"{len(dirs)} cohere reconstruction(s)"}
+        if r.get("peak_weights_final"):
+            tiles.append(Tile("peaks", str(len(r["peak_weights_final"])),
+                              f"min weight {min(r['peak_weights_final']):.2f}"))
+    title = f"BCDI · {ctx['experiment']}"
+    sub = " · ".join(v for k, v in ctx["pairs"] if k in ("Beamline", "Detector", "Energy"))
+    return plates, finds, tiles, {
+        "verdict_note": f"{len(dirs)} cohere reconstruction(s)"
+                        + (f", {len(ctx['hkls'])} peaks" if ctx["multipeak"] else ""),
+        "title": title, "subtitle": sub, "header_pairs": ctx["pairs"]}
 
 
 def bcdi_fringe_plates(run_dir: str):

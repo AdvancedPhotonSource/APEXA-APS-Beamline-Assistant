@@ -667,6 +667,14 @@ def build_report(manifest: Dict[str, Any], *, esaf=None, logbook=None,
                 spec.findings = list(fi) + spec.findings
                 if ti and stage == "run":
                     spec.tiles = list(ti)
+                if stage == "run" and _meta:
+                    # A provider that knows what the run is names it, unless an ESAF did.
+                    if _meta.get("title") and spec.title == f"{stage.title()} report":
+                        spec.title = _meta["title"]
+                    if _meta.get("subtitle") and spec.subtitle in ("", stage):
+                        spec.subtitle = _meta["subtitle"]
+                    if _meta.get("header_pairs") and not spec.header_pairs:
+                        spec.header_pairs = [tuple(p) for p in _meta["header_pairs"]]
                 if stage == "run" and spec.verdict in ("unknown", "pass"):
                     spec.verdict = "look"
                     spec.verdict_note = (_meta or {}).get("verdict_note") or (
