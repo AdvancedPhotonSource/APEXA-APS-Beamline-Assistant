@@ -568,3 +568,11 @@ def test_setup_lists_a_bare_device_and_refuses_a_three_value_roi(server, tmp_pat
                                           instrument={"darkfield_filename": "/d.tif"},
                                           prep={"roi": [354, 42, 40, 40], "roi_format": "center_point_dist"}))
     assert B.read_experiment_configs(exp)["config_rec"]["device"] == [0]
+
+
+def test_peak_candidates_merges_a_flat_top():
+    img = np.zeros((60, 60))
+    img[20:23, 30:34] = 100.0                  # a plateau: every pixel a local maximum
+    img[45, 10] = 0.0
+    _, peaks = B.peak_candidates(img, size=1, border=0)
+    assert len(peaks) == 1

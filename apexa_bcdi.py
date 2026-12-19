@@ -1000,8 +1000,14 @@ def peak_candidates(img: np.ndarray, *, size: int = 5, border: int = 3, rel: flo
     mx = float(sm.max())
     lm = (ndimage.maximum_filter(sm, size=2 * min_sep + 1) == sm) & (sm > bkg + rel * (mx - bkg))
     ii, jj = np.nonzero(lm)
-    order = np.argsort(sm[ii, jj])[::-1][:n]
-    return sm, [{"px": [int(ii[k]), int(jj[k])], "counts": float(sm[ii[k], jj[k]])} for k in order]
+    out: List[Dict[str, Any]] = []
+    for k in np.argsort(sm[ii, jj])[::-1]:      # a median's flat top is one peak, not several
+        p = [int(ii[k]), int(jj[k])]
+        if all(max(abs(p[0] - q["px"][0]), abs(p[1] - q["px"][1])) > min_sep for q in out):
+            out.append({"px": p, "counts": float(sm[p[0], p[1]])})
+            if len(out) == n:
+                break
+    return sm, out
 
 
 def choose_peak(peaks: List[Dict[str, Any]], near=None) -> Tuple[Dict[str, Any], str]:
