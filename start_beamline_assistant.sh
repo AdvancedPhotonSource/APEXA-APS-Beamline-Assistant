@@ -24,6 +24,25 @@ if [ -z "$UV_PROJECT_ENVIRONMENT" ] && [ -d ".venv-$_apexa_host" ]; then
     export UV_OFFLINE=1
 fi
 
+# Argo relay. Some beamline hosts (ancho at 6-BM) have no route to Argo while a
+# host sharing this home (chiltepin) does. If Argo is unreachable here and
+# APEXA_ARGO_RELAY names an SSH host (in .env or the shell), open a SOCKS tunnel
+# through it (reused if already open) and route HTTPS through it. A host that
+# reaches Argo directly never uses the relay, so one shared .env serves both.
+_relay="${APEXA_ARGO_RELAY:-$(sed -n 's/^APEXA_ARGO_RELAY=["'\'']\{0,1\}\([^"'\'' ]*\).*/\1/p' .env 2>/dev/null | tail -1)}"
+if [ -n "$_relay" ] && [ -z "$HTTPS_PROXY" ] && command -v curl >/dev/null 2>&1 \
+        && ! curl -s -o /dev/null -m 4 https://apps.inside.anl.gov/argoapi/v1/models; then
+    _port="${APEXA_ARGO_RELAY_PORT:-18080}"
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/$_port") 2>/dev/null; then
+        ssh -f -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+            -o StrictHostKeyChecking=accept-new -D "127.0.0.1:$_port" "$_relay" \
+            || echo "⚠ Argo relay: could not open an SSH tunnel to $_relay (key-based SSH needed)"
+    fi
+    export HTTPS_PROXY="socks5h://127.0.0.1:$_port"
+    export NO_PROXY="localhost,127.0.0.1"
+    echo "  Argo via SSH relay $_relay (no direct route from $(hostname -s))"
+fi
+
 # ── Screen recording (on by default; opt out with APEXA_NO_SCREENLOG=1) ────────
 # Record the ENTIRE terminal session verbatim — narration, ▸ tool markers,
 # APEXA: replies, and any traceback — to a timestamped file, so there is always a

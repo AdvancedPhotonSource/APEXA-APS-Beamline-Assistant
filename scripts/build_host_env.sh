@@ -35,6 +35,9 @@ echo "== APEXA environment: $here/.venv-$host  (platform $plat)"
 cd "$here"
 UV_PROJECT_ENVIRONMENT=".venv-$host" uv sync --frozen \
     --python-preference only-managed --python 3.13 --python-platform "$plat"
+# SOCKS support for the Argo relay (start_beamline_assistant.sh, APEXA_ARGO_RELAY):
+# hosts that need a per-host env are often the ones with no route to Argo.
+uv pip install --python ".venv-$host/bin/python" --python-platform "$plat" socksio
 
 synth="$HOME/.apexa/envs/synth-$host"
 echo "== Synthesis environment: $synth"
