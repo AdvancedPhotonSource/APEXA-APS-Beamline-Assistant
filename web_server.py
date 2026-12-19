@@ -931,11 +931,13 @@ async def websocket_endpoint(websocket: WebSocket):
             await manager.send_personal_message({
                 "type": "confirm_required",
                 "confirm_id": cid,
-                "action": {"submit_job": "submit a batch job", "stop_process": "stop a process"}.get(
+                "action": {"submit_job": "submit a batch job", "stop_process": "stop a process",
+                           "furnace_request_cool": "command the furnace to cool"}.get(
                     tool_name, "delete files"),
                 "detail": command,
                 "danger": True,
                 "safety": {"submit_job": "This queues a job on a shared compute allocation.",
+                           "furnace_request_cool": "This changes the furnace setpoint on the beamline now.",
                            "stop_process": "The process is signalled now; its run cannot be resumed from where it stopped."}.get(
                     tool_name, "This permanently deletes files on beamline storage (no undo)."),
             }, websocket)

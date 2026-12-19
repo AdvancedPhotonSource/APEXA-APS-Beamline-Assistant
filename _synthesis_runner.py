@@ -41,6 +41,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -487,7 +488,16 @@ def cmd_ingest(a) -> Dict[str, Any]:
     if not raw:
         raise ValueError("no scans with #COMMAND/#Scan headers found; header-less split "
                          f"files cannot be used (skipped: {skipped[:5]})")
-    n = len(raw[0]["counts"])
+    from collections import Counter
+    n = Counter(len(r["counts"]) for r in raw).most_common(1)[0][0]
+    # A file still being written ends in a half-read scan. Drop only that one (short and
+    # last in its file); any other mismatch is real and refused.
+    incomplete = []
+    for f in {r["file"] for r in raw}:
+        last = [r for r in raw if r["file"] == f][-1]
+        if len(last["counts"]) < n:
+            incomplete.append(f"{Path(f).name}: {len(last['counts'])}/{n} channels")
+            raw.remove(last)
     if any(len(r["counts"]) != n for r in raw):
         raise ValueError("scans have different channel counts — refusing to mix them")
 
@@ -567,6 +577,7 @@ def cmd_ingest(a) -> Dict[str, Any]:
             "temperature": "sample (calibrated)" if tcal else "FURNACE (uncalibrated)",
             "files_used": sorted({Path(r["file"]).name for r in raw}),
             "files_skipped_no_headers": skipped, "duplicates_dropped": len(raw) - len(Y),
+            "incomplete_scans_skipped": incomplete,
             "baseline": a.baseline, "detector_column": a.column, "params": params,
             "notes": notes,
             "next": "synth_inspect_series on processed_h5, then synth_fit_series."}
@@ -1023,6 +1034,300 @@ def cmd_kinetics(a) -> Dict[str, Any]:
     return res
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# Live endpoint monitoring (shadow mode) and the furnace interface
+# ═════════════════════════════════════════════════════════════════════════════
+class EndpointRule:
+    """Deterministic endpoint decision for adaptive calcination (F. Wang's Phase I rule,
+    applied to ABSOLUTE amounts).
+
+    The NFPP *fraction* falls right after crystallization begins because Na₂FeP₂O₇
+    grows faster, while the NFPP *amount* keeps rising for another ~120–140 °C
+    (Sample14/16, 6-BM 2026). A fraction trigger therefore stops the run near the start
+    of growth. This rule watches the absolute target amount (refined scale × cell
+    volume, normalised by the incident-beam monitor when one is given).
+
+    endpoint when ALL hold, for `persist` consecutive valid scans:
+      * the fit is valid (per-scan Rp ≤ rp_max; amorphous data never decides),
+      * the scan temperature is inside the calibrated range (unless allowed),
+      * target amount < (1 − drop) × its running maximum
+        (`criterion="decline"`), or ≥ target_abs (`criterion="reached"`).
+    A separate impurity guard fires if any listed phase's fraction exceeds its limit
+    for `persist` scans. Nothing here actuates; it only returns a decision + reason.
+    """
+
+    def __init__(self, target: int = 0, criterion: str = "decline", drop: float = 0.05,
+                 target_abs: Optional[float] = None, persist: int = 2, rp_max: float = 0.6,
+                 impurity_limits: Optional[Dict[int, float]] = None,
+                 T_range: Optional[Sequence[float]] = None, allow_extrapolation: bool = False):
+        if criterion not in ("decline", "reached"):
+            raise ValueError("criterion must be 'decline' or 'reached'")
+        if criterion == "reached" and target_abs is None:
+            raise ValueError("criterion='reached' needs target_abs")
+        self.target, self.criterion, self.drop = target, criterion, drop
+        self.target_abs, self.persist, self.rp_max = target_abs, max(1, persist), rp_max
+        self.impurity_limits = impurity_limits or {}
+        self.T_range, self.allow_extrapolation = T_range, allow_extrapolation
+        self.best: Optional[float] = None
+        self.count = 0
+        self.imp_count = 0
+
+    def update(self, amounts: Sequence[float], rp: float, T: float) -> Dict[str, Any]:
+        a = np.asarray(amounts, float)
+        out: Dict[str, Any] = {"endpoint": False, "valid": True}
+        if not np.all(np.isfinite(a)) or a.sum() <= 0 or not np.isfinite(rp) or rp > self.rp_max:
+            self.count = self.imp_count = 0
+            out.update(valid=False, reason=f"no valid crystalline fit (Rp {rp:.2f} > {self.rp_max})")
+            return out
+        if self.T_range and not self.allow_extrapolation and not (
+                self.T_range[0] - 10 <= T <= self.T_range[1] + 10):
+            self.count = self.imp_count = 0
+            out.update(valid=False, reason=f"T={T:.0f} °C outside calibrated range "
+                       f"{self.T_range[0]:.0f}–{self.T_range[1]:.0f} °C; re-calibrate first")
+            return out
+        x = float(a[self.target])
+        frac = a / a.sum()
+        self.best = x if self.best is None else max(self.best, x)
+        if self.criterion == "decline":
+            met = x < (1 - self.drop) * self.best
+            why = f"target {x:.4g} vs running max {self.best:.4g} (drop threshold {100*self.drop:.0f}%)"
+        else:
+            met = x >= self.target_abs
+            why = f"target {x:.4g} vs required {self.target_abs:.4g}"
+        self.count = self.count + 1 if met else 0
+        bad = [j for j, lim in self.impurity_limits.items() if frac[j] > lim]
+        self.imp_count = self.imp_count + 1 if bad else 0
+        out.update(target_amount=x, target_max=self.best, fractions=frac.tolist(),
+                   criterion_met=met, persistence=f"{self.count}/{self.persist}")
+        if self.imp_count >= self.persist:
+            out.update(endpoint=True, trigger="impurity_limit",
+                       reason=f"impurity phase(s) {bad} above limit for {self.imp_count} scans")
+        elif self.count >= self.persist:
+            out.update(endpoint=True, trigger=self.criterion,
+                       reason=f"{why}; persisted {self.count} scans")
+        else:
+            out["reason"] = why
+        return out
+
+
+def load_calibration(fit_dir: str) -> Dict[str, Any]:
+    """A synth_fit_series output directory → the T-dependent lattice model + its T range."""
+    d = Path(fit_dir).expanduser()
+    man = json.loads((d / "apexa_synthesis_manifest.json").read_text())
+    return {"params": man["global_params"], "phases": man["recipe"]["phases"],
+            "abc_scale": man["recipe"].get("abc_scale_permil"),
+            "cif_files": man["recipe"].get("cif_files", {}),
+            "d_window": man["recipe"]["d_window_A"],
+            "T_range": [float(min(man["TC"])), float(max(man["TC"]))], "fit_dir": str(d)}
+
+
+def make_live_estimator(cal: Dict[str, Any], d: np.ndarray):
+    """Per-scan phase amounts in ~ms: lattice from the calibrated T-model, scales by NNLS.
+
+    Fitting each scan freely is fast too but drifts (cells and widths wander; up to 0.2
+    in fraction on Sample16). Fixing the cell model and solving only the scales matched
+    the full global fit to ≤0.06 when calibrated on a DIFFERENT sample.
+    """
+    import contextlib
+    import io
+    import lmfit
+    G = _import_gemmi_engine()
+    P = lmfit.Parameters()
+    for k, v in cal["params"].items():
+        if isinstance(v, (int, float)) and k not in ("reduced chi^2", "<T>, C"):
+            P.add(k, value=float(v))
+    td = Path(tempfile.mkdtemp(prefix="apexa_live_"))
+    for ph, src in cal["cif_files"].items():
+        (td / f"{ph}.CIF").symlink_to(Path(src).resolve())
+    gm = G.Gemmi(); gm.dir = str(td); gm.verbose = 0; gm.trace = {"d": d, "y": None}
+    gm.SD = any(k.startswith("zeta") for k in cal["params"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        if not gm.load_phases(cal["phases"], abc_scale=cal["abc_scale"]):
+            raise RuntimeError("could not load the calibration's CIF files")
+    Tm = float(cal["params"]["<T>, C"])
+
+    def estimate(y: np.ndarray, T: float):
+        z = np.array([T / Tm - 1.0])
+        yc, _, sc = gm.map_calc_LM(d, y[None, :], z, P)
+        gm.calc_cells(0, z, P)
+        vol = []
+        for j in range(len(cal["phases"])):
+            c = gm.cs[j]
+            gm.sts[j].cell.set(c["a"], c["b"], c["c"], c["alpha"], c["beta"], c["gamma"])
+            vol.append(gm.sts[j].cell.volume)
+        rp = float(np.sqrt(np.sum((y - yc[0]) ** 2) / max(np.sum(y ** 2), 1e-30)))
+        return sc[0] * np.asarray(vol), rp
+    return estimate
+
+
+def _atomic_json(path: Path, obj: Dict[str, Any]) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(_clean(obj), cls=_Enc, indent=1))
+    tmp.replace(path)
+
+
+def _furnace_read(prefix: str, timeout: float = 2.0) -> Dict[str, Any]:
+    """Read the linkam3 (kmpeters/linkam3, Linkam T96) PVs. Never writes."""
+    from caproto.sync.client import read
+    out: Dict[str, Any] = {"prefix": prefix}
+    for key, pv in (("temp_C", "TEMP"), ("setpoint_C", "SETPOINT"), ("ramp_C_per_min", "RAMPRATE"),
+                    ("power_pct", "POWER"), ("heating", "STARTHEAT"), ("status", "STATUS"),
+                    ("controller_error", "CTRLLR:ERR")):
+        try:
+            v = read(prefix + pv, timeout=timeout).data
+            v = v[0] if len(v) == 1 else v
+            out[key] = v.decode(errors="replace").strip("\x00 ") if isinstance(v, bytes) else (
+                v.item() if hasattr(v, "item") else v)
+        except Exception as e:  # noqa: BLE001
+            out[key] = None
+            out.setdefault("unreadable", []).append(f"{pv}: {type(e).__name__}")
+    return out
+
+
+def cmd_live(a) -> Dict[str, Any]:
+    """Shadow-mode watcher: analyse each new scan, log the endpoint decision, never actuate."""
+    run = Path(a.run_dir).expanduser()
+    run.mkdir(parents=True, exist_ok=True)
+    cal = load_calibration(a.calibration)
+    P0, P1, P2, tth = a.p0, a.p1, a.p2, a.two_theta
+    T0, T1, T2 = a.t_cal if a.t_cal else (0.0, 1.0, 0.0)
+    dlo, dhi = cal["d_window"]
+    impurity = {int(k): float(v) for k, v in (s.split(":") for s in (a.impurity_limits or "").split(",") if s)}
+    target = cal["phases"].index(a.target_phase) if a.target_phase in cal["phases"] else 0
+    rule = EndpointRule(target=target, criterion=a.criterion, drop=a.drop, target_abs=a.target_abs,
+                        persist=a.persist, rp_max=a.rp_max, impurity_limits=impurity,
+                        T_range=cal["T_range"], allow_extrapolation=a.allow_extrapolation)
+    from pybaselines.spline import pspline_asls
+    log = run / "decisions.jsonl"
+    status = run / "status.json"
+    stop = run / "STOP"
+    seen: set = set()
+    est = None
+    mask = d = None
+    started = time.time()
+    first = {"endpoint_scan": None}
+    state: Dict[str, Any] = {"status": "running", "mode": "shadow (no actuation)", "pid": os.getpid(),
+                             "calibration": cal["fit_dir"], "calibrated_T_range_C": cal["T_range"],
+                             "phases": cal["phases"], "target_phase": cal["phases"][target],
+                             "criterion": a.criterion, "watch": a.xy, "scans_processed": 0,
+                             "endpoint": None, "last": None, "started": started}
+    _atomic_json(status, state)
+    while True:
+        if stop.exists():
+            state["status"] = "stopped"
+            break
+        if a.max_runtime and time.time() - started > a.max_runtime:
+            state["status"] = "max_runtime_reached"
+            break
+        paths: List[Path] = []
+        for src in a.xy:
+            s = Path(src).expanduser()
+            paths += sorted(s.glob("*.xy")) if s.is_dir() else ([s] if s.exists() else [])
+        raw = [r for p in paths for r in parse_xy(str(p), a.column)]
+        if raw:
+            nmode = max({len(r["counts"]) for r in raw}, key=lambda n: sum(len(r["counts"]) == n for r in raw))
+            raw = [r for r in raw if len(r["counts"]) == nmode]      # drops a half-written scan
+        new = []
+        for r in raw:
+            m = _scan_meta(r["command"], r["header"])
+            if m["tXRD"] not in seen:
+                new.append((m, r))
+        new.sort(key=lambda t: t[0]["tXRD"])
+        if a.replay_limit:
+            new = new[: a.replay_limit]
+        for m, r in new:
+            seen.add(m["tXRD"])
+            if d is None:
+                d_full = edxrd_d_axis(len(r["counts"]), P0, P1, P2, tth)
+                mask = (d_full >= dlo) & (d_full <= dhi)
+                d = d_full[mask]
+                est = make_live_estimator(cal, d)
+            t0 = time.time()
+            y_ = r["counts"][mask].astype(float)
+            y = y_ - pspline_asls(y_, lam=1e4, p=0.005, max_iter=100)[0]
+            tf = m["motor"].get("tiltx", float("nan"))
+            T = T0 + T1 * tf + T2 * tf ** 2
+            ic = m["motor"].get("I1", float("nan"))
+            amt, rp = est(y, T)
+            if a.normalize_ic and np.isfinite(ic) and ic > 0:
+                amt = amt / ic
+            dec = rule.update(amt, rp, T)
+            ev = {"scan_time": m["tstamp"], "t_epoch": m["tXRD"], "T_sample_C": T, "T_furnace_C": tf,
+                  "I1": ic, "amounts": amt.tolist(), "Rp": rp, "analysis_s": time.time() - t0,
+                  "logged_after_scan_s": time.time() - m["tXRD"], **dec}
+            if a.furnace_prefix:
+                ev["furnace"] = _furnace_read(a.furnace_prefix)
+            if dec["endpoint"] and first["endpoint_scan"] is None:
+                first["endpoint_scan"] = state["scans_processed"]
+                state["endpoint"] = {"scan_time": m["tstamp"], "T_sample_C": T,
+                                     "trigger": dec.get("trigger"), "reason": dec.get("reason"),
+                                     "recommendation": "request cooling (furnace_request_cool) — "
+                                                       "requires operator approval"}
+            with open(log, "a") as fh:
+                fh.write(json.dumps(_clean(ev), cls=_Enc) + "\n")
+            state["scans_processed"] += 1
+            state["last"] = {k: ev[k] for k in ("scan_time", "T_sample_C", "Rp", "valid", "reason")}
+            state["last"]["fractions"] = ev.get("fractions")
+            _atomic_json(status, state)
+        if a.once or (a.replay_limit and new):
+            state["status"] = "finished"
+            break
+        time.sleep(a.poll_s)
+    state["finished"] = time.time()
+    _atomic_json(status, state)
+    return {"tool": "synth_live", **state, "decisions_log": str(log)}
+
+
+def cmd_furnace(a) -> Dict[str, Any]:
+    """Linkam furnace via kmpeters/linkam3 PVs. 'status' reads; 'cool' writes ONE approved
+    cooling profile (setpoint + ramp rate). Writing requires APEXA_FURNACE_WRITE=1 in the
+    server environment AND (at the APEXA client chokepoint) a live operator approval."""
+    if a.action == "status":
+        return {"status": "success", "tool": "furnace_status", **_furnace_read(a.prefix)}
+    if os.environ.get("APEXA_FURNACE_WRITE", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return {"status": "error", "tool": "furnace_request_cool",
+                "error": "furnace writes are disabled on this host (set APEXA_FURNACE_WRITE=1 in "
+                         ".env only after the heater-response test). Nothing was sent."}
+    if not (0 < a.ramp_rate <= a.max_ramp) or not (-50 <= a.target_C <= 100):
+        return {"status": "error", "tool": "furnace_request_cool",
+                "error": f"refused: cooling profile out of bounds (ramp 0–{a.max_ramp} C/min, "
+                         "target −50–100 °C). Nothing was sent."}
+    from caproto.sync.client import read, write
+    before = _furnace_read(a.prefix)
+    if before.get("temp_C") is None:
+        return {"status": "error", "tool": "furnace_request_cool", "furnace": before,
+                "error": "cannot read the furnace; refusing to command it blind. Nothing was sent."}
+    ledger = Path(a.ledger).expanduser() if a.ledger else None
+    if ledger and a.command_id and ledger.exists():
+        for line in ledger.read_text().splitlines():
+            if json.loads(line).get("command_id") == a.command_id:
+                return {"status": "success", "tool": "furnace_request_cool", "idempotent_repeat": True,
+                        "note": f"command {a.command_id} was already sent; not resent."}
+    t0 = time.time()
+    write(a.prefix + "RAMPRATE:SET", a.ramp_rate, notify=True, timeout=5)
+    write(a.prefix + "SETPOINT:SET", a.target_C, notify=True, timeout=5)
+    ack_s = time.time() - t0
+    sp = read(a.prefix + "SETPOINT", timeout=5).data[0]
+    rr = read(a.prefix + "RAMPRATE", timeout=5).data[0]
+    time.sleep(a.verify_s)
+    after = _furnace_read(a.prefix)
+    accepted = abs(sp - a.target_C) < 0.5 and abs(rr - a.ramp_rate) < 0.5
+    falling = after.get("temp_C") is not None and after["temp_C"] < before["temp_C"] - 0.5
+    rec = {"command_id": a.command_id, "time": time.time(), "prefix": a.prefix,
+           "target_C": a.target_C, "ramp_C_per_min": a.ramp_rate, "ack_s": ack_s,
+           "readback": {"setpoint": sp, "ramp": rr}, "before": before, "after": after,
+           "accepted": accepted, "cooling_observed": falling}
+    if ledger:
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        with open(ledger, "a") as fh:
+            fh.write(json.dumps(_clean(rec), cls=_Enc) + "\n")
+    return {"status": "success" if accepted else "error", "tool": "furnace_request_cool", **rec,
+            "note": ("controller accepted the cooling profile" if accepted else
+                     "readback does not match the request — check the controller; do not retry blindly")
+            + ("; temperature falling" if falling else
+               f"; no temperature drop yet after {a.verify_s:.0f} s (thermal lag) — keep watching")}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1088,6 +1393,39 @@ def main(argv=None) -> int:
     p.add_argument("--parent-yield", type=float, default=1.0)
     p.add_argument("--T-col", default="TC")
     p.add_argument("--t-col", default="t")
+    p = sp.add_parser("live")
+    p.add_argument("--xy", nargs="+", required=True)
+    p.add_argument("--calibration", required=True, help="synth_fit_series output dir")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--p0", type=float, required=True)
+    p.add_argument("--p1", type=float, required=True)
+    p.add_argument("--p2", type=float, required=True)
+    p.add_argument("--two-theta", type=float, required=True)
+    p.add_argument("--t-cal", type=lambda s: tuple(float(v) for v in s.split(",")), default=None)
+    p.add_argument("--column", type=int, choices=[1, 2], default=1)
+    p.add_argument("--target-phase", default="NFPP")
+    p.add_argument("--criterion", choices=["decline", "reached"], default="decline")
+    p.add_argument("--drop", type=float, default=0.05)
+    p.add_argument("--target-abs", type=float, default=None)
+    p.add_argument("--persist", type=int, default=2)
+    p.add_argument("--rp-max", type=float, default=0.6)
+    p.add_argument("--impurity-limits", default="", help="index:fraction,... e.g. 2:0.5")
+    p.add_argument("--allow-extrapolation", action="store_true")
+    p.add_argument("--normalize-ic", action="store_true")
+    p.add_argument("--furnace-prefix", default="")
+    p.add_argument("--poll-s", type=float, default=5.0)
+    p.add_argument("--max-runtime", type=float, default=12 * 3600)
+    p.add_argument("--once", action="store_true", help="process what exists, then exit")
+    p.add_argument("--replay-limit", type=int, default=0)
+    p = sp.add_parser("furnace")
+    p.add_argument("--action", choices=["status", "cool"], required=True)
+    p.add_argument("--prefix", required=True)
+    p.add_argument("--target-C", type=float, default=25.0)
+    p.add_argument("--ramp-rate", type=float, default=30.0)
+    p.add_argument("--max-ramp", type=float, default=100.0)
+    p.add_argument("--verify-s", type=float, default=10.0)
+    p.add_argument("--command-id", default="")
+    p.add_argument("--ledger", default="")
 
     a = ap.parse_args(argv)
     sys.stdout = sys.stderr                      # his verbose prints must not corrupt JSON
@@ -1098,7 +1436,8 @@ def main(argv=None) -> int:
             if a.signal == "fractions" and not a.table:
                 raise ValueError("signal='fractions' needs --table")
         fn = {"ingest": cmd_ingest, "inspect": cmd_inspect, "pca": cmd_pca, "fit": cmd_fit,
-              "recommend": cmd_recommend, "kinetics": cmd_kinetics}[a.cmd]
+              "recommend": cmd_recommend, "kinetics": cmd_kinetics, "live": cmd_live,
+              "furnace": cmd_furnace}[a.cmd]
         _output(fn(a))
         return 0
     except ImportError as e:

@@ -80,6 +80,11 @@ SKILL_FOR_TOOL = {
     "synth_recommend_step": "insitu-synthesis",
     "synth_fit_kinetics": "insitu-synthesis",
     "synth_report": "insitu-synthesis",
+    "synth_live_start": "insitu-synthesis",
+    "synth_live_status": "insitu-synthesis",
+    "synth_live_stop": "insitu-synthesis",
+    "furnace_status": "insitu-synthesis",
+    "furnace_request_cool": "insitu-synthesis",
     # BCDI (bcdi_server.py, cohere backend)
     "check_bcdi_environment": "bcdi-cohere",
     "pick_bcdi_targets": "bcdi-cohere",

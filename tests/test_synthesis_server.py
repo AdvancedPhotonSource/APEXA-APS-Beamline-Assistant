@@ -145,3 +145,25 @@ def test_report_findings_pass_and_interior_dropout():
     mid = dict(base, transparency={"per_scan_Rp": [0.1, 0.11, 0.1, 0.12],
                                    "params_at_bounds": [], "phase_zero_scale_scans": {"A": [29]}})
     assert SR.findings(mid)[0] == "look"
+
+
+def test_furnace_command_needs_operator_approval():
+    from tests.test_agent_loop import _client_with_fake_session
+    client = _client_with_fake_session()
+    client._tool_registry["furnace_request_cool"] = "core"   # the fake session's only server
+    args = {"target_temperature_C": 25, "ramp_rate_C_per_min": 30, "reason": "NFPP endpoint"}
+    assert "NOT commanded" in asyncio.run(client.execute_tool_call("furnace_request_cool", args))
+
+    async def _deny(tool_name, arguments, command):
+        assert tool_name == "furnace_request_cool" and "cool to 25" in command
+        return False
+    client.permission_callback = _deny
+    assert "NOT commanded" in asyncio.run(client.execute_tool_call("furnace_request_cool", args))
+
+
+def test_live_start_validates_before_launch(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "_env_ok", lambda need_engine=False: None)
+    monkeypatch.setattr(S, "LIVE_DIR", tmp_path)
+    assert _run(S.synth_live_start(["/x.xy"], str(tmp_path), 0, 1, 0, 2, criterion="bad"))["status"] == "error"
+    assert "not a synth_fit_series" in _run(S.synth_live_start(["/x.xy"], str(tmp_path), 0, 1, 0, 2))["error"]
+    assert "run_id" in _run(S.synth_live_status("../../etc"))["error"]

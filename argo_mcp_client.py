@@ -2059,6 +2059,28 @@ class APEXAClient:
                 return (f"⛔ Job NOT submitted ({reason}): {_desc}. Nothing was queued. Do "
                         "not claim a job id; offer dry_run=True to show the script, or ask the user.")
 
+        # ===== FURNACE GATE =====
+        # The one hardware write the synthesis server exposes (Linkam cooling profile).
+        # Same live human approval and fail-safe deny as job submission; the server
+        # additionally refuses unless APEXA_FURNACE_WRITE=1 on that host.
+        if tool_name == "furnace_request_cool":
+            _desc = (f"Linkam {arguments.get('prefix') or os.environ.get('APEXA_FURNACE_PREFIX', '?')}: "
+                     f"cool to {arguments.get('target_temperature_C', 25.0)} °C at "
+                     f"{arguments.get('ramp_rate_C_per_min', 30.0)} °C/min — "
+                     f"{arguments.get('reason') or 'no reason given'}")
+            cb = self.permission_callback
+            approved = False
+            if cb is not None:
+                try:
+                    approved = bool(await cb(tool_name, arguments, _desc))
+                except Exception as e:
+                    print(f"  \033[31m⛔ permission check failed ({e}); denying\033[0m")
+            if not approved:
+                reason = "no confirmation channel in this interface" if cb is None else "denied by user"
+                return (f"⛔ Furnace NOT commanded ({reason}): {_desc}. Nothing was sent. "
+                        "Do not claim the furnace is cooling; tell the operator the endpoint "
+                        "and let them act.")
+
         # ===== RAW-DATA WRITE GATE =====
         # The detector `data/` tree is instrument output; APEXA must never write there
         # — not even when a MIDAS manual/capsule/example instructs it to (that is how
@@ -2674,6 +2696,7 @@ class APEXAClient:
             in-flight query, so it truly blocks tool execution until the user answers.
             """
             what, verb = {"submit_job": ("submit a BATCH JOB", "submission"),
+                          "furnace_request_cool": ("COMMAND THE FURNACE (cooling)", "the furnace command"),
                           "stop_process": ("STOP a process", "stopping it")}.get(
                 tool_name, ("DELETE files", "deletion"))
             print(f"\n  \033[33m⚠  APEXA wants to {what}:\033[0m\n     {command}")

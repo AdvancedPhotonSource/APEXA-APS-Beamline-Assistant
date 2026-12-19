@@ -217,3 +217,45 @@ def test_runner_cli_inspect_pca_recommend(tmp_path):
     assert len(rec["replay"]["steps"]) == 12
     bad = run("inspect", "--h5", str(tmp_path / "nope.h5"))
     assert bad["status"] == "error"
+
+
+# ── live endpoint rule (shadow mode) ───────────────────────────────────────────
+def test_endpoint_rule_declines_on_absolute_not_fraction():
+    rule = R.EndpointRule(target=0, criterion="decline", drop=0.05, persist=2)
+    # target amount keeps rising while a faster competitor makes its FRACTION fall
+    seq = [([1.0, 1.0, 0.1], False), ([1.2, 2.0, 0.1], False), ([1.3, 2.4, 0.2], False),
+           ([1.1, 2.4, 0.5], False), ([1.0, 2.3, 0.8], True)]
+    for amt, expect in seq:
+        d = R.EndpointRule.update(rule, amt, 0.3, 500.0)
+        assert d["valid"] and d["endpoint"] is expect
+
+
+def test_endpoint_rule_never_decides_on_invalid_fit_or_out_of_range():
+    rule = R.EndpointRule(target=0, persist=1, T_range=(463, 701))
+    assert not rule.update([1, 1, 1], 0.75, 500)["valid"]          # amorphous / poor fit
+    assert not rule.update([1, 1, 1], 0.3, 440)["valid"]           # outside calibration
+    ok = R.EndpointRule(target=0, persist=1, T_range=(463, 701), allow_extrapolation=True)
+    assert ok.update([1, 1, 1], 0.3, 440)["valid"]
+
+
+def test_endpoint_rule_impurity_guard_and_reached():
+    g = R.EndpointRule(target=0, persist=2, impurity_limits={2: 0.3})
+    g.update([1, 1, 1.0], 0.3, 500)
+    assert g.update([1, 1, 1.5], 0.3, 510)["trigger"] == "impurity_limit"
+    r = R.EndpointRule(target=0, criterion="reached", target_abs=2.0, persist=1)
+    assert not r.update([1.5, 1, 1], 0.3, 500)["endpoint"]
+    assert r.update([2.1, 1, 1], 0.3, 510)["endpoint"]
+    with pytest.raises(ValueError):
+        R.EndpointRule(criterion="reached")
+
+
+def test_furnace_write_refused_without_host_enable(monkeypatch):
+    monkeypatch.delenv("APEXA_FURNACE_WRITE", raising=False)
+    import argparse
+    a = argparse.Namespace(action="cool", prefix="X:", target_C=25, ramp_rate=30, max_ramp=100,
+                           verify_s=0, command_id="", ledger="")
+    out = R.cmd_furnace(a)
+    assert out["status"] == "error" and "Nothing was sent" in out["error"]
+    monkeypatch.setenv("APEXA_FURNACE_WRITE", "1")
+    a.ramp_rate = 500
+    assert "out of bounds" in R.cmd_furnace(a)["error"]

@@ -460,5 +460,210 @@ async def synth_report(fit_dir: str, output_path: str = "",
         return format_result({"tool": "synth_report", "status": "error", "error": str(e)})
 
 
+# ---------------------------------------------------------------------------
+# Live endpoint monitoring (shadow mode) + Linkam furnace (kmpeters/linkam3 IOC)
+# ---------------------------------------------------------------------------
+LIVE_DIR = Path(os.environ.get("APEXA_SYNTH_LIVE_DIR", str(Path.home() / ".apexa" / "synth_live")))
+FURNACE_PREFIX = os.environ.get("APEXA_FURNACE_PREFIX", "")
+
+
+def _live_path(run_id: str) -> Path:
+    import re
+    if not re.fullmatch(r"live-[0-9a-f]{10}", run_id or ""):
+        raise ValueError("run_id must look like 'live-0123456789'")
+    return LIVE_DIR / run_id
+
+
+@mcp.tool()
+async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float, p1: float,
+                           p2: float, two_theta_deg: float,
+                           t_calibration: Optional[List[float]] = None,
+                           target_phase: str = "NFPP", criterion: str = "decline",
+                           drop_fraction: float = 0.05, target_amount: Optional[float] = None,
+                           persist_scans: int = 2, max_rp: float = 0.6,
+                           impurity_limits: Optional[Dict[str, float]] = None,
+                           allow_extrapolation: bool = False, normalize_by_monitor: bool = False,
+                           read_furnace: bool = True, poll_s: float = 5.0,
+                           max_runtime_h: float = 12.0) -> str:
+    """Start live SHADOW-MODE endpoint monitoring of an in-situ heating run. Never actuates.
+
+    A background watcher reads each new 6-BM .xy scan as it is written (a half-written
+    last scan is skipped until complete), estimates phase AMOUNTS in milliseconds from the
+    temperature-dependent lattice model of a previous synth_fit_series run, applies the
+    endpoint rule, and logs every decision with its reason. When the endpoint is reached it
+    RECOMMENDS cooling; sending the command is a separate, operator-approved call
+    (furnace_request_cool). Poll with synth_live_status; stop with synth_live_stop.
+
+    Rule (absolute amounts, because the target FRACTION can fall while the target AMOUNT
+    still grows): valid fit (Rp ≤ max_rp) AND temperature inside the calibrated range
+    (unless allow_extrapolation) AND, for `persist_scans` consecutive scans,
+    criterion="decline": target amount < (1 − drop_fraction) × its running maximum, or
+    criterion="reached": target amount ≥ target_amount. impurity_limits ({"NaFePO4": 0.3})
+    triggers early if a competing phase's fraction exceeds its limit.
+
+    Args:
+        xy_paths: the growing .xy file(s) or the data folder.
+        calibration_dir: a synth_fit_series output directory (its phases, CIFs, d-window and
+            T-model are reused). The calibrated temperature range is enforced.
+        p0, p1, p2, two_theta_deg, t_calibration: energy and furnace→sample calibration, as
+            for synth_ingest_xy (6-BM 2026: see the insitu-synthesis skill).
+        target_phase: phase to maximise (default NFPP).
+        allow_extrapolation: needed for a hold outside the calibrated range (e.g. 440 °C when
+            calibrated on 463–701 °C) — say so in the run notes.
+        normalize_by_monitor: divide amounts by the scan's I1 monitor.
+        read_furnace: log the Linkam readbacks (APEXA_FURNACE_PREFIX) with each scan.
+    """
+    import uuid
+    if criterion not in ("decline", "reached"):
+        return format_result({"tool": "synth_live_start", "status": "error",
+                              "error": "criterion must be 'decline' or 'reached'."})
+    err = _env_ok(need_engine=True)
+    if err:
+        return format_result({"tool": "synth_live_start", "status": "error", "error": err})
+    try:
+        man = json.loads((Path(calibration_dir).expanduser() / "apexa_synthesis_manifest.json").read_text())
+        phases = man["recipe"]["phases"]
+    except Exception as e:  # noqa: BLE001
+        return format_result({"tool": "synth_live_start", "status": "error",
+                              "error": f"calibration_dir is not a synth_fit_series output: {e}"})
+    if target_phase not in phases:
+        return format_result({"tool": "synth_live_start", "status": "error",
+                              "error": f"target_phase {target_phase!r} not in calibrated phases {phases}"})
+    imp = []
+    for name, lim in (impurity_limits or {}).items():
+        if name not in phases:
+            return format_result({"tool": "synth_live_start", "status": "error",
+                                  "error": f"impurity phase {name!r} not in {phases}"})
+        imp.append(f"{phases.index(name)}:{float(lim)}")
+    run_id = "live-" + uuid.uuid4().hex[:10]
+    run = LIVE_DIR / run_id
+    run.mkdir(parents=True, exist_ok=True)
+    args = [DEFAULT_SYNTH_PYTHON, "-I", _RUNNER, "live", "--xy", *xy_paths,
+            "--calibration", calibration_dir, "--run-dir", str(run),
+            f"--p0={p0}", f"--p1={p1}", f"--p2={p2}", f"--two-theta={two_theta_deg}",
+            "--target-phase", target_phase, "--criterion", criterion, f"--drop={drop_fraction}",
+            f"--persist={persist_scans}", f"--rp-max={max_rp}", f"--poll-s={poll_s}",
+            f"--max-runtime={max_runtime_h * 3600}"]
+    if t_calibration:
+        if len(t_calibration) != 3:
+            return format_result({"tool": "synth_live_start", "status": "error",
+                                  "error": "t_calibration needs exactly [T0, T1, T2]."})
+        args.append("--t-cal=" + ",".join(str(v) for v in t_calibration))
+    if target_amount is not None:
+        args.append(f"--target-abs={target_amount}")
+    if imp:
+        args += ["--impurity-limits", ",".join(imp)]
+    if allow_extrapolation:
+        args.append("--allow-extrapolation")
+    if normalize_by_monitor:
+        args.append("--normalize-ic")
+    if read_furnace and FURNACE_PREFIX:
+        args += ["--furnace-prefix", FURNACE_PREFIX]
+    env = dict(os.environ, MPLBACKEND="Agg", PYTHONNOUSERSITE="1")
+    with open(run / "watcher.log", "w") as log:
+        proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env,
+                                cwd=str(Path.home()), start_new_session=True)
+    (run / "request.json").write_text(json.dumps({"args": args[3:], "pid": proc.pid}, indent=1))
+    return format_result({"tool": "synth_live_start", "status": "submitted", "run_id": run_id,
+                          "run_dir": str(run), "mode": "shadow — nothing is actuated",
+                          "furnace_readback": bool(read_furnace and FURNACE_PREFIX),
+                          "poll_with": "synth_live_status"})
+
+
+@mcp.tool()
+async def synth_live_status(run_id: str, last_n: int = 5) -> str:
+    """Status of a live monitoring run: scans processed, latest phase fractions/amounts,
+    the endpoint decision and its reason (if reached), and the last `last_n` decisions."""
+    try:
+        run = _live_path(run_id)
+    except ValueError as e:
+        return format_result({"tool": "synth_live_status", "status": "error", "error": str(e)})
+    st = run / "status.json"
+    if not st.exists():
+        tail = (run / "watcher.log").read_text()[-1500:] if (run / "watcher.log").exists() else ""
+        return format_result({"tool": "synth_live_status", "status": "starting_or_failed",
+                              "run_id": run_id, "watcher_log_tail": tail})
+    state = json.loads(st.read_text())
+    alive = True
+    try:
+        os.kill(int(state.get("pid", 0)), 0)
+    except Exception:  # noqa: BLE001
+        alive = False
+    if state.get("status") == "running" and not alive:
+        state["status"] = "died"
+        state["watcher_log_tail"] = (run / "watcher.log").read_text()[-1500:]
+    recent = []
+    log = run / "decisions.jsonl"
+    if log.exists():
+        lines = log.read_text().splitlines()[-max(1, last_n):]
+        for l in lines:
+            e = json.loads(l)
+            recent.append({k: e.get(k) for k in ("scan_time", "T_sample_C", "Rp", "valid",
+                                                  "fractions", "persistence", "endpoint", "reason")})
+    return format_result({"tool": "synth_live_status", "run_id": run_id, **state,
+                          "recent_decisions": recent, "decisions_log": str(log)})
+
+
+@mcp.tool()
+async def synth_live_stop(run_id: str) -> str:
+    """Stop a live monitoring run (the watcher finishes the scan in hand, then exits)."""
+    try:
+        run = _live_path(run_id)
+    except ValueError as e:
+        return format_result({"tool": "synth_live_stop", "status": "error", "error": str(e)})
+    if not run.exists():
+        return format_result({"tool": "synth_live_stop", "status": "error", "error": "no such run"})
+    (run / "STOP").write_text("stop\n")
+    return format_result({"tool": "synth_live_stop", "status": "success", "run_id": run_id,
+                          "note": "stop requested; status will read 'stopped' within one poll."})
+
+
+@mcp.tool()
+async def furnace_status(prefix: str = "") -> str:
+    """Read the Linkam furnace (EPICS IOC from kmpeters/linkam3): temperature, setpoint,
+    ramp rate, heater power, heating on/off, status and controller error. Read-only."""
+    p = prefix or FURNACE_PREFIX
+    if not p:
+        return format_result({"tool": "furnace_status", "status": "error",
+                              "error": "no PV prefix: pass prefix or set APEXA_FURNACE_PREFIX in .env."})
+    out = await asyncio.to_thread(_run_runner, "furnace", ["--action", "status", "--prefix", p], 60)
+    return format_result(_tag("furnace_status", out))
+
+
+@mcp.tool()
+async def furnace_request_cool(target_temperature_C: float = 25.0, ramp_rate_C_per_min: float = 30.0,
+                               command_id: str = "", reason: str = "", prefix: str = "",
+                               verify_s: float = 10.0) -> str:
+    """Request the approved cooling profile on the Linkam furnace — the ONLY furnace write.
+
+    Sets the ramp rate, then the setpoint to the cooling target, verifies the controller's
+    readback and watches for a temperature drop. Three locks: the operator must approve
+    this call live (APEXA asks before it runs); the host must have APEXA_FURNACE_WRITE=1
+    (enable only after the heater-response test); the profile must be within bounds.
+    `command_id` makes it idempotent — the same id is never sent twice. Use it when
+    synth_live_status reports an endpoint, or when the operator asks to stop heating.
+
+    Args:
+        target_temperature_C: cooling setpoint (−50…100 °C).
+        ramp_rate_C_per_min: cooling rate (≤100 °C/min).
+        command_id: unique id for this request (e.g. the live run_id).
+        reason: why cooling is requested (logged; shown to the operator).
+        prefix: PV prefix (default APEXA_FURNACE_PREFIX).
+        verify_s: seconds to wait before checking that the temperature is falling.
+    """
+    p = prefix or FURNACE_PREFIX
+    if not p:
+        return format_result({"tool": "furnace_request_cool", "status": "error",
+                              "error": "no PV prefix: pass prefix or set APEXA_FURNACE_PREFIX. Nothing was sent."})
+    args = ["--action", "cool", "--prefix", p, f"--target-C={target_temperature_C}",
+            f"--ramp-rate={ramp_rate_C_per_min}", f"--verify-s={verify_s}",
+            "--ledger", str(LIVE_DIR / "furnace_commands.jsonl")]
+    if command_id:
+        args += ["--command-id", command_id]
+    out = await asyncio.to_thread(_run_runner, "furnace", args, 120)
+    out.setdefault("reason", reason)
+    return format_result(_tag("furnace_request_cool", out))
+
+
 if __name__ == "__main__":
     mcp.run()
