@@ -36,6 +36,8 @@ metadata:
    candidates and pass `peak_near_yx`. Never the brightest by default when a zero exists;
    never the raw tower values (refused). `detector_offset_mm` is the coarse fallback.
    **DetZ** (mm) comes from the logbook.
+   **Aliens**: setup reports clusters inside the roi with no centrosymmetric partner
+   (another crystallite). Look at them; `remove_aliens=True` zeroes them (cohere block_aliens).
    Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
    twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
    `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.

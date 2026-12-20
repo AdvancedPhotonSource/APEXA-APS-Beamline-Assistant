@@ -291,7 +291,7 @@ async def setup_bcdi_experiment(
         read_scan_metadata: bool = True, detector_offset_mm: Optional[List[float]] = None,
         peak_near_yx: Optional[List[int]] = None,
         detector_zero: Optional[Dict[str, Any]] = None,
-        target_mm: Optional[List[float]] = None) -> str:
+        target_mm: Optional[List[float]] = None, remove_aliens: bool = False) -> str:
     """Set up a BCDI (Bragg coherent diffraction imaging) reconstruction: write a
     cohere experiment's conf/ files and check them before anything runs.
 
@@ -339,6 +339,9 @@ async def setup_bcdi_experiment(
         detector_offset_mm: [dx, dy] added to the tower position (DetX = D4_1/x + dx,
             DetY = D4_1/y + dy). Coarser than detector_zero: right only for the pixel the
             offset was logged for. The raw tower position is never used as DetX/DetY.
+        remove_aliens: zero the aliens setup finds inside the roi (clusters with no
+            centrosymmetric partner — another crystallite's reflection) with cohere's
+            block_aliens. Default: report them as a warning and leave the data alone.
         peak_near_yx: (row, col) of the reflection to phase when the scan holds more than
             one peak, as estimate_bcdi_fringes reports peak_pixel_yx. Overrides the
             detector_zero prediction. Default: the predicted peak, else the brightest.
@@ -392,6 +395,23 @@ async def setup_bcdi_experiment(
             rd = scan_meta.get("roi_detail", {})
             derived["roi"] = {"value": prep["roi"], "source": srcs.get("roi", ""),
                               "peaks_yx": rd.get("peaks_yx")}
+            al = (rd.get("aliens") or {}).get("aliens") or []
+            if al and not (data or {}).get("alien_alg"):
+                if remove_aliens:
+                    data = {**(data or {}), "alien_alg": "block_aliens",
+                            "aliens": B.cohere_alien_blocks(al)}
+                    derived["aliens"] = {"value": data["aliens"], "found": al,
+                                         "source": "find_aliens on the roi crop: clusters with no "
+                                                   "centrosymmetric partner, zeroed by block_aliens "
+                                                   "([col, row, frame] start/end in the crop)"}
+                else:
+                    scan_traps.append(B._trap(
+                        "warning", "aliens",
+                        f"{len(al)} alien(s) inside the roi — clusters with no centrosymmetric "
+                        f"partner (frame/row/col boxes in the crop: {[a['box_zyx'] for a in al]}, "
+                        f"sizes {[a['rel_size'] for a in al]} of the main peak). They phase as "
+                        "detached objects. Pass remove_aliens=True to zero them (cohere "
+                        "block_aliens).", "Traps: two peaks in one scan"))
             if rd.get("neighbours_inside_yx"):
                 scan_traps.append(B._trap(
                     "warning", "roi",
@@ -540,7 +560,8 @@ async def setup_bcdi_experiment(
                                  "detector": detector, "energy_kev": energy_kev,
                                  "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
                                  "detector_offset_mm": detector_offset_mm, "peak_near_yx": peak_near_yx,
-                                 "detector_zero": detector_zero, "target_mm": target_mm},
+                                 "detector_zero": detector_zero, "target_mm": target_mm,
+                                 "remove_aliens": remove_aliens},
                      "written": sorted(confs), "apexa_changes": notes,
                      "traps": [f"{t['severity']}: {t['key']}" for t in traps],
                      "cohere_verify": ver.get("status")})

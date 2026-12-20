@@ -21,6 +21,11 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 - The roi now keeps out neighbours judged against the chosen peak, not the brightest in
   the frame: on 519 a blob at ~15 % of the target, 20 px away, sat inside the 64-px roi
   and phased as a detached second object. A neighbour too close to crop out is a warning.
+- Aliens: setup looks inside the roi crop for clusters with no centrosymmetric partner
+  (`apexa_bcdi.find_aliens`) — on 519, an unpaired blob at ~1 % of the target's intensity
+  — and reports them; `remove_aliens=True` zeroes them with cohere's `block_aliens`. The
+  value is written as a string: cohere's `remove_blocks` literal_evals it and fails on the
+  list its own config reader returns.
 
 ### BCDI fringe gate: minima at 2σ, not 3σ (18 Dec 2026)
 - A fringe minimum now counts at ≥ 2σ (Poisson, Anscombe units) below both neighbouring

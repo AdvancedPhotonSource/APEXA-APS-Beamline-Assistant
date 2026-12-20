@@ -1107,6 +1107,58 @@ def pick_predicted(peaks_yx: List[List[int]], pred_yx, max_px: float = 150.0,
     return d[0][1], f"nearest to the predicted pixel {pred} ({d[0][0]:.0f} px away)"
 
 
+def find_aliens(cube: np.ndarray, *, rel: float = 0.02, sigma: float = 1.5,
+                partner_frac: float = 0.2, max_rel_size: float = 0.2, pad: int = 2) -> Dict[str, Any]:
+    """Aliens in a cropped rocking scan `cube` (frames, rows, cols): clusters of the
+    smoothed amplitude above `rel` of its maximum, apart from the main one, no larger
+    than `max_rel_size` of it, whose centrosymmetric partner about the main cluster's
+    centre holds under `partner_frac` of their amplitude. A crystal's diffraction is
+    close to centrosymmetric about the Bragg peak; another crystallite's reflection
+    caught in the box is not, and phasing returns it as a detached second object.
+
+    Returns {aliens: [{box_zyx [z0, y0, x0, z1, y1, x1] (end exclusive, padded by
+    `pad`), voxels, rel_size, partner}], kept: [...], main_voxels}."""
+    from scipy import ndimage
+    c = np.asarray(cube, np.float64)
+    c = c - c.min(axis=0, keepdims=True)                  # static background, stuck pixels
+    amp = np.sqrt(np.clip(c, 0, None))
+    s = ndimage.gaussian_filter(amp, sigma)
+    if s.max() <= 0:
+        return {"aliens": [], "kept": [], "main_voxels": 0}
+    lab, n = ndimage.label(s > rel * s.max())
+    main = int(lab[np.unravel_index(int(np.argmax(s)), s.shape)])
+    m_vox = int((lab == main).sum())
+    centre = np.array(ndimage.center_of_mass(amp * (lab == main)))
+    out: Dict[str, Any] = {"aliens": [], "kept": [], "main_voxels": m_vox}
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        if i == main or sl is None:
+            continue
+        m = lab == i
+        vox = int(m.sum())
+        a_sum = float(amp[m].sum())
+        com = np.array(ndimage.center_of_mass(amp * m))
+        mir = np.rint(2 * centre - com).astype(int)
+        half = [max(1, (x.stop - x.start) // 2) for x in sl]
+        box = tuple(slice(max(0, mir[k] - half[k]), max(0, min(c.shape[k], mir[k] + half[k] + 1)))
+                    for k in range(3))
+        partner = float(amp[box].sum()) / a_sum if a_sum > 0 else 0.0
+        rec = {"box_zyx": [max(0, sl[0].start - pad), max(0, sl[1].start - pad), max(0, sl[2].start - pad),
+                           min(c.shape[0], sl[0].stop + pad), min(c.shape[1], sl[1].stop + pad),
+                           min(c.shape[2], sl[2].stop + pad)],
+               "voxels": vox, "rel_size": round(vox / m_vox, 4), "partner": round(partner, 3),
+               "centre_zyx": [round(float(v), 1) for v in com]}
+        (out["aliens"] if vox <= max_rel_size * m_vox and partner < partner_frac else out["kept"]).append(rec)
+    return out
+
+
+def cohere_alien_blocks(aliens: List[Dict[str, Any]]) -> str:
+    """cohere's block_aliens value. Its remove_blocks literal_evals a string and indexes
+    the cropped array as read_tif returns it — the transpose, [col, row, frame] — so a
+    (frame, row, col) box [z0, y0, x0, z1, y1, x1] becomes [x0, y0, z0, x1, y1, z1]."""
+    return str([[a["box_zyx"][2], a["box_zyx"][1], a["box_zyx"][0],
+                 a["box_zyx"][5], a["box_zyx"][4], a["box_zyx"][3]] for a in aliens])
+
+
 def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: float = 1.25,
                    min_size: int = 32, clearance_px: int = 10) -> Dict[str, Any]:
     """A center_point_dist roi around one peak: the box holding every pixel connected to
@@ -1246,6 +1298,12 @@ def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None,
             roi_detail["neighbours_inside_yx"] = [[q["px"][1], q["px"][0], q["rel_to_peak"]]
                                                   for q in roi_detail.get("neighbours_inside", [])]
             prep = {"roi": roi_detail["roi"], "roi_format": roi_detail["roi_format"]}
+            # aliens inside the box, on the same crop cohere makes (start = centre − d//2)
+            ccol, crow, dcol, drow = roi_detail["roi"]
+            c0, r0 = max(0, ccol - dcol // 2), max(0, crow - drow // 2)
+            with h5py.File(f, "r") as h:
+                cube = np.asarray(h[fp][:, r0:r0 + drow, c0:c0 + dcol], np.float64)
+            roi_detail["aliens"] = find_aliens(cube)
             src["roi"] = (f"{fp}: rocking signal (sum − n·min) of {nfr} frames; peak "
                           f"{roi_detail['chosen']}, file row/col "
                           f"{roi_detail['peak_px'][1]}/{roi_detail['peak_px'][0]}")

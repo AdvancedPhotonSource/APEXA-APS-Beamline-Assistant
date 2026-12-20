@@ -663,3 +663,38 @@ def test_roi_excludes_a_weak_neighbour_of_a_weak_target():
     cx, cy, size, _ = r["roi"]
     assert (cx, cy) == (120, 60) and r["capped_by_neighbour"]
     assert abs(142 - cx) >= size // 2 and not r["neighbours_inside"]
+
+
+def test_find_aliens_flags_an_unpaired_cluster_and_keeps_a_paired_one():
+    z, y, x = np.mgrid[:40, :48, :48]
+    main = 2500 * np.exp(-((z - 20) ** 2 + (y - 24) ** 2 + (x - 24) ** 2) / 12.0)
+    alien = 60 * np.exp(-((z - 20) ** 2 + (y - 42) ** 2 + (x - 24) ** 2) / 3.0)
+    r = B.find_aliens(main + alien)
+    assert len(r["aliens"]) == 1 and not r["kept"]
+    a = r["aliens"][0]
+    assert a["box_zyx"][1] <= 42 < a["box_zyx"][4] and a["partner"] < 0.2
+    # cohere's block is [col, row, frame] start/end, as a string
+    assert B.cohere_alien_blocks(r["aliens"]) == str([[a["box_zyx"][2], a["box_zyx"][1], a["box_zyx"][0],
+                                                       a["box_zyx"][5], a["box_zyx"][4], a["box_zyx"][3]]])
+    # the same blob mirrored about the peak is a fringe pair, not an alien
+    twin = 60 * np.exp(-((z - 20) ** 2 + (y - 6) ** 2 + (x - 24) ** 2) / 3.0)
+    r = B.find_aliens(main + alien + twin)
+    assert not r["aliens"] and len(r["kept"]) == 2
+
+
+def test_setup_reports_aliens_and_zeroes_them_on_request(server, tmp_path, monkeypatch):
+    raw = _scan_h5(tmp_path / "raw")
+    fake = {"aliens": [{"box_zyx": [5, 10, 12, 9, 14, 16], "voxels": 20, "rel_size": 0.03,
+                        "partner": 0.0, "centre_zyx": [7, 12, 14]}], "kept": [], "main_voxels": 600}
+    monkeypatch.setattr(B, "find_aliens", lambda cube, **k: fake)
+    zero = {"tower_mm": [1480.63 - 10, -136.7 - 20], "pixel_yx": [30, 40], "axes": {"row": "+y", "col": "+x"}}
+    r = _run(server.setup_bcdi_experiment(str(tmp_path / "e"), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}, detector_zero=zero))
+    assert any(t["key"] == "aliens" for t in r["bcdi_traps"])
+    assert "alien_alg" not in B.read_experiment_configs(tmp_path / "e")["config_data"]
+    r = _run(server.setup_bcdi_experiment(str(tmp_path / "e2"), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}, detector_zero=zero,
+                                          remove_aliens=True))
+    cd = B.read_experiment_configs(tmp_path / "e2")["config_data"]
+    assert cd["alien_alg"] == "block_aliens" and cd["aliens"] == "[[12, 10, 5, 16, 14, 9]]"
+    assert not any(t["key"] == "aliens" for t in r.get("bcdi_traps", []))
