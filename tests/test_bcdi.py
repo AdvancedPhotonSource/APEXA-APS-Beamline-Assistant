@@ -590,3 +590,60 @@ def test_fringe_minimum_threshold_is_two_sigma():
     assert two["significance_sigma"] == 2.0 and {14, 26} <= set(two["minima_px"])
     three = B.fringe_minima(counts, 20, sig=3.0)
     assert not ({14, 26} & set(three["minima_px"]))
+
+
+_ZERO_20ID = {"tower_mm": [-353.98, -230.00], "pixel_yx": [654.8, 277.2],
+              "axes": {"row": "+y", "col": "+x"}}        # dec26 Lambda, logbook + measured
+
+
+def test_detector_zero_maps_pixels_to_lab_and_back():
+    z, err = B.detector_zero_check(_ZERO_20ID, "Lambda")
+    assert not err and z["pixel_mm"] == 0.055
+    tower = {"x": 1480.6343, "y": -136.7}
+    pos = B.lab_position(z, tower, [711, 311])
+    assert pos["x"] == pytest.approx(1832.755, abs=1e-3) and pos["y"] == pytest.approx(90.209, abs=1e-3)
+    # a spot at that lab position is predicted at that pixel
+    assert B.predicted_pixel(z, tower, [pos["x"], pos["y"]]) == pytest.approx([711, 311])
+    # +4 mm on both towers moves a fixed spot +4/0.055 px along row and col
+    moved = B.predicted_pixel(z, {"x": tower["x"] + 4, "y": tower["y"] + 4}, [pos["x"], pos["y"]])
+    assert moved == pytest.approx([711 + 4 / 0.055, 311 + 4 / 0.055])
+    # no target: a calculator-aimed tower puts the spot on the zero pixel
+    assert B.predicted_pixel(z, tower) == [654.8, 277.2]
+
+
+def test_detector_zero_needs_measured_axes_and_a_pitch():
+    bad = dict(_ZERO_20ID, axes={"row": "+y", "col": "+y"})
+    assert B.detector_zero_check(bad, "Lambda")[0] is None
+    assert B.detector_zero_check({k: v for k, v in _ZERO_20ID.items() if k != "axes"}, "Lambda")[0] is None
+    assert "pixel_mm" in B.detector_zero_check(_ZERO_20ID, "XYZ")[1]
+
+
+def test_pick_predicted_refuses_far_or_ambiguous():
+    cands = [[42, 354], [711, 311], [328, 344]]           # scan 519's three rocking peaks
+    pick, why = B.pick_predicted(cands, [654.8, 277.2])
+    assert pick == [711, 311] and "predicted" in why
+    assert B.pick_predicted([[42, 354]], [654.8, 277.2])[0] is None
+    assert B.pick_predicted([[600, 270], [700, 290]], [654.8, 277.2])[0] is None
+
+
+def test_setup_phases_the_predicted_peak_and_writes_the_roi_lab_position(server, tmp_path):
+    raw = _scan_h5(tmp_path / "raw", peaks=((30, 40), (70, 60)))
+    zero = {"tower_mm": [1480.63 - 10, -136.7 - 20], "pixel_yx": [68, 58],
+            "axes": {"row": "+y", "col": "+x"}}
+    exp = tmp_path / "e"
+    r = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}, detector_zero=zero))
+    assert r["status"] in ("success", "warning"), r
+    assert r["derived_from_scan"]["roi"]["prediction"]["picked_yx"] == [70, 60]
+    assert not any(t["key"] == "roi" for t in r.get("bcdi_traps", []))
+    cfg = B.read_experiment_configs(exp)
+    col, row = cfg["config_prep"]["roi"][:2]
+    assert abs(row - 70) <= 2 and abs(col - 60) <= 2
+    assert cfg["config_instr"]["DetX"] == pytest.approx(10 - (col - 58) * 0.055, abs=1e-3)
+    assert cfg["config_instr"]["DetY"] == pytest.approx(20 - (row - 68) * 0.055, abs=1e-3)
+    assert "zero" in r["derived_from_scan"]["DetX"]["source"]
+    # a zero whose prediction sits between the two peaks is refused, nothing written
+    mid = dict(zero, pixel_yx=[50, 50])
+    r = _run(server.setup_bcdi_experiment(str(tmp_path / "e2"), "aps_20ide", "519", str(raw),
+                                          instrument={"DetZ": 13922}, detector_zero=mid))
+    assert r["status"] == "error" and r["nothing_was_run"] and "peak_near_yx" in r["error"]

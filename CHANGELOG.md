@@ -7,6 +7,18 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI setup: detector zero picks the target peak and sets DetX/DetY (20 Dec 2026)
+- dec26 scan 519 holds three rocking peaks. Setup, APEXA's trial and a re-run all phased
+  the brightest, which sits ~40 mm from where spot 138702 lands; the target is a weaker
+  peak. `setup_bcdi_experiment(detector_zero=...)` takes the beamline's detector zero
+  (tower reading + direct-beam pixel + measured axes + pitch), predicts the target's
+  pixel from the tower (and `target_mm`, an FF spot at the detector plane, if given),
+  phases the nearest candidate, and refuses with the candidates when none is within
+  150 px or two are close. DetX/DetY become the lab position of the roi centre instead
+  of tower + a single logged offset, which is right only for the pixel it was logged for.
+  Helpers `apexa_bcdi.detector_zero_check / predicted_pixel / lab_position /
+  pick_predicted`; the measured 20-ID Lambda record is in the capsule RUNBOOK.
+
 ### BCDI fringe gate: minima at 2σ, not 3σ (18 Dec 2026)
 - A fringe minimum now counts at ≥ 2σ (Poisson, Anscombe units) below both neighbouring
   maxima, the 20-ID BCDI practice (M. Angelone); 3σ rejected fringes the beamline

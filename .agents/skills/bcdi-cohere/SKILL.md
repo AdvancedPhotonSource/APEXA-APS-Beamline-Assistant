@@ -27,11 +27,15 @@ metadata:
    **builds the config from the scan file** (`read_scan_metadata=True`): energy, detector,
    `scanmot`/`samRy`/`scanmot_del`, nearest dark, roi around the peak — check
    `derived_from_scan` for each value's source. Do not hand-write these.
-   **DetX/DetY**: the file holds the D4 tower position, not the detector position. Pass
-   `detector_offset_mm=[dx, dy]` (logged when the beam was centred on the detector) or
-   DetX/DetY from the FF prediction; never the raw tower values (refused). **DetZ** (mm)
-   comes from the logbook. If the scan holds several peaks, pass `peak_near_yx` (row, col
-   from `estimate_bcdi_fringes`) for the target grain's reflection.
+   **DetX/DetY and the target peak**: the file holds the D4 tower position, not the
+   detector position. Pass `detector_zero={tower_mm, pixel_yx, axes[, pixel_mm]}` — the
+   tower reading with the direct beam on a known pixel, from the logbook (measured records
+   in the capsule RUNBOOK). Setup then phases the peak nearest the predicted pixel (add
+   `target_mm` = FF spot YLab, ZLab × L/Lsd when the tower was not set by the calculator)
+   and writes DetX/DetY for the roi centre. It refuses an ambiguous pick — look at the
+   candidates and pass `peak_near_yx`. Never the brightest by default when a zero exists;
+   never the raw tower values (refused). `detector_offset_mm` is the coarse fallback.
+   **DetZ** (mm) comes from the logbook.
    Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
    twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
    `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.

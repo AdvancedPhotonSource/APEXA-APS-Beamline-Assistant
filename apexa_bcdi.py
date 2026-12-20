@@ -1022,6 +1022,88 @@ def choose_peak(peaks: List[Dict[str, Any]], near=None) -> Tuple[Dict[str, Any],
     return peaks[0], "brightest" + (f" of {len(peaks)} peaks" if len(peaks) > 1 else "")
 
 
+# Pixel pitch (mm) per cohere detector, as cohere's own aps_20ide/detectors.py declares it
+# (Lambda.pixel = (55.0e-6, 55e-6)). Used only when a detector_zero gives no pixel_mm.
+_PIXEL_MM = {"Lambda": 0.055}
+_ZERO_AXES = {"+x", "-x", "+y", "-y"}
+
+
+def detector_zero_check(zero: Any, detector: str = "") -> Tuple[Optional[Dict[str, Any]], str]:
+    """Normalise a detector-zero record, or say what is missing.
+
+    A detector zero is what the beamline logs when it puts the direct beam on the
+    detector: the tower reading `tower_mm` [x, y] and the pixel `pixel_yx` [row, col]
+    (file frame) the beam hit, plus `axes` {"row": "+y", "col": "+x"} — which tower
+    axis moves the image along each pixel axis, and the sign (moving the tower +1 mm
+    moves a fixed spot +1/pixel_mm px). `pixel_mm` defaults to cohere's pitch for the
+    detector. Nothing else is assumed: axes are a measured fact of the mounting."""
+    if not isinstance(zero, dict):
+        return None, "detector_zero must be a dict {tower_mm, pixel_yx, axes[, pixel_mm]}"
+    try:
+        t = [float(v) for v in zero["tower_mm"]]
+        p = [float(v) for v in zero["pixel_yx"]]
+    except (KeyError, TypeError, ValueError):
+        return None, "detector_zero needs tower_mm [x, y] and pixel_yx [row, col]"
+    if len(t) != 2 or len(p) != 2:
+        return None, "detector_zero tower_mm and pixel_yx each take two values"
+    axes = zero.get("axes") or {}
+    a = {k: str(axes.get(k, "")).replace(" ", "").lower() for k in ("row", "col")}
+    if not all(v in _ZERO_AXES for v in a.values()) or a["row"][1] == a["col"][1]:
+        return None, ("detector_zero needs axes {'row': '±x|±y', 'col': '±x|±y'} (one tower "
+                      "axis each): which tower axis moves the image along rows and columns. "
+                      "Measure it from two scans of one spot at different tower positions.")
+    px = zero.get("pixel_mm") or _PIXEL_MM.get(detector)
+    if not px or float(px) <= 0:
+        return None, f"detector_zero needs pixel_mm (no known pitch for detector {detector!r})"
+    return {"tower_mm": t, "pixel_yx": p, "axes": a, "pixel_mm": float(px)}, ""
+
+
+def _zero_terms(zero: Dict[str, Any]):
+    for i, k in enumerate(("row", "col")):
+        s, ax = zero["axes"][k]
+        yield i, (1.0 if s == "+" else -1.0), (0 if ax == "x" else 1)
+
+
+def predicted_pixel(zero: Dict[str, Any], tower: Dict[str, float], target_mm=None) -> List[float]:
+    """Where a spot lands (file row, col) with the tower at `tower` {x, y}: the spot's
+    lab position at the detector `target_mm` [x, y] (e.g. an FF spot scaled to the
+    detector distance), or — none given — the direct-beam pixel, which is where a
+    tower set by the detector calculator (tower = target + zero) aims it."""
+    T = (tower["x"], tower["y"])
+    out = list(zero["pixel_yx"])
+    if target_mm is not None:
+        for i, s, j in _zero_terms(zero):
+            out[i] += s * ((T[j] - zero["tower_mm"][j]) - float(target_mm[j])) / zero["pixel_mm"]
+    return out
+
+
+def lab_position(zero: Dict[str, Any], tower: Dict[str, float], pixel_yx) -> Dict[str, float]:
+    """Lab position (mm, relative to the direct beam, at the detector plane) of a file
+    pixel with the tower at `tower`: what cohere's DetX/DetY are for the roi centre."""
+    T = (tower["x"], tower["y"])
+    pos = [T[0] - zero["tower_mm"][0], T[1] - zero["tower_mm"][1]]
+    for i, s, j in _zero_terms(zero):
+        pos[j] -= s * (float(pixel_yx[i]) - zero["pixel_yx"][i]) * zero["pixel_mm"]
+    return {"x": pos[0], "y": pos[1]}
+
+
+def pick_predicted(peaks_yx: List[List[int]], pred_yx, max_px: float = 150.0,
+                   ratio: float = 2.0) -> Tuple[Optional[List[int]], str]:
+    """The candidate nearest a predicted pixel — or None with the reason when none is
+    within `max_px`, or the runner-up is less than `ratio`× as far (ambiguous)."""
+    if not peaks_yx:
+        return None, "no peak candidates"
+    d = sorted((math.hypot(p[0] - pred_yx[0], p[1] - pred_yx[1]), list(p)) for p in peaks_yx)
+    pred = [round(v, 1) for v in pred_yx]
+    if d[0][0] > max_px:
+        return None, (f"no peak within {max_px:.0f} px of the predicted pixel {pred} "
+                      f"(nearest {d[0][1]} at {d[0][0]:.0f} px)")
+    if len(d) > 1 and d[1][0] < ratio * d[0][0] and d[1][0] <= max_px:
+        return None, (f"two peaks near the predicted pixel {pred}: {d[0][1]} at "
+                      f"{d[0][0]:.0f} px and {d[1][1]} at {d[1][0]:.0f} px")
+    return d[0][1], f"nearest to the predicted pixel {pred} ({d[0][0]:.0f} px away)"
+
+
 def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: float = 1.25,
                    min_size: int = 32, clearance_px: int = 10) -> Dict[str, Any]:
     """A center_point_dist roi around one peak: the box holding every pixel connected to
@@ -1058,15 +1140,19 @@ def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: fl
             "shifted_to_fit": (ccx, ccy) != (cx, cy)}
 
 
-def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None) -> Dict[str, Any]:
+def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None,
+                     detector_zero=None, target_mm=None) -> Dict[str, Any]:
     """config_instr / config_prep values read from a single-peak scan file, each with
     the file path it came from. Never invents one: a value the file lacks is absent.
     peak_near_yx: (row, col) in the file's frame, as estimate_bcdi_fringes reports it,
-    for a scan holding more than one peak; default the brightest.
+    for a scan holding more than one peak. Else, with a detector_zero (normalised by
+    detector_zero_check) and the tower in the file, the peak nearest the predicted
+    pixel (see predicted_pixel; target_mm optional) — refused when ambiguous. Else the
+    brightest.
 
     Returns {status, file, instrument, prep, sources, darks, roi_detail,
-    cohere_reads_file, tower_mm}. tower_mm is the raw D4 tower position, never written
-    as DetX/DetY: the caller adds the logged detector offset."""
+    cohere_reads_file, tower_mm, prediction}. tower_mm is the raw D4 tower position,
+    never written as DetX/DetY: the caller converts it."""
     import h5py
     if beamline not in _SCAN_READERS:
         return {"status": "unsupported", "reason": f"no scan reader for {beamline}"}
@@ -1120,11 +1206,32 @@ def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None) -> Dict[
     if darks:
         instr["darkfield_filename"] = darks[0]
         src["darkfield_filename"] = "nearest dark scan beside the data"
+    prediction: Dict[str, Any] = {}
     if img is not None:
         try:
+            near_yx = list(peak_near_yx) if peak_near_yx is not None else None
+            if detector_zero is not None:
+                detector_zero, zerr = detector_zero_check(detector_zero, instr.get("detector", ""))
+                if zerr:
+                    return {"status": "error", "file": str(f), "reason": zerr}
+            if near_yx is None and detector_zero and {"x", "y"} <= set(tower):
+                pred = predicted_pixel(detector_zero, tower, target_mm)
+                _, cands = peak_candidates(img)
+                pick, why = pick_predicted([q["px"] for q in cands], pred)
+                prediction = {"predicted_yx": [round(v, 1) for v in pred], "picked_yx": pick,
+                              "why": why, "candidates_yx": [q["px"] for q in cands],
+                              "from": ("target_mm " + str(list(target_mm))) if target_mm is not None
+                                      else "tower aimed by the calculator (direct-beam pixel)"}
+                if pick is None:
+                    return {"status": "ambiguous_peak", "file": str(f), "reason": why,
+                            "prediction": prediction, "tower_mm": tower, "instrument": instr,
+                            "sources": src}
+                near_yx = pick
             # cohere reads frames as exchange/data[:].T, so its roi indexes the transpose
-            near = (peak_near_yx[1], peak_near_yx[0]) if peak_near_yx is not None else None
+            near = (near_yx[1], near_yx[0]) if near_yx is not None else None
             roi_detail = roi_from_image(img.T, near=near)
+            if prediction:
+                roi_detail["chosen"] = prediction["why"]
             roi_detail["peaks_yx"] = [[q["px"][1], q["px"][0]] for q in roi_detail["peaks"]]
             prep = {"roi": roi_detail["roi"], "roi_format": roi_detail["roi_format"]}
             src["roi"] = (f"{fp}: rocking signal (sum − n·min) of {nfr} frames; peak "
@@ -1134,4 +1241,5 @@ def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None) -> Dict[
             roi_detail = {"error": f"{type(e).__name__}: {e}"}
     return {"status": "success", "file": str(f), "instrument": instr, "prep": prep,
             "sources": src, "darks": darks, "roi_detail": roi_detail,
-            "cohere_reads_file": root_ok, "tower_mm": tower, "frames": nfr}
+            "cohere_reads_file": root_ok, "tower_mm": tower, "frames": nfr,
+            "prediction": prediction, "detector_zero": detector_zero}

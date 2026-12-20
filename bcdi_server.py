@@ -289,7 +289,9 @@ async def setup_bcdi_experiment(
         peaks_prepared: bool = False, overwrite: bool = False,
         ignore_bcdi_traps: bool = False, host: str = "",
         read_scan_metadata: bool = True, detector_offset_mm: Optional[List[float]] = None,
-        peak_near_yx: Optional[List[int]] = None) -> str:
+        peak_near_yx: Optional[List[int]] = None,
+        detector_zero: Optional[Dict[str, Any]] = None,
+        target_mm: Optional[List[float]] = None) -> str:
     """Set up a BCDI (Bragg coherent diffraction imaging) reconstruction: write a
     cohere experiment's conf/ files and check them before anything runs.
 
@@ -322,12 +324,24 @@ async def setup_bcdi_experiment(
             (samRy, scanmot_del), Det* motors if recorded, the nearest dark, and a roi
             around the peak. Values you pass always win; each derived one is reported
             with the file path it came from.
-        detector_offset_mm: [dx, dy] logged at the start of the beamtime (beam put on the
-            detector centre). The detector position cohere needs is the D4 tower position
-            in the file plus this offset (DetX = D4_1/x + dx, DetY = D4_1/y + dy) — the
-            FF-predicted spot position. The raw tower position is never used as DetX/DetY.
+        detector_zero: the detector zero logged when the direct beam was put on the
+            detector — {"tower_mm": [x, y], "pixel_yx": [row, col], "axes": {"row": "+y",
+            "col": "+x"}, "pixel_mm": 0.055}: the tower reading, the file pixel the beam
+            hit, which tower axis (and sign) moves the image along rows and columns, and
+            the pitch (default cohere's for the detector). With it, setup (1) predicts
+            where the target spot lands and phases the peak nearest that pixel — refusing
+            when none is close or two are — and (2) writes DetX/DetY as the lab position
+            of the roi centre: tower − zero − pixel offset × pitch. Preferred over
+            detector_offset_mm. The capsule RUNBOOK holds measured records.
+        target_mm: [x, y] lab position of the target spot at the detector plane (an FF
+            spot's YLab, ZLab scaled to the detector distance). Default: the tower was
+            set by the detector calculator, which aims the spot at the zero pixel.
+        detector_offset_mm: [dx, dy] added to the tower position (DetX = D4_1/x + dx,
+            DetY = D4_1/y + dy). Coarser than detector_zero: right only for the pixel the
+            offset was logged for. The raw tower position is never used as DetX/DetY.
         peak_near_yx: (row, col) of the reflection to phase when the scan holds more than
-            one peak, as estimate_bcdi_fringes reports peak_pixel_yx. Default: brightest.
+            one peak, as estimate_bcdi_fringes reports peak_pixel_yx. Overrides the
+            detector_zero prediction. Default: the predicted peak, else the brightest.
     """
     host = host or _host()
     exp = Path(experiment_dir).expanduser()
@@ -343,12 +357,19 @@ async def setup_bcdi_experiment(
         if Path(data_dir).is_dir():
             try:
                 scan_meta = await asyncio.to_thread(B.config_from_scan, beamline, data_dir,
-                                                    scans, peak_near_yx)
+                                                    scans, peak_near_yx, detector_zero, target_mm)
             except Exception as e:  # noqa: BLE001
                 scan_meta = {"status": "error", "reason": f"{type(e).__name__}: {e}"}
         else:
             scan_meta = {"status": "not_read", "reason": f"{data_dir} is not visible on this host"}
     given = set(instrument) | ({"energy"} if energy_kev else set()) | ({"detector"} if detector else set())
+    if scan_meta.get("status") in ("ambiguous_peak", "error") and "file" in scan_meta:
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"{scan_meta['file']}: {scan_meta.get('reason')}. Look at the "
+                             "candidates and pass peak_near_yx for the target reflection "
+                             "(or fix detector_zero / target_mm).",
+                    "prediction": scan_meta.get("prediction"),
+                    "tower_mm": scan_meta.get("tower_mm")})
     if scan_meta.get("status") == "success":
         srcs = scan_meta.get("sources", {})
         for k, v in scan_meta.get("instrument", {}).items():
@@ -366,6 +387,33 @@ async def setup_bcdi_experiment(
                 "tower + the offset logged when the beam was put on the detector centre "
                 "(pass detector_offset_mm and drop DetX/DetY), or the FF-predicted spot "
                 "position.", "Traps: 20-ID metadata"))
+        if "roi" not in prep and scan_meta.get("prep"):
+            prep.update(scan_meta["prep"])
+            rd = scan_meta.get("roi_detail", {})
+            derived["roi"] = {"value": prep["roi"], "source": srcs.get("roi", ""),
+                              "peaks_yx": rd.get("peaks_yx")}
+            if scan_meta.get("prediction"):
+                derived["roi"]["prediction"] = scan_meta["prediction"]
+            elif len(rd.get("peaks") or []) > 1 and peak_near_yx is None:
+                scan_traps.append(B._trap(
+                    "warning", "roi",
+                    f"the scan holds {len(rd['peaks'])} peaks (row/col {rd.get('peaks_yx')}); "
+                    f"the roi is around the brightest. If that is not the target grain's "
+                    "reflection, pass detector_zero (setup then picks the predicted one) or "
+                    "peak_near_yx.", "Traps: 20-ID metadata"))
+        zero = scan_meta.get("detector_zero")
+        roi = prep.get("roi")
+        if not ({"DetX", "DetY"} & set(instrument)) and zero and {"x", "y"} <= set(tower) \
+                and roi and len(roi) == 4 and prep.get("roi_format") == "center_point_dist":
+            # cohere's roi indexes exchange/data.T: [col, row, dx, dy] in the file frame
+            pos = B.lab_position(zero, tower, [roi[1], roi[0]])
+            for ax, t in (("DetX", "x"), ("DetY", "y")):
+                instrument[ax] = round(pos[t], 4)
+                derived[ax] = {"value": instrument[ax],
+                               "source": f"{srcs.get('tower_' + t)} {tower[t]:.4f} − zero "
+                                         f"{zero['tower_mm'][0 if t == 'x' else 1]:g} − offset of "
+                                         f"roi centre (row {roi[1]}, col {roi[0]}) from zero pixel "
+                                         f"{zero['pixel_yx']} × {zero['pixel_mm']:g} mm (axes {zero['axes']})"}
         if not ({"DetX", "DetY"} & set(instrument)) and tower:
             if detector_offset_mm and len(detector_offset_mm) == 2 and {"x", "y"} <= set(tower):
                 for ax, t, o in (("DetX", "x", detector_offset_mm[0]), ("DetY", "y", detector_offset_mm[1])):
@@ -378,20 +426,9 @@ async def setup_bcdi_experiment(
                     "error", "DetX",
                     f"the scan file records the detector tower D4_1 at x={tower.get('x')}, "
                     f"y={tower.get('y')} mm but no DetX/DetY. The tower position is not the "
-                    "detector position: add the offset logged when the beam was put on the "
-                    "detector centre (pass detector_offset_mm=[dx, dy]), or pass DetX/DetY "
-                    "(the FF-predicted spot position) in `instrument`.", "Traps: 20-ID metadata"))
-        if "roi" not in prep and scan_meta.get("prep"):
-            prep.update(scan_meta["prep"])
-            rd = scan_meta.get("roi_detail", {})
-            derived["roi"] = {"value": prep["roi"], "source": srcs.get("roi", ""),
-                              "peaks_yx": rd.get("peaks_yx")}
-            if len(rd.get("peaks") or []) > 1 and peak_near_yx is None:
-                scan_traps.append(B._trap(
-                    "warning", "roi",
-                    f"the scan holds {len(rd['peaks'])} peaks (row/col {rd.get('peaks_yx')}); "
-                    f"the roi is around the brightest. If that is not the target grain's "
-                    "reflection, pass peak_near_yx.", "Traps: 20-ID metadata"))
+                    "detector position: pass detector_zero (the tower reading and pixel of the "
+                    "direct beam, logged at the start of the beamtime), detector_offset_mm, "
+                    "or DetX/DetY in `instrument`.", "Traps: 20-ID metadata"))
     if energy_kev:
         instrument["energy"] = float(energy_kev)
     if detector:
@@ -495,7 +532,8 @@ async def setup_bcdi_experiment(
                      "request": {"beamline": beamline, "scans": scans, "data_dir": data_dir,
                                  "detector": detector, "energy_kev": energy_kev,
                                  "multipeak": bool(multipeak), "peaks_prepared": bool(peaks_prepared),
-                                 "detector_offset_mm": detector_offset_mm, "peak_near_yx": peak_near_yx},
+                                 "detector_offset_mm": detector_offset_mm, "peak_near_yx": peak_near_yx,
+                                 "detector_zero": detector_zero, "target_mm": target_mm},
                      "written": sorted(confs), "apexa_changes": notes,
                      "traps": [f"{t['severity']}: {t['key']}" for t in traps],
                      "cohere_verify": ver.get("status")})
