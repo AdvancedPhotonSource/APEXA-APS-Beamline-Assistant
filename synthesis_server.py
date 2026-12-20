@@ -170,7 +170,8 @@ async def synth_ingest_xy(xy_paths: List[str], p0: float, p1: float, p2: float,
                           two_theta_deg: float, name: str = "",
                           t_calibration: Optional[List[float]] = None,
                           d_min: float = 2.0, d_max: float = 6.0,
-                          output_dir: str = "") -> str:
+                          output_dir: str = "", temperature_log: str = "",
+                          temperature_column: str = "") -> str:
     """Convert raw 6-BM EDXRD .xy scan files into a processed_<sample>.h5 series. Run FIRST.
 
     Reads motor_cam .xy files (headers: #COMMAND, #Scan, and the motor line carrying the
@@ -192,6 +193,11 @@ async def synth_ingest_xy(xy_paths: List[str], p0: float, p1: float, p2: float,
             Omit only if none is known — TC is then the RAW FURNACE reading, flagged.
         d_min, d_max: d window to keep (Å).
         output_dir: where processed_<name>.h5 goes (default: beside the first file).
+        temperature_log: CSV with `epoch_s` and a furnace-temperature column, used INSTEAD
+            of the header's tiltx (6-BM Dec 2026: tiltx is 0, no temperature recorded; a
+            6bma1:ci94:temp log has it). Interpolated at mid-exposure; scans > 30 s from
+            any reading get NaN. t_calibration is still applied on top.
+        temperature_column: column to use (default: first header containing 'temp').
     """
     if not xy_paths:
         return format_result({"tool": "synth_ingest_xy", "status": "error",
@@ -208,6 +214,10 @@ async def synth_ingest_xy(xy_paths: List[str], p0: float, p1: float, p2: float,
         args += ["--t-cal=" + ",".join(str(v) for v in t_calibration)]
     if output_dir:
         args += ["--output-dir", output_dir]
+    if temperature_log:
+        args += ["--temperature-log", temperature_log]
+        if temperature_column:
+            args += ["--temperature-column", temperature_column]
     out = await asyncio.to_thread(_run_runner, "ingest", args, 900)
     return format_result(_tag("synth_ingest_xy", out))
 
@@ -548,7 +558,8 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
                            max_runtime_h: float = 12.0,
                            objective_weights: Optional[Dict[str, float]] = None,
                            hold_temperature_C: Optional[float] = None,
-                           hold_band_C: float = 5.0) -> str:
+                           hold_band_C: float = 5.0, temperature_log: str = "",
+                           temperature_column: str = "") -> str:
     """Start live SHADOW-MODE endpoint monitoring of an in-situ heating run. Never actuates.
 
     A background watcher reads each new 6-BM .xy scan as it is written (a half-written
@@ -582,6 +593,8 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
             trigger stays on absolute amounts.
         hold_temperature_C: isothermal hold (e.g. 440); t_hold_s counts from the first scan
             whose sample temperature is within hold_band_C of it (t = 0 at arrival).
+        temperature_log: growing CSV (epoch_s + furnace temperature) to use instead of the
+            header's tiltx, re-read for each scan — e.g. a 6bma1:ci94:temp logger.
     """
     import uuid
     if criterion not in ("decline", "reached"):
@@ -637,6 +650,10 @@ async def synth_live_start(xy_paths: List[str], calibration_dir: str, p0: float,
         args.append("--objective=" + ",".join(f"{k}:{float(v)}" for k, v in objective_weights.items()))
     if hold_temperature_C is not None:
         args += [f"--hold-T={hold_temperature_C}", f"--hold-band={hold_band_C}"]
+    if temperature_log:
+        args += ["--temperature-log", temperature_log]
+        if temperature_column:
+            args += ["--temperature-column", temperature_column]
     env = dict(os.environ, MPLBACKEND="Agg", PYTHONNOUSERSITE="1")
     with open(run / "watcher.log", "w") as log:
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env,

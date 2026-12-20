@@ -472,6 +472,44 @@ def edxrd_d_axis(n: int, P0: float, P1: float, P2: float, two_theta_deg: float) 
     return (HC_KEV_A / E) / (2 * np.sin(np.deg2rad(two_theta_deg / 2)))
 
 
+def temperature_from_log(path: str, times: Sequence[float], column: str = "",
+                         max_gap_s: float = 30.0) -> Dict[str, Any]:
+    """Furnace temperature at `times` (epoch s) from a logged CSV, by linear interpolation.
+
+    For runs whose scan headers carry no temperature (6-BM Dec 2026: tiltx read 0 because
+    6bma1:USdig_T7:1:Angle was no longer wired to the furnace). The CSV needs an
+    `epoch_s` column and a temperature column (`column`, else the first header containing
+    'temp'); non-numeric rows (a missed read) are skipped. A time further than
+    `max_gap_s` from every log reading gets NaN — never extrapolated.
+    """
+    import csv
+    with open(path, newline="") as fh:
+        rd = csv.DictReader(fh)
+        cols = rd.fieldnames or []
+        col = column or next((c for c in cols if "temp" in c.lower()), "")
+        if "epoch_s" not in cols or col not in cols:
+            raise ValueError(f"{path}: needs an epoch_s column and a temperature column "
+                             f"(have {cols})")
+        tt, TT = [], []
+        for row in rd:
+            try:
+                t_, T_ = float(row["epoch_s"]), float(row[col])
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(t_) and np.isfinite(T_):
+                tt.append(t_); TT.append(T_)
+    if len(tt) < 2:
+        raise ValueError(f"{path}: fewer than two usable temperature readings")
+    tt, TT = np.asarray(tt), np.asarray(TT)
+    o = np.argsort(tt); tt, TT = tt[o], TT[o]
+    x = np.asarray(times, dtype=float)
+    T = np.interp(x, tt, TT, left=np.nan, right=np.nan)
+    gap = np.min(np.abs(x[:, None] - tt[None, :]), axis=1) if x.size else np.array([])
+    T[gap > max_gap_s] = np.nan
+    return {"T": T, "column": col, "n_log": int(tt.size), "log_span": [float(tt[0]), float(tt[-1])],
+            "n_unmatched": int(np.sum(~np.isfinite(T)))}
+
+
 def cmd_ingest(a) -> Dict[str, Any]:
     import h5py
     import pandas as pd
@@ -536,6 +574,14 @@ def cmd_ingest(a) -> Dict[str, Any]:
     order = np.argsort([r["tXRD"] for r in rows])
     rows = [rows[i] for i in order]
     Y = [Y[i] for i in order]
+    tlog = None
+    if a.temperature_log:
+        mid = [r["tXRD"] + (r["dwell"] / 2 if np.isfinite(r["dwell"]) else 0.0) for r in rows]
+        tlog = temperature_from_log(a.temperature_log, mid, a.temperature_column)
+        for r, tf in zip(rows, tlog["T"]):
+            r["TC_in"] = tf
+            r["TC"] = T0 + T1 * tf + T2 * tf ** 2
+    tiltx_dead = all(r["TC_in"] == 0 for r in rows) if not tlog else False
     t0 = rows[0]["tXRD"]
     edge = min(r.get(r["_motor"], np.nan) for r in rows)
     for r in rows:
@@ -550,6 +596,8 @@ def cmd_ingest(a) -> Dict[str, Any]:
     out = out_dir / f"processed_{name}.h5"
     params = {"lambda": lam, "t2": tth, "channel": a.column, "P0": P0, "P1": P1, "P2": P2,
               "T0": T0, "T1": T1, "T2": T2, "temperature_calibrated": int(tcal),
+              "temperature_source": (f"log:{a.temperature_log}:{tlog['column']}" if tlog
+                                     else "scan header tiltx"),
               "source": "APEXA synth_ingest_xy (port of Shkrob xy_reader + h5_loader)"}
     with h5py.File(out, "w") as g:
         for k, v in params.items():
@@ -566,6 +614,13 @@ def cmd_ingest(a) -> Dict[str, Any]:
 
     T = table["TC"].to_numpy(float)
     notes = []
+    if tiltx_dead:
+        notes.append("tiltx is 0 in EVERY scan: no furnace temperature was recorded in these "
+                     "files, so TC is meaningless. Pass temperature_log (a CSV with epoch_s and "
+                     "the furnace temperature, e.g. a 6bma1:ci94:temp log).")
+    if tlog and tlog["n_unmatched"]:
+        notes.append(f"{tlog['n_unmatched']} scan(s) have no log reading within 30 s: TC = NaN "
+                     "(not extrapolated). Check the log covers the run.")
     if not tcal:
         notes.append("NO temperature calibration given: TC is the raw furnace reading "
                      "(tiltx). Sample temperature differs (Sample16: 44 °C furnace = 40.1 °C "
@@ -573,8 +628,11 @@ def cmd_ingest(a) -> Dict[str, Any]:
     return {"status": "success", "tool": "synth_ingest_xy", "processed_h5": str(out),
             "sample": name, "n_scans": len(Y), "n_points": int(mask.sum()),
             "n_channels": n, "d_window_A": [round(float(d.min()), 3), round(float(d.max()), 3)],
-            "T_range_C": [round(float(np.nanmin(T)), 1), round(float(np.nanmax(T)), 1)],
-            "temperature": "sample (calibrated)" if tcal else "FURNACE (uncalibrated)",
+            "T_range_C": ([round(float(np.nanmin(T)), 1), round(float(np.nanmax(T)), 1)]
+                          if np.isfinite(T).any() else None),
+            "temperature": ("NOT RECORDED (tiltx = 0)" if tiltx_dead else
+                            "sample (calibrated)" if tcal else "FURNACE (uncalibrated)"),
+            "temperature_source": params["temperature_source"],
             "files_used": sorted({Path(r["file"]).name for r in raw}),
             "files_skipped_no_headers": skipped, "duplicates_dropped": len(raw) - len(Y),
             "incomplete_scans_skipped": incomplete,
@@ -1297,6 +1355,13 @@ def cmd_live(a) -> Dict[str, Any]:
             y_ = r["counts"][mask].astype(float)
             y = y_ - pspline_asls(y_, lam=1e4, p=0.005, max_iter=100)[0]
             tf = m["motor"].get("tiltx", float("nan"))
+            if a.temperature_log:
+                mid = m["tXRD"] + (m["dwell"] / 2 if np.isfinite(m["dwell"]) else 0.0)
+                try:
+                    tf = float(temperature_from_log(a.temperature_log, [mid],
+                                                    a.temperature_column)["T"][0])
+                except (OSError, ValueError):
+                    tf = float("nan")            # log missing or not yet covering this scan
             T = T0 + T1 * tf + T2 * tf ** 2
             ic = m["motor"].get("I1", float("nan"))
             amt, rp = est(y, T)
@@ -1642,6 +1707,8 @@ def main(argv=None) -> int:
     p.add_argument("--d-max", type=float, default=6.0)
     p.add_argument("--column", type=int, choices=[1, 2], default=1)
     p.add_argument("--baseline", choices=["pspline", "none"], default="pspline")
+    p.add_argument("--temperature-log", default="")
+    p.add_argument("--temperature-column", default="")
     p.add_argument("--name", default=None)
     p.add_argument("--output-dir", default=None)
     p = sp.add_parser("kinetics")
@@ -1684,6 +1751,8 @@ def main(argv=None) -> int:
     p.add_argument("--objective", default="", help="J weights per phase, e.g. NFPP:1,NaFePO4:-1")
     p.add_argument("--hold-T", type=float, default=None, help="isothermal hold, °C (t = 0 on arrival)")
     p.add_argument("--hold-band", type=float, default=5.0)
+    p.add_argument("--temperature-log", default="")
+    p.add_argument("--temperature-column", default="")
     p = sp.add_parser("posmap")
     p.add_argument("--xy", nargs="+", required=True)
     p.add_argument("--p0", type=float, required=True)

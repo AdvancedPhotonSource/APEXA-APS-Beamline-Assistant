@@ -322,3 +322,19 @@ def test_objective_default_and_override():
     assert R.objective_score([np.nan, 0.5, 0.5], ph, w) is None
     with pytest.raises(ValueError):
         R.objective_weights(ph, "NFPP", "Carbon:1")
+
+
+# ── temperature from a logged CSV (tiltx not recorded) ──────────────────────
+def test_temperature_from_log_interpolates_and_refuses_gaps(tmp_path):
+    log = tmp_path / "ci94.csv"
+    log.write_text("epoch_s,iso_time,ci94_temp_C,setLimit_C,setRate_C_per_min,status\n"
+                   "100,x,20,660,5.5,Heating\n105,x,,660,5.5,Heating\n110,x,30,660,5.5,Heating\n"
+                   "200,x,100,660,5.5,Heating\n")
+    r = R.temperature_from_log(str(log), [105, 110, 150, 400, 50])
+    assert r["column"] == "ci94_temp_C" and r["n_log"] == 3           # blank read skipped
+    assert r["T"][0] == pytest.approx(25.0) and r["T"][1] == pytest.approx(30.0)
+    assert np.isnan(r["T"][2])                                       # 40 s from any reading
+    assert np.isnan(r["T"][3]) and np.isnan(r["T"][4])               # outside the log
+    assert r["n_unmatched"] == 3
+    with pytest.raises(ValueError):
+        R.temperature_from_log(str(log), [100], column="nope")
