@@ -553,6 +553,8 @@ def test_fringe_gate_reports_a_second_peak():
     assert any("2 peaks" in x["title"] for x in B.fringe_findings(res))
     near = B.fringe_size(f, peak_near_yx=[39, 41])
     assert abs(near["peak_pixel_yx"][0] - 40) <= 1 and abs(near["peak_pixel_yx"][1] - 42) <= 1
+    body = next(x["body"] for x in B.fringe_findings(near) if "2 peaks" in x["title"])
+    assert "others at [[20, 20]]" in body
 
 
 def test_setup_lists_a_bare_device_and_refuses_a_three_value_roi(server, tmp_path):

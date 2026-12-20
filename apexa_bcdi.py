@@ -814,10 +814,13 @@ def fringe_findings(r: Dict[str, Any]) -> List[Dict[str, str]]:
             "wavelength, detector distance and pixel size are all needed for D = λL/(period·p); "
             "periods are given in pixels only. Supply them from the scan metadata, config_instr "
             "or the logbook — not from a previous answer.")
-    if len(r.get("peak_candidates_yx") or []) > 1:
-        add("warn", f"{len(r['peak_candidates_yx'])} peaks in these frames",
-            f"analysed the peak at row/col {r.get('peak_pixel_yx')} ({r.get('peak_chosen')}); "
-            f"others at {r['peak_candidates_yx'][1:]}. If it is not the target grain's "
+    cands = r.get("peak_candidates_yx") or []
+    if len(cands) > 1:
+        pk = r.get("peak_pixel_yx") or cands[0]
+        mine = min(cands, key=lambda q: math.hypot(q[0] - pk[0], q[1] - pk[1]))
+        add("warn", f"{len(cands)} peaks in these frames",
+            f"analysed the peak at row/col {pk} ({r.get('peak_chosen')}); "
+            f"others at {[q for q in cands if q is not mine]}. If it is not the target grain's "
             "reflection, rerun with peak_near_yx.")
     if r.get("masked_in_peak_roi"):
         add("warn", f"{r['masked_in_peak_roi']} masked pixels inside the peak",
