@@ -714,6 +714,10 @@ FF-HEDM reconstruction of the same sample. Requires a cohere env
    and the rocking direction, and the pixels per fringe (phasing needs at least 2), from
    band-summed profiles with minima at least 2σ (`min_sigma`) above Poisson noise. Distance and pixel
    size are never assumed.
+   `map_bcdi_reflections` takes several scans of one grain, maps each onto Q in the
+   crystal frame (FF orientation + detector zero), indexes it and compares the blob
+   shapes: a ParaView `.vtp`, an offline `.html` viewer and a plate. Reflections whose
+   blob differs from the others, or sits off its lattice point, are flagged before phasing.
 3. `setup_bcdi_experiment`: writes the cohere `conf/` files (single or multi-peak), runs
    cohere's verifier and the lint. **Energy and detector are required**; they are never
    guessed.
@@ -1362,6 +1366,7 @@ Knowledge:
 | `run_bcdi` | Preprocess, GPU phasing, post-processing |
 | `summarize_bcdi_run` | Error, metrics, weights and findings from `results_phasing*/` |
 | `estimate_bcdi_fringes` | Crystal size and oversampling from a measured scan's fringes, before phasing |
+| `map_bcdi_reflections` | One grain's reflections in reciprocal space (crystal frame): indexes each scan, compares blob shapes, writes ParaView `.vtp` + HTML |
 
 ---
 

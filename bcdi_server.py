@@ -846,6 +846,67 @@ async def estimate_bcdi_fringes(scan_file: str, dark_files: Optional[List[str]] 
 
 
 @mcp.tool()
+async def map_bcdi_reflections(scans: List[Any], grains_csv: str, grain_id: int,
+                               detector_zero: Dict[str, Any], distance_mm: float,
+                               output_dir: str, half_px: int = 24, frac: float = 0.02,
+                               detector: str = "Lambda") -> str:
+    """Map one grain's BCDI reflections into reciprocal space, in the crystal frame,
+    and compare their peak shapes BEFORE phasing (the 20-ID "star" view).
+
+    Each rocking scan is gridded onto Q voxel by voxel (|Q| = 1/d), rotated into the
+    crystal frame with the grain's FF orientation, indexed (hkl = round(B⁻¹Q)) and drawn
+    at its reciprocal-lattice vector. In one clean crystal every reflection's blob has
+    the same shape and orientation; a doubled or differently shaped blob is a second
+    domain, another crystallite or strain — do not phase it as the crystal alone. The
+    centroid's offset from the ideal lattice vector checks the whole geometry.
+
+    Args:
+        scans: scan files (*.h5), or dicts {scan_file, peak_near_yx?, offset_mm?, label?}.
+            offset_mm is the tower offset from the calculator position (default: read
+            from a _D4X_<dx>_D4Y_<dy> tag in the path, else 0); the target peak is the
+            one nearest the predicted pixel unless peak_near_yx (file row, col) is given.
+        grains_csv: the FF Grains.csv holding the grain (orientation + refined lattice).
+        grain_id: the grain.
+        detector_zero: as for setup_bcdi_experiment (tower reading, direct-beam pixel, axes).
+        distance_mm: sample-to-detector distance (DetZ).
+        output_dir: where reflection_map.{json,html,vtp,png} are written. The .vtp opens in
+            ParaView (points at the star positions; arrays intensity, reflection, true dq and q).
+        half_px: crop half-width around each peak (pixels). frac: blob threshold (fraction
+            of the smoothed amplitude maximum).
+    """
+    import apexa_bcdi_rsm as RSM
+    out = Path(output_dir).expanduser()
+    msg = _data_guard.check_write_target(str(out / "reflection_map.json"), what="write the reflection map to")
+    if msg:
+        return fmt({"status": "error", "nothing_was_run": True, "error": msg})
+    try:
+        m = await asyncio.to_thread(RSM.reflection_map, scans, grains_csv, int(grain_id), detector_zero,
+                                    float(distance_mm), half_px=int(half_px), frac=float(frac),
+                                    detector=detector)
+    except Exception as e:  # noqa: BLE001
+        return fmt({"status": "error", "error": f"{type(e).__name__}: {e}"})
+    if m.get("status") != "success":
+        return fmt(RSM.summary(m) if "reflections" in m else m)
+    out.mkdir(parents=True, exist_ok=True)
+    files = {}
+    (out / "reflection_map.json").write_text(json.dumps(m, default=float))
+    files["json"] = str(out / "reflection_map.json")
+    for kind, fn in (("html", RSM.write_html), ("vtp", RSM.write_vtp), ("png", RSM.plate_png)):
+        try:
+            files[kind] = await asyncio.to_thread(fn, m, out / f"reflection_map.{kind}")
+        except Exception as e:  # noqa: BLE001
+            files[kind] = f"not written: {type(e).__name__}: {e}"
+    s = RSM.summary(m)
+    s["files"] = files
+    s["read_me"] = ("shape_agreement compares each blob's covariance with the others in the crystal "
+                    "frame (1 = identical). Phase together only reflections that agree and carry no "
+                    "flags; offset_from_lattice is the geometry check (a few 1e-4 is FF-level).")
+    _log_event(out, {"event": "map_bcdi_reflections", "grain_id": grain_id,
+                     "n_scans": len(scans), "n_mapped": m.get("n_mapped")})
+    return fmt(s)
+
+
+@mcp.tool()
 async def summarize_bcdi_run(experiment_dir: str) -> str:
     """Summarize a finished BCDI (Bragg coherent diffraction imaging) phase
     retrieval, a cohere reconstruction, from its files: final and minimum

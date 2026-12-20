@@ -93,6 +93,7 @@ SKILL_FOR_TOOL = {
     "run_bcdi": "bcdi-cohere",
     "summarize_bcdi_run": "bcdi-cohere",
     "estimate_bcdi_fringes": "bcdi-cohere",
+    "map_bcdi_reflections": "bcdi-cohere",
     # phase / refinement
     "run_gsas_refinement": "midas-gsasii",
     # autonomous refinement (gsas2_server.py) -- a separate skill from

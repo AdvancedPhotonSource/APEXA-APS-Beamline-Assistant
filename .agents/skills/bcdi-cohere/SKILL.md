@@ -5,7 +5,7 @@ compatibility: Routes to a native cohere env via APEXA_COHERE_PYTHON (cohere_cor
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run, estimate_bcdi_fringes
+  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run, estimate_bcdi_fringes, map_bcdi_reflections
   backend: cohere
 ---
 
@@ -23,6 +23,13 @@ metadata:
    an FFT of a crop in run_command** (its peaks follow the crop size). λL/p is the pixel
    limit, not a size. Distance and pixel size come from config_instr, the logbook or the
    user — the 20-ID Lambda files carry no Det* motors.
+3a. `map_bcdi_reflections(scans, grains_csv, grain_id, detector_zero, distance_mm, output_dir)`
+   — for a grain measured at several reflections: each scan gridded onto Q, rotated into
+   the crystal frame with the FF orientation, indexed and drawn at its lattice vector (the
+   team's ParaView "star"; `reflection_map.vtp` opens in ParaView, `.html` offline). Same
+   crystal ⇒ same blob shape at every hkl. Phase together only reflections with high
+   `shape_agreement` and no `flags`; a doubled or odd blob is another crystallite or
+   domain. `offset_from_lattice_rel` checks detector zero, ω and orientation end to end.
 3b. `setup_bcdi_experiment(...)` — writes `conf/` and lints. For a single-peak 20-ID scan it
    **builds the config from the scan file** (`read_scan_metadata=True`): energy, detector,
    `scanmot`/`samRy`/`scanmot_del`, nearest dark, roi around the peak — check

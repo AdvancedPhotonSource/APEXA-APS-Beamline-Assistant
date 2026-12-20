@@ -7,6 +7,16 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI: reciprocal-space reflection map of a grain (20 Dec 2026)
+- New bcdi tool `map_bcdi_reflections` (`apexa_bcdi_rsm.py`): each rocking scan of a grain
+  is gridded onto Q voxel by voxel (|Q| = 1/d), rotated into the crystal frame with the FF
+  orientation and the detector zero, indexed (hkl = round(B⁻¹Q)) and drawn at its lattice
+  vector — the "star" the 20-ID team builds in ParaView. One crystal gives the same blob
+  at every reflection, so blob covariances are compared pairwise (`shape_agreement`);
+  a reflection off its lattice point, with extra clusters, or with an odd shape is
+  flagged before anyone phases it. Writes `reflection_map.{json,vtp,html,png,svg,pdf}`.
+  Tests invert the MIDAS forward geometry exactly and map a synthetic three-scan grain.
+
 ### BCDI setup: detector zero picks the target peak and sets DetX/DetY (20 Dec 2026)
 - dec26 scan 519 holds three rocking peaks. Setup, APEXA's trial and a re-run all phased
   the brightest, which sits ~40 mm from where spot 138702 lands; the target is a weaker
