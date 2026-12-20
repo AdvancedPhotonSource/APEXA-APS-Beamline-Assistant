@@ -130,6 +130,30 @@ def _furnace_range(man: Dict[str, Any]):
     return (min(v), max(v)) if v else None
 
 
+def _temperature_source(man: Dict[str, Any]) -> str:
+    """Where TC came from, as recorded by synth_ingest_xy in the processed h5 ("" if unknown)."""
+    h5 = Path(str(man.get("h5", "")))
+    for c in ([h5] if h5.is_absolute() else [Path(man.get("_dir", ".")).parent / h5,
+                                              Path(man.get("_dir", ".")) / h5, h5]):
+        if c.is_file():
+            try:
+                import h5py
+                with h5py.File(c, "r") as g:
+                    v = g.attrs.get("temperature_source", "")
+                return v.decode() if isinstance(v, bytes) else str(v)
+            except Exception:  # noqa: BLE001 — the header falls back to the generic wording
+                return ""
+    return ""
+
+
+def _temperature_label(src: str) -> str:
+    if src.startswith("log:"):
+        f = Path(src[4:].rsplit(":", 1)[0]).name
+        kind = "an ESTIMATED furnace ramp" if "estimat" in src.lower() else "a furnace log"
+        return f"sample T, calibrated from {kind} ({f})"
+    return "sample T, calibrated from the furnace reading"
+
+
 def _interior_dropouts(scans, zero_scans):
     """Zero-scale scans strictly inside the window: a phase vanishing then returning,
     or vanishing mid-series, is a modelling signal; absent at an end is often physics."""
@@ -148,6 +172,19 @@ def findings(man: Dict[str, Any]):
     recipe = man.get("recipe") or {}
     phases = recipe.get("phases") or []
     F, A, look = [], [], []
+
+    src = _temperature_source(man)
+    if "estimat" in src.lower():
+        look.append("temperature axis is estimated, not measured")
+        F.append(Finding("Temperature axis is an estimate",
+                         f"No furnace temperature was recorded for this run; TC comes from "
+                         f"{Path(src[4:].rsplit(':', 1)[0]).name}, a modelled ramp. Every "
+                         "temperature here (onsets, fraction vs T) shifts with that model; the "
+                         "fitted fractions per scan do not depend on it.", "warn", "temperature"))
+        A.append(Action("Replace the estimated temperatures",
+                        "Re-run synth_ingest_xy with temperature_log pointing at the archived "
+                        "furnace reading, then re-fit and re-report.",
+                        "the fits themselves are unchanged; only the T axis moves"))
 
     if rp.size:
         med = float(np.median(rp))
@@ -426,7 +463,7 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True)
     fur = _furnace_range(man)
     # Replaces the generic "no ESAF found" box with what this run actually knows.
     spec.header_pairs = [("Data", Path(str(man.get("h5", ""))).name),
-                         ("Temperature", "sample T, calibrated from the furnace reading"
+                         ("Temperature", _temperature_label(_temperature_source(man))
                           + (f" (furnace {fur[0]:.0f}–{fur[1]:.0f} °C over this window)"
                              if fur else ""))]
     rp = [v for v in (man.get("transparency") or {}).get("per_scan_Rp") or [] if v is not None]
