@@ -392,6 +392,13 @@ async def setup_bcdi_experiment(
             rd = scan_meta.get("roi_detail", {})
             derived["roi"] = {"value": prep["roi"], "source": srcs.get("roi", ""),
                               "peaks_yx": rd.get("peaks_yx")}
+            if rd.get("neighbours_inside_yx"):
+                scan_traps.append(B._trap(
+                    "warning", "roi",
+                    f"another peak lies inside the roi (row, col, fraction of the target: "
+                    f"{rd['neighbours_inside_yx']}) — too close to crop out at the minimum roi. "
+                    "It phases as a second object; consider a smaller roi in `prep` or a "
+                    "different scan of this reflection.", "Traps: two peaks in one scan"))
             if scan_meta.get("prediction"):
                 derived["roi"]["prediction"] = scan_meta["prediction"]
             elif len(rd.get("peaks") or []) > 1 and peak_near_yx is None:

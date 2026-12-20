@@ -18,6 +18,9 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   of tower + a single logged offset, which is right only for the pixel it was logged for.
   Helpers `apexa_bcdi.detector_zero_check / predicted_pixel / lab_position /
   pick_predicted`; the measured 20-ID Lambda record is in the capsule RUNBOOK.
+- The roi now keeps out neighbours judged against the chosen peak, not the brightest in
+  the frame: on 519 a blob at ~15 % of the target, 20 px away, sat inside the 64-px roi
+  and phased as a detached second object. A neighbour too close to crop out is a warning.
 
 ### BCDI fringe gate: minima at 2σ, not 3σ (18 Dec 2026)
 - A fringe minimum now counts at ≥ 2σ (Poisson, Anscombe units) below both neighbouring

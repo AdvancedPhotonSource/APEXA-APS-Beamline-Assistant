@@ -649,3 +649,17 @@ def test_setup_phases_the_predicted_peak_and_writes_the_roi_lab_position(server,
     r = _run(server.setup_bcdi_experiment(str(tmp_path / "e2"), "aps_20ide", "519", str(raw),
                                           instrument={"DetZ": 13922}, detector_zero=mid))
     assert r["status"] == "error" and r["nothing_was_run"] and "peak_near_yx" in r["error"]
+
+
+def test_roi_excludes_a_weak_neighbour_of_a_weak_target():
+    # a bright other reflection far away, a weak target, and a fainter neighbour 22 px
+    # from the target: 15 % of the target, < 5 % of the brightest
+    img = np.zeros((200, 120))
+    yy, xx = np.mgrid[:200, :120]
+    for (r, c), a, w in (((30, 30), 10000.0, 6.0), ((120, 60), 1000.0, 60.0), ((142, 60), 150.0, 12.0)):
+        img += a * np.exp(-((yy - r) ** 2 + (xx - c) ** 2) / w)
+    img += 1e-3 * (yy + xx)                    # break median plateaus
+    r = B.roi_from_image(img, near=(120, 60), min_size=16, frac=1e-2)
+    cx, cy, size, _ = r["roi"]
+    assert (cx, cy) == (120, 60) and r["capped_by_neighbour"]
+    assert abs(142 - cx) >= size // 2 and not r["neighbours_inside"]

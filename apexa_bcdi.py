@@ -1124,10 +1124,14 @@ def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: fl
     xs, ys = np.nonzero(lab == lab[cx, cy])
     ext = max(int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1))
     size = max(min_size, int(math.ceil(ext * margin / 2.0)) * 2)
+    # Neighbours are judged against the chosen peak, not the brightest in the frame: a
+    # weak target beside a strong other reflection has neighbours below 5 % of that one
+    # (dec26 scan 519: a blob at ~15 % of the target, 20 px away, phased as a second object).
+    mx = float(sm.max())
+    _, local = peak_candidates(img, rel=0.05 * (pk - bkg) / (mx - bkg) if mx > bkg else 0.05, n=50)
+    neigh = [q for q in local if max(abs(q["px"][0] - cx), abs(q["px"][1] - cy)) > 10]
     capped = False
-    for q in peaks:
-        if q is pk_:
-            continue
+    for q in neigh:
         cheb = max(abs(q["px"][0] - cx), abs(q["px"][1] - cy))
         cap = 2 * (cheb - clearance_px)
         if min_size <= cap < size:
@@ -1136,7 +1140,10 @@ def roi_from_image(img: np.ndarray, *, near=None, frac: float = 1e-3, margin: fl
     h = size // 2
     ccx = min(max(cx, h), img.shape[0] - h)
     ccy = min(max(cy, h), img.shape[1] - h)
+    inside = [dict(q, rel_to_peak=round((q["counts"] - bkg) / (pk - bkg), 3)) for q in neigh
+              if abs(q["px"][0] - ccx) < h and abs(q["px"][1] - ccy) < h]
     return {"roi": [ccx, ccy, size, size], "roi_format": "center_point_dist",
+            "neighbours_inside": inside,
             "peak_px": [cx, cy], "chosen": why, "peaks": peaks, "peak_counts": pk,
             "background_counts": bkg, "feature_extent_px": ext, "threshold_frac": frac,
             "margin": margin, "capped_by_neighbour": capped,
@@ -1236,6 +1243,8 @@ def config_from_scan(beamline: str, data_dir, scans, peak_near_yx=None,
             if prediction:
                 roi_detail["chosen"] = prediction["why"]
             roi_detail["peaks_yx"] = [[q["px"][1], q["px"][0]] for q in roi_detail["peaks"]]
+            roi_detail["neighbours_inside_yx"] = [[q["px"][1], q["px"][0], q["rel_to_peak"]]
+                                                  for q in roi_detail.get("neighbours_inside", [])]
             prep = {"roi": roi_detail["roi"], "roi_format": roi_detail["roi_format"]}
             src["roi"] = (f"{fp}: rocking signal (sum − n·min) of {nfr} frames; peak "
                           f"{roi_detail['chosen']}, file row/col "
