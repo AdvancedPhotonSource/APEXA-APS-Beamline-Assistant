@@ -26,3 +26,16 @@ def test_measured_log_is_not_flagged(tmp_path):
     assert not any("estimate" in f.title for f in F)
     assert R._temperature_label(R._temperature_source(man)).endswith(
         "a furnace log (ci94_temperature_log.csv)")
+
+
+def test_relative_outputs_resolve_from_any_cwd(tmp_path, monkeypatch):
+    import json
+    run = tmp_path / "sam01"
+    fit = run / "fit_from_scan81"
+    fit.mkdir(parents=True)
+    (fit / "fit_arrays_x.npz").write_bytes(b"x")
+    (fit / R.MANIFEST).write_text(json.dumps(
+        {"outputs": {"arrays_npz": "fit_from_scan81/fit_arrays_x.npz"}}))
+    monkeypatch.chdir(tmp_path)            # not the directory the fit ran in
+    man = R._load(str(fit))
+    assert man["outputs"]["arrays_npz"] == str((fit / "fit_arrays_x.npz").resolve())

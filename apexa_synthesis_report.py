@@ -72,6 +72,16 @@ def _load(fit_dir: str) -> Dict[str, Any]:
         raise FileNotFoundError(f"no {MANIFEST} in {d} — run synth_fit_series first")
     man = json.loads(m.read_text())
     man["_dir"] = str(m.parent)
+    # synth_fit_series records outputs relative to the directory it ran in; resolve them
+    # against the manifest so the report works from any cwd (it drew no plates otherwise)
+    outs = man.get("outputs") or {}
+    for k, v in list(outs.items()):
+        if not isinstance(v, str) or not v or Path(v).is_absolute():
+            continue
+        for c in (Path(v), m.parent / Path(v).name, m.parent.parent / v):
+            if c.is_file():
+                outs[k] = str(c.resolve())
+                break
     return man
 
 
@@ -447,7 +457,7 @@ def export_figure(man: Dict[str, Any], out_base: Path) -> Dict[str, str]:
 
 
 def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True):
-    from apexa_report import Tile
+    from apexa_report import Tile, Finding
     verdict, note, F, A = findings(man)
     recipe = man.get("recipe") or {}
     spec.title = f"In-situ synthesis fit — {man.get('sample', '')}"
@@ -487,6 +497,12 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True)
                             "engine": man.get("engine", ""), "h5": man.get("h5", "")})
     if with_plates:
         spec.plates = _plates(man, rec, kin)
+        if not spec.plates:
+            spec.findings.append(Finding(
+                "No plates drawn", "The fit arrays "
+                f"({(man.get('outputs') or {}).get('arrays_npz') or 'arrays_npz'}) were not "
+                "found next to the manifest, so the fit, residual and fraction plots are "
+                "missing from this report.", "warn", "report"))
 
 
 def write_report(fit_dir: str, output_path: Optional[str] = None,
