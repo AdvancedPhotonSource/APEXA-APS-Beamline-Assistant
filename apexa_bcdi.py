@@ -1136,7 +1136,9 @@ def find_aliens(cube: np.ndarray, *, rel: float = 0.02, sigma: float = 1.5,
         m = lab == i
         vox = int(m.sum())
         a_sum = float(amp[m].sum())
-        com = np.array(ndimage.center_of_mass(amp * m))
+        # a cluster of the smoothed map can hold no raw counts: use its geometric centre
+        com = (np.array(ndimage.center_of_mass(amp * m)) if a_sum > 0
+               else np.array(np.nonzero(m), float).mean(axis=1))
         mir = np.rint(2 * centre - com).astype(int)
         half = [max(1, (x.stop - x.start) // 2) for x in sl]
         box = tuple(slice(max(0, mir[k] - half[k]), max(0, min(c.shape[k], mir[k] + half[k] + 1)))
