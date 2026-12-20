@@ -1393,6 +1393,17 @@ def cmd_furnace(a) -> Dict[str, Any]:
                f"; no temperature drop yet after {a.verify_s:.0f} s (thermal lag) — keep watching")}
 
 
+def _read_small_structure(path: str):
+    """gemmi small structure from a CIF, accepting multi-block files (CSD/COD exports
+    often hold several datasets): the first block with atom sites is used."""
+    import gemmi
+    doc = gemmi.cif.read(path)
+    for block in doc:
+        if block.find_values("_atom_site_fract_x"):
+            return gemmi.make_small_structure_from_block(block)
+    raise ValueError(f"{path}: no data block with atom sites")
+
+
 def cif_reflections(cif_path: str, d_min: float, d_max: float, top: int = 12,
                     wavelength_A: float = 1.5406) -> List[Dict[str, Any]]:
     """Strongest reflections of a CIF phase inside [d_min, d_max] (Å), for marker ticks.
@@ -1405,7 +1416,7 @@ def cif_reflections(cif_path: str, d_min: float, d_max: float, top: int = 12,
     and only symmetry-equivalent hkl are merged.
     """
     import gemmi
-    st = gemmi.read_small_structure(str(cif_path))
+    st = _read_small_structure(str(cif_path))
     sg = (gemmi.find_spacegroup_by_name(st.spacegroup_hm) if st.spacegroup_hm else None) \
         or gemmi.SpaceGroup("P 1")
     calc = gemmi.StructureFactorCalculatorX(st.cell)
