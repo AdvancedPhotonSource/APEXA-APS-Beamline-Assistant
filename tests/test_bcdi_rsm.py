@@ -103,6 +103,7 @@ def test_reflection_map_indexes_compares_and_writes_outputs(tmp_path):
     for r in got.values():
         assert r["indexed"] and r["offset_from_lattice_rel"] < 1e-3
     assert got[(1, 1, 0)]["extra_clusters"] or got[(1, 1, 0)]["voxels"] > got[(1, 0, 1)]["voxels"]
+    assert not got[(1, 0, 1)]["flags"]            # Poisson specks are not a second crystal
 
     import bcdi_server as S
     out = tmp_path / "map"

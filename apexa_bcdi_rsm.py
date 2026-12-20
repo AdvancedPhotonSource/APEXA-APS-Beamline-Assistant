@@ -31,6 +31,8 @@ import numpy as np
 import apexa_bcdi as B
 
 _TOL_HKL = 0.15          # |B⁻¹Q − hkl| above this is not an indexed reflection
+_MIN_CLUSTER_VOX = 27    # a second cluster smaller than 3×3×3 voxels is a noise speck …
+_MIN_CLUSTER_REL = 0.005  # … or than 0.5 % of the main blob
 
 
 def b_matrix(a: float, b: float, c: float, al: float, be: float, ga: float) -> np.ndarray:
@@ -153,6 +155,7 @@ def map_reflection(scan_file, grain: Dict[str, Any], zero: Dict[str, Any], dista
     main = lab[np.unravel_index(int(np.argmax(amp)), amp.shape)]
     sel = lab == main
     al = B.find_aliens(cube)
+    big = max(_MIN_CLUSTER_VOX, _MIN_CLUSTER_REL * max(al["main_voxels"], 1))
     kz, ky, kx = np.nonzero(sel)
     wts = cube[kz, ky, kx]
     q = q_crystal(zero, tower, ky + r0, kx + c0, om[kz], distance_mm, lam, grain["O"])
@@ -177,7 +180,11 @@ def map_reflection(scan_file, grain: Dict[str, Any], zero: Dict[str, Any], dista
         "peak_counts": float(cube.max()), "frames": int(frames.shape[0]),
         "omega_range_deg": [float(om[0]), float(om[-1])], "two_theta_deg":
             float(2 * math.degrees(math.asin(min(1.0, np.linalg.norm(cen) * lam / 2)))),
-        "extra_clusters": len(al["aliens"]) + len(al["kept"]),
+        # an unpaired cluster big enough to phase as a second object; a cluster with a
+        # centrosymmetric partner is the crystal's own fringe, a few voxels are noise
+        "extra_clusters": sum(c["voxels"] >= big for c in al["aliens"]),
+        "noise_specks": sum(c["voxels"] < big for c in al["aliens"]),
+        "paired_clusters": len(al["kept"]),
         "aliens": al["aliens"], "other_clusters": al["kept"],
         "points": dq[keep].astype(np.float32).tolist(), "point_w": (wts[keep] / wts.max()).astype(np.float32).tolist(),
     })
@@ -227,7 +234,7 @@ def reflection_map(scans: Sequence[Dict[str, Any]], grains_csv, grain_id: int, d
         if not r["indexed"]:
             flags.append(f"not on a lattice point (hkl {r['hkl_fractional']})")
         if r["extra_clusters"]:
-            flags.append(f"{r['extra_clusters']} extra cluster(s) in the crop")
+            flags.append(f"{r['extra_clusters']} unpaired cluster(s) in the crop (another crystallite?)")
         if med is not None and r["shape_agreement"] is not None and r["shape_agreement"] < med - 0.15:
             flags.append(f"blob shape differs from the others (agreement {r['shape_agreement']:.2f}, median {med:.2f})")
         r["flags"] = flags
@@ -382,7 +389,7 @@ def summary(m: Dict[str, Any]) -> Dict[str, Any]:
     """The map without point clouds — what a tool returns and a report shows."""
     keep = ("label", "scan_file", "status", "error", "hkl", "hkl_fractional", "indexed", "peak_yx", "chosen",
             "two_theta_deg", "offset_from_lattice_rel", "angle_to_lattice_deg", "dspacing_strain",
-            "extent_sigma", "voxels", "peak_counts", "extra_clusters", "shape_agreement", "flags")
+            "extent_sigma", "voxels", "peak_counts", "extra_clusters", "noise_specks", "paired_clusters", "shape_agreement", "flags")
     return {**{k: v for k, v in m.items() if k not in ("reflections", "similarity", "grain")},
             "grain": {k: m["grain"][k] for k in ("grain_id", "lattice", "source")},
             "reflections": [{k: r[k] for k in keep if k in r} for r in m["reflections"]]}
