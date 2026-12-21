@@ -135,3 +135,58 @@ def test_multiphase_template_cannot_silently_become_one_phase(tmp_path):
     with pytest.raises(ValueError, match='one calibrant phase'):
         execute(args(tmp_path), multi, np.ones((2, 2)), None, None,
                 caps={}, notes=[], scope=None, frame_selection={}, calibrate=forbidden)
+
+
+def _seed(lsd_um, n=6, rms=0.25):
+    return SimpleNamespace(Lsd_um=lsd_um, n=n, rms=rms)
+
+
+def test_strong_seed_far_from_the_hint_wins_and_the_hint_is_reported():
+    from apexa_calibration_tilted import choose_initial_lsd
+    # mpe_dec26: stage position 1100 mm, seed 989 mm on 6 rings at 0.25 px
+    lsd, why = choose_initial_lsd(1_100_000, _seed(988_871))
+    assert lsd is None and "10%" in why and "988.9" in why
+    # a hint that agrees is kept (the seed has no BC/tilt advantage over it)
+    assert choose_initial_lsd(1_005_000, _seed(988_871)) == (1_005_000, None)
+    # a weak seed does not overrule anything
+    assert choose_initial_lsd(1_100_000, _seed(988_871, n=3))[0] == 1_100_000
+    assert choose_initial_lsd(1_100_000, _seed(988_871, rms=1.4))[0] == 1_100_000
+    assert choose_initial_lsd(1_100_000, None)[0] == 1_100_000
+    assert choose_initial_lsd(0, _seed(988_871)) == (None, None)
+
+
+def test_execute_uses_the_seed_and_a_failed_hinted_fit_names_the_lever(tmp_path):
+    seen = {}
+
+    class Result:
+        verdict = 'FAIL'
+        geometry = {'Lsd': 1_165_000., 'BC_y': 4., 'BC_z': 5., 'ty': 0., 'tz': 1.}
+
+        def to_dict(self):
+            return {'gate': {'verdict': 'FAIL', 'median_px': 1.0},
+                    'seed': {'Lsd_um': 988_871.}, 'notes': []}
+
+        def write_mask(self, path):
+            Path(path).write_bytes(b'mask')
+
+    def calibrate(image, **kwargs):
+        seen.update(kwargs)
+        return Result()
+
+    a = args(tmp_path)
+    a.expected_lsd_um = 1_100_000
+    payload = execute(a, template(), np.full((2, 2), 10.), np.zeros((2, 2), bool), None,
+                      caps={'midas_calibrate_v2': 'test'}, notes=[], scope=None,
+                      frame_selection={'im_trans_applied': [2]}, calibrate=calibrate,
+                      seeder=lambda *x: _seed(988_871))
+    assert seen['lsd_um'] is None
+    assert payload['lsd']['hint_used'] is False and "10%" in payload["lsd"]["hint_ignored_reason"]
+    assert 'next_step' not in payload          # the hint did not drive this fit
+    # same failure when the hint WAS used (weak pre-seed): the lever is named
+    seen.clear()
+    payload = execute(a, template(), np.full((2, 2), 10.), np.zeros((2, 2), bool), None,
+                      caps={'midas_calibrate_v2': 'test'}, notes=[], scope=None,
+                      frame_selection={'im_trans_applied': [2]}, calibrate=calibrate,
+                      seeder=lambda *x: None)
+    assert seen['lsd_um'] == 1_100_000
+    assert 'trust_seed_lsd=True' in payload['next_step']

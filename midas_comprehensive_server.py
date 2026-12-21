@@ -7716,7 +7716,7 @@ async def midas_auto_calibrate(
                 "handbook_rules": _calibration_handbook_rules(
                     _payload.get("handbook_rule_refs") or []),
             }
-            for _k in ("error", "fix", "nothing_was_run", "missing_dependencies"):
+            for _k in ("error", "fix", "next_step", "nothing_was_run", "missing_dependencies"):
                 if _k in _payload:
                     _out[_k] = _payload[_k]
 

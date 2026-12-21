@@ -36,8 +36,59 @@ def validate_request(args, v1):
         raise ValueError('The tilted pipeline retains the ring gate verdict; it cannot be bypassed')
 
 
+#: A seed this good is a measurement of the distance, not a guess: enough rings,
+#: each fitted to a fraction of a pixel.
+STRONG_SEED_MIN_RINGS = 5
+STRONG_SEED_MAX_RMS_PX = 0.5
+#: Beyond this relative disagreement a hint is not "the same distance, roughly".
+#: (mpe_dec26, 1-ID-C: the 1100 mm stage position against a 989 mm seed (11%)
+#: drove the fit into a false basin at 1166 mm; the true distance was ~1005 mm.)
+HINT_SEED_MAX_REL = 0.05
+
+
+def choose_initial_lsd(hint_um, seed, *, trust_seed=False):
+    """(lsd_um to pass upstream or None for the seed, reason or None).
+
+    Upstream replaces the data-derived seed distance by any hint, unconditionally.
+    A hint is often a stage position or a remembered number, while a seed that
+    fits several rings to a fraction of a pixel measures the distance (up to the
+    wavelength). When the two disagree by more than HINT_SEED_MAX_REL, the strong
+    seed is used and the hint is reported as ignored, with both numbers."""
+    if not hint_um or hint_um <= 0:
+        return None, None
+    if trust_seed:
+        return None, 'caller requested trust_seed_lsd; the hint was not tested'
+    if seed is None:
+        return float(hint_um), None
+    n = int(getattr(seed, 'n', 0) or 0)
+    rms = float(getattr(seed, 'rms', float('inf')) or float('inf'))
+    s_lsd = float(getattr(seed, 'Lsd_um', 0) or 0)
+    if not (s_lsd > 0 and n >= STRONG_SEED_MIN_RINGS and rms <= STRONG_SEED_MAX_RMS_PX):
+        return float(hint_um), None
+    rel = abs(s_lsd - hint_um) / hint_um
+    if rel <= HINT_SEED_MAX_REL:
+        return float(hint_um), None
+    return None, (f'the hint {hint_um / 1e3:.1f} mm disagrees by {100 * rel:.0f}% with the seed '
+                  f'{s_lsd / 1e3:.1f} mm, which fits {n} rings at {rms:.2f} px RMS: the seed was '
+                  'used (a hint is often a stage position, not the sample-detector distance; '
+                  'if the seed is wrong, check the wavelength, since ring radii scale with '
+                  'distance x wavelength)')
+
+
+def _quick_seed(prepared, v1, cal, bad_mask):
+    """The same seeder upstream runs first (~20 s), to judge the hint before the fit."""
+    try:
+        import numpy as np
+        from midas_calibrate_v2.seed.auto_seed import make_seed
+        img = np.where(bad_mask, 0, prepared) if bad_mask is not None else prepared
+        return make_seed(img, wavelength_A=float(v1.Wavelength), px_um=float(v1.pxY),
+                         calibrant=cal, use_diplib=False)
+    except Exception:
+        return None
+
+
 def execute(args, v1, img, bad_mask, dark, *, caps, notes, scope, frame_selection,
-            calibrate=None):
+            calibrate=None, seeder=None):
     import numpy as np
     validate_request(args, v1)
     if calibrate is None:
@@ -47,11 +98,14 @@ def execute(args, v1, img, bad_mask, dark, *, caps, notes, scope, frame_selectio
     if dark is not None and (dark.shape != img.shape or not np.isfinite(dark).all()):
         raise ValueError('The dark must be finite and have the selected image shape')
     prepared = img if dark is None else img-dark
+    hint = float(args.expected_lsd_um) if args.expected_lsd_um > 0 else 0.0
+    pre_seed = None
+    if hint and not args.trust_seed_lsd:
+        pre_seed = (seeder or _quick_seed)(prepared, v1, cal, bad_mask)
+    lsd_pass, hint_ignored = choose_initial_lsd(hint, pre_seed, trust_seed=args.trust_seed_lsd)
     result = calibrate(prepared, wavelength_A=float(v1.Wavelength), px_um=float(v1.pxY),
                        calibrant=cal, mask=bad_mask, nominal_tilt_deg=None,
-                       lsd_um=(float(args.expected_lsd_um) if args.expected_lsd_um > 0
-                               and not args.trust_seed_lsd else None),
-                       polish=True, fallback_pv=True, verbose=True)
+                       lsd_um=lsd_pass, polish=True, fallback_pv=True, verbose=True)
     out = Path(args.output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     record = result.to_dict()
@@ -84,18 +138,27 @@ def execute(args, v1, img, bad_mask, dark, *, caps, notes, scope, frame_selectio
         'phase_provenance': {'fit_phase_source': 'template', 'effective_calibrant': cal,
                              'effective_wavelength_A': float(v1.Wavelength),
                              'effective_px_um': float(v1.pxY)},
-        'lsd': {'hint_um': float(args.expected_lsd_um) if args.expected_lsd_um > 0 else None,
-                'hint_used': bool(args.expected_lsd_um > 0 and not args.trust_seed_lsd),
-                'hint_ignored_reason': ('caller requested trust_seed_lsd; the hint was not tested'
-                                        if args.trust_seed_lsd else None),
-                'effective_initial_um': (float(args.expected_lsd_um)
-                                         if args.expected_lsd_um > 0 and not args.trust_seed_lsd
+        'lsd': {'hint_um': hint or None,
+                'hint_used': lsd_pass is not None,
+                'hint_ignored_reason': hint_ignored,
+                'effective_initial_um': (lsd_pass if lsd_pass is not None
                                          else record.get('seed', {}).get('Lsd_um')),
                 'seed_um': record.get('seed', {}).get('Lsd_um'),
                 'fitted_um': result.geometry.get('Lsd')},
         'seed': record.get('seed', {}), 'gate': gate, 'scope_gate': scope,
         'notes': list(notes)+list(record.get('notes', [])), 'nothing_was_run': False,
     }
+    if hint_ignored:
+        payload['notes'].append(hint_ignored)
     if result.verdict != 'PASS':
         payload['error'] = f"MIDAS ring-position gate returned {result.verdict}; retain this decision"
+        # The lever for THIS failure: a hint that overrode a seed far from it.
+        s = record.get('seed', {}) or {}
+        s_lsd = float(s.get('Lsd_um') or 0)
+        if lsd_pass is not None and s_lsd > 0 and abs(s_lsd - lsd_pass) / lsd_pass > HINT_SEED_MAX_REL:
+            payload['next_step'] = (
+                f"the fit started from the hint {lsd_pass / 1e3:.1f} mm, but the seeder measured "
+                f"{s_lsd / 1e3:.1f} mm ({100 * abs(s_lsd - lsd_pass) / lsd_pass:.0f}% apart): rerun "
+                "with trust_seed_lsd=True, or with the true sample-detector distance as the hint "
+                "(a stage position is not it)")
     return payload
