@@ -10649,6 +10649,7 @@ async def classify_diffraction_pattern(
     sample_width_um: float = 0.0,
     dark_location: str = "auto",
     ignore_detector_position: bool = False,
+    mask_file: str = "",
 ) -> str:
     """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
 
@@ -10687,6 +10688,11 @@ async def classify_diffraction_pattern(
         acceptance_deg: angular acceptance (divergence + mosaic + energy spread) if
             measured; -1 = unknown (not guessed: still frames then give no grain
             size, rotations give a lower bound).
+        mask_file: MIDAS mask TIFF (1 = masked, image orientation as the calibration
+            wrote it), e.g. the calibration's calibration_mask.tif. Pass it here;
+            do NOT copy the parameter file to add a MaskFile line -- a copy loses
+            the ImTransOpt recorded beside the original. Empty: the parameter
+            file's MaskFile line if any.
         ignore_detector_position: the image's detector stage position (HDF5
             DetX/DetY/DetZ) is compared with the calibration image's (named in
             APEXA_calibration.json beside param_file); a moved detector (another
@@ -10704,6 +10710,9 @@ async def classify_diffraction_pattern(
         _blocked = _guard_output_dir("classify_diffraction_pattern", od)
         if _blocked:
             return _blocked
+        if mask_file and not Path(mask_file).expanduser().is_file():
+            return format_result({"tool": "classify_diffraction_pattern", "status": "error",
+                                  "nothing_was_run": True, "error": f"mask_file not found: {mask_file}"})
         for f, label in ((image_file, "image_file"), (param_file, "param_file")):
             if not Path(f).expanduser().is_file():
                 return format_result({"tool": "classify_diffraction_pattern", "status": "error",
@@ -10717,11 +10726,13 @@ async def classify_diffraction_pattern(
             omega_range_deg=float(omega_range_deg),
             acceptance_deg=float(acceptance_deg) if float(acceptance_deg) >= 0 else None,
             sample_width_um=float(sample_width_um) or None,
-            geometry_runner=run_geometry, ignore_detector_position=bool(ignore_detector_position))
+            geometry_runner=run_geometry, ignore_detector_position=bool(ignore_detector_position),
+            mask_file=str(Path(mask_file).expanduser()) if mask_file else "")
         if res.get("status") == "error":
             return format_result({"tool": "classify_diffraction_pattern", **res})
         brief = {k: res.get(k) for k in ("category", "recommendation", "geometry", "outputs",
-                                          "frames", "wavelength_A", "detector_position")}
+                                          "frames", "wavelength_A", "detector_position",
+                                          "mask", "transform_source", "findings")}
         brief["phases"] = [{"name": p["name"], "class": p["class"],
                             "matched_rings": p.get("matched_rings"),
                             "grain_diameter_um_median": p.get("grain_diameter_um_median"),
@@ -10758,6 +10769,7 @@ async def estimate_phase_fractions(
     frame_count: int = 1,
     dark_location: str = "auto",
     ignore_detector_position: bool = False,
+    mask_file: str = "",
 ) -> str:
     """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
     one or many calibrated frames (each sample's frame) in ONE call.
@@ -10796,6 +10808,11 @@ async def estimate_phase_fractions(
             (default) uses exchange/data_dark or exchange/dark when present;
             "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames averaged per file (0 = all after skip).
+        mask_file: MIDAS mask TIFF (1 = masked, image orientation as the calibration
+            wrote it), e.g. the calibration's calibration_mask.tif. Pass it here;
+            do NOT copy the parameter file to add a MaskFile line -- a copy loses
+            the ImTransOpt recorded beside the original. Empty: the parameter
+            file's MaskFile line if any.
         ignore_detector_position: the image's detector stage position (HDF5
             DetX/DetY/DetZ) is compared with the calibration image's (named in
             APEXA_calibration.json beside param_file); a moved detector (another
@@ -10807,10 +10824,14 @@ async def estimate_phase_fractions(
         import glob as _glob
         import apexa_phase_fractions as PF
         from apexa_calib_plates import run_geometry
+        from apexa_pattern_classify import NO_TRANSFORM_WARNING as PC_NO_TRANSFORM
         od = Path(out_dir).expanduser()
         _blocked = _guard_output_dir("estimate_phase_fractions", od)
         if _blocked:
             return _blocked
+        if mask_file and not Path(mask_file).expanduser().is_file():
+            return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                                  "nothing_was_run": True, "error": f"mask_file not found: {mask_file}"})
         files: List[str] = []
         for item in [x.strip() for x in image_files.split(",") if x.strip()]:
             item = str(Path(item).expanduser())
@@ -10843,7 +10864,8 @@ async def estimate_phase_fractions(
             phases=phases, dark_file=dark_file, dark_location=dark_location or "auto",
             skip_frame=int(skip_frame),
             frame_count=int(frame_count), geometry_runner=run_geometry,
-            ignore_detector_position=bool(ignore_detector_position))
+            ignore_detector_position=bool(ignore_detector_position),
+            mask_file=str(Path(mask_file).expanduser()) if mask_file else "")
         out_files = []
         for r in res["files"]:
             if r.get("status") == "error":
@@ -10854,6 +10876,7 @@ async def estimate_phase_fractions(
                 "file": r["image_file"], "geometry": r.get("geometry"), "dark": r.get("dark"),
                 "detector_position": {k: (r.get("detector_position") or {}).get(k)
                                       for k in ("status", "message")},
+                "mask": r.get("mask"), "transform_source": r.get("transform_source"),
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "whole_pattern_fit": r.get("fit_outputs"),
@@ -10885,8 +10908,13 @@ async def estimate_phase_fractions(
                          "maxima_eta_deg": x.get("maxima_eta_deg")} for x in p["per_ring"]]}
                     for p in r.get("phases", [])]})
         n_err = sum(1 for f in out_files if f.get("status") == "error")
+        no_trans = [f["file"] for f in out_files if f.get("transform_source") == "none found"]
         return format_result({"tool": "estimate_phase_fractions",
-                              "status": "success" if not n_err else ("warning" if n_err < len(out_files) else "error"),
+                              "status": ("success" if not (n_err or no_trans) else
+                                         "warning" if n_err < len(out_files) else "error"),
+                              **({"warning": "NO IMAGE TRANSFORM FOUND for " + ", ".join(
+                                  Path(f).name for f in no_trans) + ": " + PC_NO_TRANSFORM}
+                                 if no_trans else {}),
                               "files": out_files, "table": res.get("table"),
                               "report": res.get("report"),
                               "summary_heatmap": res.get("summary_heatmap"),

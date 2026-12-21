@@ -202,3 +202,22 @@ def test_summary_heatmap(tmp_path):
     assert len(lines) == 1 + 2 * 3 and lines[1].startswith("s1,Fe,")
     page = PF.write_html_report(files, str(tmp_path), heatmap=out)
     assert "summary heatmap" in open(page).read()
+
+
+def test_transform_source_and_mask(tmp_path):
+    import tifffile
+    import apexa_pattern_classify as C
+    par = tmp_path / "copy_of_calibration.txt"
+    par.write_text("Lsd 1000000\n")
+    codes, src = C.calibration_transform_source(str(par))
+    assert codes == [] and src == ""
+    par.write_text("Lsd 1000000\nImTransOpt 2\n")
+    assert C.calibration_transform_source(str(par)) == (["2"], "parameter file")
+    m = np.zeros((4, 5), "uint8")
+    m[1, 2] = 1
+    tifffile.imwrite(tmp_path / "m.tif", m)
+    got = C.read_mask(str(tmp_path / "m.tif"), (4, 5))
+    assert got.dtype == bool and got.sum() == 1 and got[1, 2]
+    import pytest
+    with pytest.raises(ValueError):
+        C.read_mask(str(tmp_path / "m.tif"), (5, 4))

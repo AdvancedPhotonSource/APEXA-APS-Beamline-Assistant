@@ -825,6 +825,34 @@ def _read_frames_basic(path, skip, count):
     return data.astype(float).mean(axis=0)
 
 
+def calibration_transform_source(param_file: str) -> Tuple[List[str], str]:
+    """(ImTransOpt codes, where they came from): 'parameter file', 'calibration
+    manifest', or '' when neither has them (frames are then read untransformed)."""
+    params = _read_params(param_file)
+    if params.get("ImTransOpt"):
+        return params["ImTransOpt"][0].split(), "parameter file"
+    codes = calibration_transform(param_file)
+    return codes, ("calibration manifest" if codes else "")
+
+
+NO_TRANSFORM_WARNING = (
+    "the parameter file has no ImTransOpt and no APEXA_calibration.json beside it names it, so "
+    "the frames were read with NO transform. If this file is a copy of a calibration, use the "
+    "original file: the transform the calibration applied is recorded beside the original, and a "
+    "wrong transform puts every ring in the wrong place (huge fit chi^2). Pass the mask with "
+    "mask_file instead of copying the parameter file.")
+
+
+def read_mask(mask_file: str, shape) -> np.ndarray:
+    """A MIDAS mask TIFF (1 = masked, image orientation after ImTransOpt, as the
+    calibration writes it) as a bool array; refuses a shape mismatch."""
+    import tifffile
+    m = np.asarray(tifffile.imread(mask_file))
+    if m.shape != tuple(shape):
+        raise ValueError(f"mask {mask_file} is {m.shape}, the image is {tuple(shape)}")
+    return m.astype(bool)
+
+
 def calibration_transform(param_file: str) -> List[str]:
     """ImTransOpt for a calibration parameter file: its own line, else the transform
     the calibration manifest beside it recorded (APEXA_calibration.json
@@ -952,18 +980,21 @@ def _read_dataset_mean(path: str, loc: str, skip: int, count: int):
 
 def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str = "",
                skip_frame: int = 0, frame_count: int = 1, data_loc: str = "exchange/data",
-               geometry_runner=None, dark_location: str = "") -> Dict[str, Any]:
+               geometry_runner=None, dark_location: str = "", mask_file: str = "") -> Dict[str, Any]:
     """One calibrated frame: image (dark-subtracted, frames averaged), per-pixel R (px)
     and eta (deg) from MIDAS's forward geometry, valid mask, wavelength, Lsd, px.
     Falls back to beam centre + distance geometry without MIDAS, and says so in
-    'geometry'. 'made' lists decompressed temporaries the caller may delete."""
+    'geometry'. 'made' lists decompressed temporaries the caller may delete.
+    ``mask_file`` (else the parameter file's MaskFile line): pixels excluded.
+    'warnings' carries what the caller must show (no transform found)."""
     import os
     os.makedirs(out_dir, exist_ok=True)
     params = _read_params(param_file)
     image = _decompress(image_file, os.path.join(out_dir, "_input"),
                         _needed_bytes(image_file, skip_frame, frame_count))
     dark = _decompress(dark_file, os.path.join(out_dir, "_input")) if dark_file else ""
-    im_trans = calibration_transform(param_file) or ["0"]
+    im_trans, trans_src = calibration_transform_source(param_file)
+    im_trans = im_trans or ["0"]
     geo = None
     if geometry_runner is not None:
         geo = geometry_runner({
@@ -993,8 +1024,15 @@ def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str
         px = float(params["px"][0].split()[0])
         note = (f"APPROXIMATE geometry (beam centre + distance only; no tilts, distortion or "
                 f"ImTransOpt): {why}")
+    warnings = [] if trans_src else [NO_TRANSFORM_WARNING]
+    mfile = mask_file or ((params.get("MaskFile") or [""])[0].split() or [""])[0]
+    mask_note = "none"
+    if mfile:
+        mask = mask | read_mask(mfile, img.shape)
+        mask_note = f"{mfile} ({int(mask.sum())} pixels excluded with the sentinels)"
     return {"img": img, "R": R, "eta": eta, "valid": ~mask & (R > 0), "wavelength_A": wl,
-            "lsd_um": lsd, "px_um": px, "geometry": note,
+            "lsd_um": lsd, "px_um": px, "geometry": note, "warnings": warnings,
+            "transform_source": trans_src or "none found", "mask": mask_note,
             "made": [m for m, src in ((image, image_file), (dark, dark_file)) if m and m != src]}
 
 
@@ -1043,7 +1081,8 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                 omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
                 sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
                 geometry_runner=None, keep_decompressed: bool = False,
-                dark_location: str = "auto", ignore_detector_position: bool = False) -> Dict[str, Any]:
+                dark_location: str = "auto", ignore_detector_position: bool = False,
+                mask_file: str = "") -> Dict[str, Any]:
     import json
     import os
     pos = check_detector_position(image_file, param_file)
@@ -1053,7 +1092,7 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
     dloc = embedded_dark(image_file, dark_location) if not dark_file else ""
     fr = load_frame(image_file, param_file, out_dir, dark_file=dark_file, skip_frame=skip_frame,
                     frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner,
-                    dark_location=dloc)
+                    dark_location=dloc, mask_file=mask_file)
     fr["dark"] = dark_file or (f"{dloc} inside the image file" if dloc
                                else "none (no dark file, none inside the image)")
     img, R, eta, valid = fr["img"], fr["R"], fr["eta"], fr["valid"]
@@ -1063,7 +1102,7 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                    thickness_um=thickness_um, omega_range_deg=omega_range_deg,
                    acceptance_deg=acceptance_deg, sample_width_um=sample_width_um)
     res.update(image_file=image_file, param_file=param_file, geometry=geometry_note, dark=fr["dark"],
-               detector_position=pos,
+               detector_position=pos, mask=fr["mask"], transform_source=fr["transform_source"],
                frames={"skip": skip_frame, "count": frame_count or "all"},
                wavelength_A=wl, lsd_um=lsd, px_um=px,
                # the measurement as given, so a later check (forward-model
@@ -1073,6 +1112,8 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                             "omega_range_deg": omega_range_deg, "acceptance_deg": acceptance_deg})
     if pos["status"] == "mismatch":
         res.setdefault("findings", []).insert(0, "detector position check overridden: " + pos["message"])
+    for w in fr["warnings"]:
+        res.setdefault("findings", []).insert(0, w)
     # arrays for the report: preview, cake, radial profile, ring profiles
     step = max(1, img.shape[0] // 512)
     r_bins = np.arange(0, int(np.nanmax(R[valid])) + 2)

@@ -9,6 +9,17 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
 
+- **A copied parameter file can no longer silently lose the image transform.** At mpe_dec26 the
+  agent copied the calibration to add a `MaskFile` line. The copy had no `APEXA_calibration.json`
+  beside it, so ImTransOpt 2 was dropped and the frames were read unflipped: fit χ² went from
+  ~10² to ~10⁶. Changes:
+  - New `mask_file` argument on `classify_diffraction_pattern` and `estimate_phase_fractions`,
+    so no copy is needed. A `MaskFile` line in the parameter file is now honoured too; before,
+    it was ignored.
+  - When no transform is found in the file or the manifest, every result says so first, and
+    `estimate_phase_fractions` returns `status: warning` with the fix.
+  - Each file's result records `transform_source` and the `mask` used.
+
 - **Detector-position guard.** `classify_diffraction_pattern` and `estimate_phase_fractions`
   compare each image's detector stage position (HDF5 `DetX`/`DetY`/`DetZ`, `det_x`,
   `detector_distance`, …) with the position in the calibration image. That image is named in the
