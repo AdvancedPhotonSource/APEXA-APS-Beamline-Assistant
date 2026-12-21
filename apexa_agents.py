@@ -3041,7 +3041,8 @@ class AgentRunner:
                   transcript: Optional[List[Dict]] = None,
                   single_mode: bool = False,
                   extra_system_context: str = "",
-                  preloaded_techniques: Optional[set] = None) -> str:
+                  preloaded_techniques: Optional[set] = None,
+                  grounding_context: str = "") -> str:
 
         # A copy: with no tool_names _filter_tools returns the caller's catalogue, and
         # the extend below (and diagnosis' record_hypothesis) must not mutate it.
@@ -3114,6 +3115,10 @@ class AgentRunner:
         # regexes over prose (see apexa_ledger.ToolLedger).
         ledger = ToolLedger()
         ledger.add_grounding(query)
+        if grounding_context:
+            # Facts the HARNESS read from disk (live run context), not model output:
+            # a path cited from them is grounded.
+            ledger.add_grounding(grounding_context)
         # Bounded correction attempts, so a model that cannot ground its answer
         # degrades to an explicitly-flagged answer instead of looping.
         _ledger_retries = 0
@@ -5110,6 +5115,19 @@ class OrchestratorAgent:
             except Exception:
                 pass  # never let capsule preload break a query
 
+        # Live run context: fresh facts about the running experiment (newest run
+        # folders + scan counts, furnace log, macro segment), re-read every turn so
+        # "what's the status?" is answered from disk, not memory. Off unless
+        # APEXA_LIVE_DATA_DIR is set; bounded in time; fails open.
+        _live = ""
+        try:
+            from apexa_live_context import live_context_block
+            _live = live_context_block()
+        except Exception:
+            _live = ""
+        if _live:
+            skill_block += "\n\n" + _live
+
         result = await self.runner.run(
             agent, query, provider, self.all_tools,
             history=None, log_entry=log_entry, on_tool_result=_capture,
@@ -5117,6 +5135,7 @@ class OrchestratorAgent:
             transcript=transcript, single_mode=True, max_iterations=_single_cap,
             extra_system_context=skill_block,
             preloaded_techniques=_preloaded_techniques,
+            grounding_context=_live,
         )
 
         n_calls = len(log_entry.tool_calls)
