@@ -825,13 +825,13 @@ def _read_frames_basic(path, skip, count):
     return data.astype(float).mean(axis=0)
 
 
-def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
-                dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
-                eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
-                omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
-                sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
-                geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
-    import json
+def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str = "",
+               skip_frame: int = 0, frame_count: int = 1, data_loc: str = "exchange/data",
+               geometry_runner=None) -> Dict[str, Any]:
+    """One calibrated frame: image (dark-subtracted, frames averaged), per-pixel R (px)
+    and eta (deg) from MIDAS's forward geometry, valid mask, wavelength, Lsd, px.
+    Falls back to beam centre + distance geometry without MIDAS, and says so in
+    'geometry'. 'made' lists decompressed temporaries the caller may delete."""
     import os
     os.makedirs(out_dir, exist_ok=True)
     params = _read_params(param_file)
@@ -846,14 +846,13 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
             "frame_selection": {"data_loc": data_loc, "skip_frame": skip_frame,
                                 "frame_count_requested": frame_count, "frame_reduce": "mean"},
             "im_trans_applied": im_trans}, os.path.join(out_dir, "_geometry"))
-    geometry_note = ""
     if geo and geo.get("status") == "success":
         a = np.load(geo["arrays"])
         img, R, eta = a["image"].astype(float), a["R_px"].astype(float), a["eta_deg"].astype(float)
         mask = a["mask"].astype(bool)
         wl, lsd, px = float(geo["wavelength_A"]), float(geo["Lsd_um"]), float(geo["px_um"])
-        geometry_note = (f"MIDAS forward geometry (tilts, distortion, ImTransOpt {geo.get('im_trans_applied')}) "
-                         f"via {geo.get('interpreter', '')}")
+        note = (f"MIDAS forward geometry (tilts, distortion, ImTransOpt {geo.get('im_trans_applied')}) "
+                f"via {geo.get('interpreter', '')}")
     else:
         why = (geo or {}).get("why") or (geo or {}).get("error") or "no MIDAS geometry runner"
         img = _read_frames_basic(image, skip_frame, frame_count)
@@ -864,9 +863,38 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
         wl = float(params["Wavelength"][0].split()[0])
         lsd = float(params["Lsd"][0].split()[0])
         px = float(params["px"][0].split()[0])
-        geometry_note = (f"APPROXIMATE geometry (beam centre + distance only; no tilts, distortion or "
-                         f"ImTransOpt): {why}")
-    valid = ~mask & (R > 0)
+        note = (f"APPROXIMATE geometry (beam centre + distance only; no tilts, distortion or "
+                f"ImTransOpt): {why}")
+    return {"img": img, "R": R, "eta": eta, "valid": ~mask & (R > 0), "wavelength_A": wl,
+            "lsd_um": lsd, "px_um": px, "geometry": note,
+            "made": [m for m, src in ((image, image_file), (dark, dark_file)) if m and m != src]}
+
+
+def cleanup_frame(fr: Dict[str, Any], out_dir: str) -> None:
+    """Delete decompressed inputs (a GE file is ~90 MB) and empty work folders."""
+    import os
+    for made in fr.get("made", []):
+        if os.path.exists(made):
+            os.remove(made)
+    for d in ("_input", "_geometry"):
+        try:
+            os.rmdir(os.path.join(out_dir, d))
+        except OSError:
+            pass
+
+
+def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
+                dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
+                eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
+                omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
+                sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
+                geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
+    import json
+    import os
+    fr = load_frame(image_file, param_file, out_dir, dark_file=dark_file, skip_frame=skip_frame,
+                    frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner)
+    img, R, eta, valid = fr["img"], fr["R"], fr["eta"], fr["valid"]
+    wl, lsd, px, geometry_note = fr["wavelength_A"], fr["lsd_um"], fr["px_um"], fr["geometry"]
     res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
                    phases=parse_phases(phases), eta_bin_deg=eta_bin_deg, beam_um=tuple(beam_um),
                    thickness_um=thickness_um, omega_range_deg=omega_range_deg,
@@ -902,14 +930,7 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
         json.dump(res, f, indent=2, default=float)
     # Decompressed GE files are ~90 MB each; a beam-size series would fill a quota.
     if not keep_decompressed:
-        for made, src in ((image, image_file), (dark, dark_file)):
-            if made and made != src and os.path.exists(made):
-                os.remove(made)
-        for d in ("_input", os.path.join("_geometry")):
-            try:
-                os.rmdir(os.path.join(out_dir, d))
-            except OSError:
-                pass
+        cleanup_frame(fr, out_dir)
     res["outputs"] = {"json": os.path.join(out_dir, "pattern_classification.json"),
                       "arrays": os.path.join(out_dir, "pattern_classification.npz")}
     return res

@@ -7,6 +7,18 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
+- New MIDAS tool for each sample's frames in one call (file, list or glob). Every ring of every
+  candidate phase is integrated at its predicted radius (background interpolated per sector
+  between flanking annuli), so faint precipitate rings count even when the peak search misses
+  them. The direct comparison method then gives volume fractions:
+  P = K·v·Σ|F|²/V²·(1+cos²2θ)/(2 sin θ), with structure factors from gemmi (CIF, or atoms written
+  out). Overlapping rings of different phases are fitted jointly (non-negative least squares).
+- Each ring's error bar is its scatter over 16 sectors, so graininess and texture widen it. Each
+  ring also gives its own estimate, and a phase whose rings disagree is flagged. A phase that
+  isn't detected gets a 3σ upper limit. Weight fractions come from the densities.
+- `apexa_pattern_classify.load_frame` now loads a calibrated frame for both tools.
+
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`
   reported no fresh output, `summarize_bcdi_run` found no results and the report had no

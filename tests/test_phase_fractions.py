@@ -1,0 +1,100 @@
+"""Volume fractions from ring intensities (direct comparison method)."""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+gemmi = pytest.importorskip("gemmi")
+import apexa_phase_fractions as F  # noqa: E402
+
+WL, LSD, PX, N = 0.173, 1_000_000.0, 200.0, 1024
+
+
+def _geometry():
+    yy, xx = np.mgrid[0:N, 0:N].astype(float)
+    return np.hypot(xx - N / 2, yy - N / 2), np.degrees(np.arctan2(yy - N / 2, xx - N / 2))
+
+
+def _r(tth):
+    return LSD * math.tan(math.radians(tth)) / PX
+
+
+def _frame(phases, fractions, K=4e3, seed=0, grain=0.0):
+    rng = np.random.default_rng(seed)
+    R, eta = _geometry()
+    img = 200.0 + 0.002 * (600 - R) + rng.normal(0, 2, R.shape)
+    tmax = math.degrees(math.atan(R.max() * PX / LSD))
+    for ph, v in zip(F.parse_phases(phases), fractions):
+        for rg in F.ring_strengths(ph, WL, tmax)["rings"]:
+            r0 = _r(rg["two_theta_deg"])
+            prof = np.exp(-0.5 * ((R - r0) / 1.2) ** 2)
+            if grain:
+                prof = prof * (1 + grain * rng.standard_normal() * np.cos(np.radians(3 * eta)))
+            band = np.abs(R - r0) < 10
+            total = K * v * rg["R"]
+            # the whole ring's power spread over its full circle; the part off the
+            # detector is lost, as in a measurement
+            img[band] += total * prof[band] / (2 * math.pi * r0 * math.sqrt(2 * math.pi) * 1.2)
+    return img, R, eta
+
+
+NI = "Ni:225:3.524:Ni 0 0 0 0.4"
+TIN = "TiN:225:4.24:Ti 0 0 0 0.4, N 0.5 0.5 0.5 0.4"
+
+
+def test_structure_factor_matches_hand_value():
+    s = F.ring_strengths(F.parse_phases(TIN.replace(" 0.4", " 0"))[0], WL, 8.0)
+    r111 = next(r for r in s["rings"] if sorted(map(abs, r["hkl"])) == [1, 1, 1])
+    stol2 = (1 / (2 * r111["d_A"])) ** 2
+    f = 4 * (gemmi.Element("Ti").it92.calculate_sf(stol2) - gemmi.Element("N").it92.calculate_sf(stol2))
+    assert r111["multiplicity"] == 8
+    assert r111["f2_sum"] == pytest.approx(8 * f * f, rel=1e-4)
+    assert abs(s["density_g_cm3"] - 5.40) < 0.05          # TiN
+
+
+def test_two_phase_fractions_recovered_with_a_faint_precipitate():
+    ph = F.parse_phases(NI + ";" + TIN)
+    img, R, eta = _frame(NI + ";" + TIN, [0.97, 0.03])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=ph)
+    got = {p["name"]: p for p in res["phases"]}
+    assert got["TiN"]["detected"]
+    assert got["TiN"]["volume_fraction"] == pytest.approx(0.03, abs=0.006)
+    assert got["Ni"]["volume_fraction"] == pytest.approx(0.97, abs=0.006)
+    assert got["Ni"]["ring_agreement_chi2_reduced"] < 4
+
+
+def test_absent_phase_gets_an_upper_limit_not_a_fraction():
+    ph = F.parse_phases(NI + ";" + TIN)
+    img, R, eta = _frame(NI, [1.0])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=ph)
+    tin = next(p for p in res["phases"] if p["name"] == "TiN")
+    assert not tin["detected"]
+    assert 0 < tin["volume_fraction_upper_3sigma"] < 0.02
+    assert any("TiN: not detected" in f for f in res["findings"])
+
+
+def test_grainy_ring_gets_a_wide_error_bar_from_its_sector_scatter():
+    ph = F.parse_phases(NI)
+    smooth, R, eta = _frame(NI, [1.0])
+    grainy, _, _ = _frame(NI, [1.0], grain=0.6)
+    s = F.fractions_from_frame(smooth, R, eta, np.ones_like(smooth, bool), wavelength_A=WL,
+                               lsd_um=LSD, px_um=PX, phases=ph)
+    g = F.fractions_from_frame(grainy, R, eta, np.ones_like(grainy, bool), wavelength_A=WL,
+                               lsd_um=LSD, px_um=PX, phases=ph)
+    rs = s["phases"][0]["per_ring"][0]
+    rg = g["phases"][0]["per_ring"][0]
+    assert rg["sigma"] > 3 * rs["sigma"]
+
+
+def test_phase_spec_needs_atoms():
+    with pytest.raises(ValueError, match="atoms"):
+        F.parse_phases("Ni:225:3.524")
+    assert F.parse_phases("X=/tmp/x.cif")[0]["cif"] == "/tmp/x.cif"

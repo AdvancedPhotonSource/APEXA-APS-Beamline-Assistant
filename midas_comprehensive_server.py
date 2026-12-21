@@ -10646,6 +10646,113 @@ async def classify_diffraction_pattern(
 
 
 @mcp.tool()
+async def estimate_phase_fractions(
+    image_files: str,
+    param_file: str,
+    out_dir: str,
+    phases: str,
+    dark_file: str = "",
+    skip_frame: int = 0,
+    frame_count: int = 1,
+) -> str:
+    """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
+    one or many calibrated frames (each sample's frame) in ONE call.
+
+    Direct comparison method: a ring's power is K * v_phase * R_hkl, with
+    R_hkl = sum|F|^2 / V_cell^2 * (1 + cos^2 2theta) / (2 sin theta) computed from the
+    structure (gemmi; multiplicity and Debye-Waller included). Every ring of every
+    phase is measured at its predicted radius, including faint precipitate rings
+    (nitrides, carbides, ...) that the peak search would miss; overlapping rings of
+    different phases are fitted jointly. Each ring gets its own estimate, so the
+    output shows whether a phase's rings agree. A ring's error bar comes from its
+    intensity scatter around the ring (16 sectors), so graininess and texture widen
+    it; a phase whose rings disagree beyond that is flagged. A phase not detected
+    gets a 3-sigma upper limit on its volume fraction. Weight fractions from the
+    densities. Not corrected: texture, microabsorption, extinction (stated).
+
+    Args:
+        image_files: one file, a comma-separated list, or a glob ('/data/x/*.h5').
+        param_file: CALIBRATED MIDAS parameter file (refined geometry, wavelength).
+        out_dir: new analysis folder; gets <file>/phase_fractions.json per frame and
+            phase_fractions.csv (one row per file and phase).
+        phases: ';'-separated phases WITH atoms (the structure sets the intensities):
+            'name=/path/file.cif' or 'name:spacegroup:lattice:El x y z [Biso], ...',
+            e.g. 'Ni:225:3.524:Ni 0 0 0 0.4;TiN:225:4.24:Ti 0 0 0, N 0.5 0.5 0.5'.
+            Ask the user for the candidate phases (matrix and precipitates) and their
+            CIFs; never invent atom positions.
+        dark_file: dark frames to subtract.
+        skip_frame, frame_count: frames averaged per file (0 = all after skip).
+    """
+    try:
+        import glob as _glob
+        import apexa_phase_fractions as PF
+        from apexa_calib_plates import run_geometry
+        od = Path(out_dir).expanduser()
+        _blocked = _guard_output_dir("estimate_phase_fractions", od)
+        if _blocked:
+            return _blocked
+        files: List[str] = []
+        for item in [x.strip() for x in image_files.split(",") if x.strip()]:
+            item = str(Path(item).expanduser())
+            files.extend(sorted(_glob.glob(item)) if any(c in item for c in "*?[") else [item])
+        missing = [f for f in files if not Path(f).is_file()]
+        if not files or missing or not Path(param_file).expanduser().is_file():
+            return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                                  "nothing_was_run": True,
+                                  "error": ("no image files matched" if not files else
+                                            f"not found: {missing[:5]}" if missing else
+                                            f"param_file not found: {param_file}")})
+        try:
+            parsed = PF.parse_phases(phases)
+        except ValueError as e:
+            return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                                  "nothing_was_run": True, "error": str(e)})
+        for p in parsed:
+            if p.get("cif") and not Path(p["cif"]).expanduser().is_file():
+                return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                                      "nothing_was_run": True, "error": f"CIF not found: {p['cif']}"})
+        try:
+            import gemmi  # noqa: F401
+        except ImportError:
+            return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                                  "nothing_was_run": True,
+                                  "error": "gemmi is not installed in APEXA's environment "
+                                           "(structure factors); install it with uv"})
+        res = await asyncio.to_thread(
+            PF.run_on_files, files, str(Path(param_file).expanduser()), str(od),
+            phases=phases, dark_file=dark_file, skip_frame=int(skip_frame),
+            frame_count=int(frame_count), geometry_runner=run_geometry)
+        out_files = []
+        for r in res["files"]:
+            if r.get("status") == "error":
+                out_files.append({"file": r["image_file"], "status": "error", "error": r["error"]})
+                continue
+            out_files.append({
+                "file": r["image_file"], "geometry": r.get("geometry"),
+                "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
+                "phases": [{k: p.get(k) for k in (
+                    "name", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
+                    "detected", "volume_fraction_upper_3sigma", "rings_measured_alone",
+                    "rings_shared", "ring_agreement_chi2_reduced", "ring_spread_relative",
+                    "debye_waller")} | {"per_ring": [
+                        {"hkl": x["hkl"], "two_theta_deg": round(x["two_theta_deg"], 3),
+                         "k_v": x["k_v"], "k_v_sigma": x["k_v_sigma"],
+                         "significance": round(x["significance"], 1)} for x in p["per_ring"]]}
+                    for p in r.get("phases", [])]})
+        n_err = sum(1 for f in out_files if f.get("status") == "error")
+        return format_result({"tool": "estimate_phase_fractions",
+                              "status": "success" if not n_err else ("warning" if n_err < len(out_files) else "error"),
+                              "files": out_files, "table": res.get("table"),
+                              "assumptions": (res["files"][0].get("assumptions") if res["files"] else None),
+                              "note": "Present one table: file x phase (volume fraction +/- sigma, or "
+                                      "the upper limit when not detected), then each phase's per-ring "
+                                      "k_v to show whether its rings agree."})
+    except Exception as e:
+        return format_result({"tool": "estimate_phase_fractions", "status": "error",
+                              "error": f"{type(e).__name__}: {e}"})
+
+
+@mcp.tool()
 async def plan_diffraction_measurement(
     space_group: int,
     lattice: str,
