@@ -401,10 +401,72 @@ def lint_experiment(confs: Dict[str, Dict[str, Any]], defects: Optional[Dict[str
 # ── results ─────────────────────────────────────────────────────────────────
 
 def results_dirs(experiment_dir) -> List[Path]:
+    """Result folders: results_phasing*/ (GA or single run), and results_phasing*/<n>/,
+    where cohere writes each start of a multi-start run without GA."""
     root = Path(experiment_dir)
-    out = sorted(p for p in root.glob("results_phasing*") if p.is_dir())
-    out += sorted(p for p in root.glob("*/results_phasing*") if p.is_dir())
+    top = sorted(p for p in root.glob("results_phasing*") if p.is_dir())
+    top += sorted(p for p in root.glob("*/results_phasing*") if p.is_dir())
+    out = []
+    for p in top:
+        out.append(p)
+        out += sorted((q for q in p.iterdir() if q.is_dir() and q.name.isdigit()), key=lambda q: int(q.name))
     return [p for p in out if (p / "metrics.txt").is_file() or (p / "errors.txt").is_file()]
+
+
+def object_masks_agree(a, b, iso: float = 0.3) -> Dict[str, Any]:
+    """Overlap of two reconstructions on one grid: Dice of the amplitude masks
+    (|a| > iso·max) after centre-of-mass alignment, for b as is and for its twin (the
+    inverted object, which fits the data equally well). Returns the better of the two."""
+    from scipy import ndimage
+    a, b = np.abs(np.asarray(a)), np.abs(np.asarray(b))
+    if a.shape != b.shape or not a.any() or not b.any():
+        return {"dice": None, "twin": None}
+    m1 = a > iso * a.max()
+    c1 = np.array(ndimage.center_of_mass(m1))
+    best = {"dice": -1.0, "twin": None}
+    for twin in (False, True):
+        m2 = (b[::-1, ::-1, ::-1] if twin else b) > iso * b.max()
+        sh = np.round(c1 - np.array(ndimage.center_of_mass(m2))).astype(int)
+        m2 = np.roll(m2, tuple(sh), axis=(0, 1, 2))
+        d = 2.0 * float((m1 & m2).sum()) / float(m1.sum() + m2.sum())
+        if d > best["dice"]:
+            best = {"dice": round(d, 3), "twin": twin}
+    return best
+
+
+_STARTS_AGREE = 0.8   # Dice at or above which two starts are the same object
+
+
+def compare_starts(dirs: List[Path], results: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Independent starts (results_phasing/<n>/): each start's chi and overlap with the
+    lowest-chi start. Equal chi with different objects means the data do not pin one
+    solution down; one start alone is then not a result."""
+    starts = [(d, r) for d, r in zip(dirs, results) if d.name.isdigit()]
+    if len(starts) < 2:
+        return None
+    chi = [r.get("metrics", {}).get("chi", r.get("error_final")) for _, r in starts]
+    if any(c is None for c in chi):
+        return None
+    ib = int(np.argmin(chi))
+    try:
+        ref = np.load(starts[ib][0] / "image.npy")
+    except Exception:  # noqa: BLE001
+        ref = None
+    rows = []
+    for (d, r), c in zip(starts, chi):
+        row = {"start": d.name, "chi": round(float(c), 5), "support_voxels": r.get("support_voxels")}
+        if ref is not None and d != starts[ib][0]:
+            try:
+                row.update(object_masks_agree(ref, np.load(d / "image.npy")))
+            except Exception:  # noqa: BLE001
+                pass
+        rows.append(row)
+    dices = [x["dice"] for x in rows if x.get("dice") is not None]
+    agree = sum(dd >= _STARTS_AGREE for dd in dices)
+    return {"n_starts": len(rows), "best_start": starts[ib][0].name, "best_dir": str(starts[ib][0]),
+            "chi_min": round(float(min(chi)), 5), "chi_max": round(float(max(chi)), 5),
+            "agree_with_best": agree, "compared": len(dices), "agree_threshold_dice": _STARTS_AGREE,
+            "starts": rows}
 
 
 def read_metrics(path) -> Dict[str, float]:
@@ -513,8 +575,22 @@ def summarize_results(experiment_dir) -> Dict[str, Any]:
         if rk.is_file():
             r["ga_seeds"] = len(read_ranks(rk))
         out.append(r)
+    starts = compare_starts(dirs, out)
+    extra: Dict[str, Any] = {}
+    if starts:
+        extra["starts"] = starts
+        if starts["compared"] and starts["agree_with_best"] < 0.5 * starts["compared"]:
+            home = next(r for r in out if r["results_dir"] == starts["best_dir"])
+            home["findings"].append({
+                "severity": "warn",
+                "title": (f"Independent starts disagree: {starts['agree_with_best']} of "
+                          f"{starts['compared']} give the best start's object (Dice ≥ {_STARTS_AGREE}, "
+                          f"twin allowed), at chi {starts['chi_min']:.3g}–{starts['chi_max']:.3g}"),
+                "body": "Different objects fit the data about equally well, so no single start is "
+                        "the reconstruction. Phase more reflections together (multi-peak), add "
+                        "starts with GA, or tighten the support before reading shape or strain."})
     flagged = any(f["severity"] == "warn" for r in out for f in r["findings"])
-    return {"status": "success", "verdict": "look", "flagged": flagged,
+    return {"status": "success", "verdict": "look", "flagged": flagged, **extra,
             "verdict_reason": ("phase retrieval has no automatic acceptance test, so a run is never "
                                "called a pass: look at the amplitude and phase. "
                                + ("Findings above need attention first." if flagged else

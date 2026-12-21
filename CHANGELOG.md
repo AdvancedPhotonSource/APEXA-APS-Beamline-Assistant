@@ -7,6 +7,16 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
+- cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`
+  reported no fresh output, `summarize_bcdi_run` found no results and the report had no
+  figures. Now every start is read, `starts` gives each start's chi and its overlap with the
+  lowest-chi start (amplitude-mask Dice after centre-of-mass alignment, the twin counted as
+  the same object), and a run where fewer than half agree is flagged: equal chi with
+  different objects means the data do not fix one solution. The report draws the best start
+  plus an agreement plate. On Mauricio's scan 356, APEXA's 4-start GA run matched his chi
+  (0.080 vs 0.077) with a different object (Dice 0.79 as the twin).
+
 ### BCDI: multi-peak inputs from APEXA's geometry (20 Dec 2026)
 - New bcdi tool `prepare_bcdi_multipeak`: per reflection of a grain, writes cohere's
   `mp_<scan>_<hkl>/geometry` and `phasing_data/data.tif` (peak-centred, dark and hot-pixel

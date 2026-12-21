@@ -786,6 +786,30 @@ def bcdi_plates(run_dir: str):
                                     png_b64=_png(fig)))
                 break
 
+    st = summ.get("starts")
+    if st:
+        # independent starts: one figure set for the best start, plus their agreement
+        rows = st["starts"]
+        fig, ax = plt.subplots(1, 2, figsize=(10.0, 3.0))
+        x = np.arange(len(rows))
+        ax[0].bar(x, [r_["chi"] for r_ in rows], color=TEAL)
+        ax[0].set_xticks(x, [r_["start"] for r_ in rows], fontsize=7)
+        ax[0].set_ylabel("chi"); ax[0].set_xlabel("start")
+        dd = [r_.get("dice") if r_.get("dice") is not None else 1.0 for r_ in rows]
+        ax[1].bar(x, dd, color=[COPPER if r_.get("twin") else TEAL for r_ in rows])
+        ax[1].axhline(st["agree_threshold_dice"], color=MUTED, ls="--", lw=1)
+        ax[1].set_ylim(0, 1); ax[1].set_xticks(x, [r_["start"] for r_ in rows], fontsize=7)
+        ax[1].set_ylabel("overlap with best (Dice)"); ax[1].set_xlabel("start")
+        plates.append(Plate(key="bcdi_starts", title="Independent starts",
+                            subtitle=(f"{st['agree_with_best']} of {st['compared']} give the best start's "
+                                      f"object (start {st['best_start']}); copper = matched as the twin"),
+                            png_b64=_png(fig)))
+        tiles.append(Tile("Starts agreeing", f"{st['agree_with_best']}/{st['compared']}",
+                          f"Dice ≥ {st['agree_threshold_dice']}, twin allowed"))
+        keep = {st["best_dir"]}
+        summ = dict(summ, results=[r_ for r_ in summ.get("results", [])
+                                   if not Path(r_["results_dir"]).name.isdigit() or r_["results_dir"] in keep])
+
     for r in summ.get("results", []):
         d = Path(r["results_dir"])
         rel = d.relative_to(run).as_posix() if d.is_relative_to(run) else d.name

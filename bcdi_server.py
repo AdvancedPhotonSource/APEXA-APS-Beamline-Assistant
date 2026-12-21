@@ -714,7 +714,8 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
         "beamline_preprocess": _newer(list(exp.glob("preprocessed_data/*")), t0),
         "standard_preprocess": _newer(list(exp.glob("phasing_data/*"))
                                       + list(exp.glob("mp_*/phasing_data/*")), t0),
-        "reconstruct": _newer(list(exp.glob(f"{res_name}/*")) + list(exp.glob(f"*/{res_name}/*")), t0),
+        "reconstruct": _newer(list(exp.glob(f"{res_name}/*")) + list(exp.glob(f"*/{res_name}/*"))
+                              + list(exp.glob(f"{res_name}/*/*")), t0),
         "postprocess": _newer(list(exp.rglob("*.vts")) + list(exp.rglob("*.vti")), t0),
     }
     stale = [s for s in want if not fresh[s]]

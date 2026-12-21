@@ -698,3 +698,51 @@ def test_setup_reports_aliens_and_zeroes_them_on_request(server, tmp_path, monke
     cd = B.read_experiment_configs(tmp_path / "e2")["config_data"]
     assert cd["alien_alg"] == "block_aliens" and cd["aliens"] == "[[12, 10, 5, 16, 14, 9]]"
     assert not any(t["key"] == "aliens" for t in r.get("bcdi_traps", []))
+
+
+def test_independent_starts_are_found_compared_and_flagged(tmp_path):
+    """cohere without GA writes results_phasing/<n>/; summarize finds every start and
+    says how many give the best start's object (twin counted as the same)."""
+    rp = tmp_path / "results_phasing"
+    z, y, x = np.mgrid[:32, :32, :32]
+    cube = ((abs(z - 16) < 6) & (abs(y - 16) < 4) & (abs(x - 16) < 8)).astype(complex)
+    blob = (((z - 14) ** 2 + (y - 18) ** 2 + (x - 15) ** 2) < 30).astype(complex)
+    objs = {"0": (cube, 0.080), "1": (cube[::-1, ::-1, ::-1], 0.081), "2": (blob, 0.079), "3": (blob, 0.082)}
+    for n, (o, chi) in objs.items():
+        d = rp / n
+        d.mkdir(parents=True)
+        np.save(d / "image.npy", o)
+        np.save(d / "support.npy", np.abs(o) > 0)
+        (d / "metrics.txt").write_text(str({"chi": chi, "area": float(np.abs(o).sum())}))
+        (d / "errors.txt").write_text("\n".join(str(v) for v in np.linspace(0.3, chi, 30)))
+    s = B.summarize_results(tmp_path)
+    assert s["n_results"] == 4
+    st = s["starts"]
+    assert st["best_start"] == "2" and st["compared"] == 3
+    rows = {r["start"]: r for r in st["starts"]}
+    assert rows["3"]["dice"] == 1.0                  # same object as the best
+    assert rows["0"]["dice"] < 0.8 and rows["1"]["dice"] < 0.8
+    assert st["agree_with_best"] == 1
+    assert any("Independent starts disagree" in f["title"] for r in s["results"] for f in r["findings"])
+    # a cube and its twin are the same object
+    assert B.object_masks_agree(cube, cube[::-1, ::-1, ::-1])["dice"] == 1.0
+
+
+def test_report_shows_only_the_best_start_and_the_agreement_plate(tmp_path):
+    import apexa_workflow_plates as P
+    rp = tmp_path / "results_phasing"
+    z, y, x = np.mgrid[:24, :24, :24]
+    obj = (((z - 12) ** 2 + (y - 12) ** 2 + (x - 12) ** 2) < 40).astype(complex)
+    for n, chi in (("0", 0.09), ("1", 0.08)):
+        d = rp / n
+        d.mkdir(parents=True)
+        np.save(d / "image.npy", obj)
+        np.save(d / "support.npy", np.abs(obj) > 0)
+        (d / "metrics.txt").write_text(str({"chi": chi}))
+        (d / "errors.txt").write_text("\n".join(str(v) for v in np.linspace(0.3, chi, 30)))
+    out = P.bcdi_plates(str(tmp_path))
+    plates = out[0] if isinstance(out, tuple) else out["plates"]
+    keys = [p.key for p in plates]
+    assert "bcdi_starts" in keys
+    err = [k for k in keys if k.startswith("bcdi_err_")]
+    assert err == ["bcdi_err_results_phasing/1"]       # the best start only
