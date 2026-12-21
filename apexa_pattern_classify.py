@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -34,6 +35,11 @@ import numpy as np
 THRESHOLDS = {
     "signal_sigma": 5.0,        # ring/peak must exceed background by this many noise sigma
     "sharp_fwhm_deg": 0.5,      # radial FWHM (2-theta) below this is a Bragg peak
+    "lattice_scan": 0.01,       # per-phase lattice offset searched (fraction of d) before matching
+    "lattice_scan_step": 0.0002,
+    "lattice_scan_min_rings": 3,  # rings that must line up before an offset is kept
+    "lattice_scan_min_gain": 2,   # ... and how many more than at the CIF lattice
+    "lattice_scan_max_chance": 0.01,  # ... and that many hits must be this unlikely by chance
     "broad_fwhm_deg": 1.5,      # above this, a hump counts as amorphous scattering
     "smooth_cv": 0.10,          # noise-corrected azimuthal CV below this: smooth
     "texture_lowfreq": 0.5,     # share of variance in harmonics 1..8 for 'textured'
@@ -460,6 +466,76 @@ def grain_size_estimate(n_spots: int, multiplicity: int, two_theta_deg: float,
 
 # ── the decision ────────────────────────────────────────────────────────────
 
+def _tth_of_d(d: float, wavelength_A: float) -> float:
+    x = wavelength_A / (2 * d)
+    return 2 * math.degrees(math.asin(x)) if 0 < x < 1 else float("nan")
+
+
+def shift_ring(rg: Dict[str, Any], offset: float, wavelength_A: float) -> Dict[str, Any]:
+    """The ring with its d scaled by (1 + offset)."""
+    d = rg["d_A"] * (1 + offset)
+    return {**rg, "d_A": d, "two_theta_deg": _tth_of_d(d, wavelength_A),
+            "d_A_cif": rg["d_A"]}
+
+
+def _binom_tail(n: int, p: float, k: int) -> float:
+    """P(X >= k) for X ~ Binomial(n, p)."""
+    if k <= 0:
+        return 1.0
+    if k > n:
+        return 0.0
+    return float(sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k, n + 1)))
+
+
+def lattice_offset(ring_d: Sequence[float], peak_d: Sequence[float], wavelength_A: float,
+                   tol_deg: float, scan: Optional[float] = None,
+                   step: Optional[float] = None) -> Dict[str, Any]:
+    """Fractional d offset in [-scan, scan] that lines up the most predicted rings
+    with measured peaks (within tol_deg in 2theta); ties go to the smaller summed
+    miss, then the smaller offset. The offset is kept only when at least
+    THRESHOLDS["lattice_scan_min_rings"] rings line up AND that is
+    THRESHOLDS["lattice_scan_min_gain"] more than at the CIF value: a weak phase
+    searched over +-1% always finds a couple of chance peaks somewhere."""
+    scan = THRESHOLDS["lattice_scan"] if scan is None else scan
+    step = THRESHOLDS["lattice_scan_step"] if step is None else step
+    pk = np.array([_tth_of_d(d, wavelength_A) for d in peak_d], float)
+    rd = np.asarray(ring_d, float)
+    out = {"offset": 0.0, "rings_matched": 0, "rings_matched_at_zero": 0, "searched": scan}
+    if pk.size == 0 or rd.size == 0:
+        return out
+    best = None
+    n_steps = int(round(scan / step)) if step > 0 else 0
+    for k in range(-n_steps, n_steps + 1):
+        s = k * step
+        t = np.array([_tth_of_d(d * (1 + s), wavelength_A) for d in rd])
+        miss = np.nanmin(np.abs(t[:, None] - pk[None, :]), axis=1)
+        hit = miss <= tol_deg
+        n = int(hit.sum())
+        key = (n, -float(miss[hit].sum()) if n else 0.0, -abs(s))
+        if k == 0:
+            out["rings_matched_at_zero"] = n
+        if best is None or key > best[0]:
+            best = (key, s)
+    n = best[0][0]
+    # Chance test: a ring lands within tol of SOME peak with probability p (peak
+    # density x window); the scan tries ~K independent offsets. Keep the offset only
+    # when n hits among the rings in range is unlikely by chance at any of them.
+    t0 = np.array([_tth_of_d(d, wavelength_A) for d in rd])
+    lo, hi = float(np.nanmin(pk)) - tol_deg, float(np.nanmax(pk)) + tol_deg
+    in_range = int(np.sum((t0 >= lo) & (t0 <= hi)))
+    p_hit = min(1.0, pk.size * 2 * tol_deg / max(hi - lo, tol_deg))
+    k_trials = max(1.0, 2 * scan * float(np.nanmedian(t0)) / max(tol_deg, 1e-9))
+    p_chance = min(1.0, k_trials * _binom_tail(in_range, p_hit, n))
+    out["chance_probability"] = round(p_chance, 6)
+    if (n >= THRESHOLDS["lattice_scan_min_rings"]
+            and n >= out["rings_matched_at_zero"] + THRESHOLDS["lattice_scan_min_gain"]
+            and p_chance <= THRESHOLDS["lattice_scan_max_chance"]):
+        out.update(offset=round(best[1], 6), rings_matched=n)
+    else:
+        out["rings_matched"] = out["rings_matched_at_zero"]
+    return out
+
+
 def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray, *,
              wavelength_A: float, lsd_um: float, px_um: float,
              phases: Sequence[Dict[str, Any]] = (), eta_bin_deg: float = 0.25,
@@ -527,6 +603,15 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
     tol = max(tth(3.0) - tth(0.0), 0.02)
     ring_sets = [ring_list(ph["space_group"], ph["lattice"], wavelength_A, two_theta_max)
                  for ph in phases]
+    # A real sample's lattice sits a little off the CIF (composition, strain,
+    # temperature, energy). Without an offset a ring 0.25% off misses its peak and
+    # another phase's ring takes it (mpe_dec26 grid: Fe 211 given to Ti_hcp 004).
+    offsets = []
+    for i, rs in enumerate(ring_sets):
+        off = lattice_offset([rg["d_A"] for rg in rs], [p["d_A"] for p in sharp], wavelength_A, tol)
+        offsets.append(off)
+        if off["offset"]:
+            ring_sets[i] = [shift_ring(rg, off["offset"], wavelength_A) for rg in rs]
     # Every predicted ring of every candidate phase: control annuli stay clear of them.
     avoid = sorted({round(r_of(rg["two_theta_deg"]), 2) for rs in ring_sets for rg in rs})
     widths = [p["fwhm_px"] for p in sharp]
@@ -578,14 +663,17 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
 
     phase_results = []
     claimed = set()
+    peak_owner: Dict[int, str] = {}
     ring_positions: List[Tuple[str, float]] = []
-    for ph, rings in zip(phases, ring_sets):
+    for ph, rings, off in zip(phases, ring_sets, offsets):
         others_all = [(p["r_px"], max(3.0, 0.6 * p["fwhm_px"])) for p in sharp]
         ring_out = []
         n_missing = 0
         for rg in rings:
             r0 = r_of(rg["two_theta_deg"])
-            near = [i for i, p in enumerate(sharp) if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol]
+            near = sorted((i for i, p in enumerate(sharp)
+                           if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol),
+                          key=lambda i: abs(sharp[i]["two_theta_deg"] - rg["two_theta_deg"]))
             pk = sharp[near[0]] if near else None
             half_w = max(3.0, 0.6 * pk["fwhm_px"]) if pk else hw_default
             ebin = ebin_for(r0, half_w)
@@ -616,6 +704,7 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                 continue
             if pk is not None:
                 claimed.update(near)
+                m["_peak_i"] = near[0]
             m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
                      multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]),
                      peak_fwhm_px=float(pk["fwhm_px"]) if pk else None,
@@ -641,18 +730,23 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
                                   "lattice": list(ph["lattice"]), "matched_rings": 0,
                                   "predicted_rings": len(rings), "rings_not_found": n_missing,
-                                  "class": "absent",
-                                  "rings": [{k: v for k, v in x.items() if k != "_profile"}
+                                  "class": "absent", "lattice_offset": off,
+                                  "rings": [{k: v for k, v in x.items() if k not in ("_profile", "_peak_i")}
                                             for x in ring_out],
                                   "grain_diameter_um_median": None})
             continue
         # A ring at the same position as an earlier phase's ring (gamma-prime
         # fundamentals coincide with the matrix) says nothing about this phase.
+        # The same measured peak claimed by an earlier phase is shared too.
         for x in ring_out:
-            other = next((n for n, t in ring_positions if abs(t - x["two_theta_deg"]) <= tol), None)
+            other = peak_owner.get(x.get("_peak_i")) or next(
+                (n for n, t in ring_positions if abs(t - x["two_theta_deg"]) <= tol), None)
             if other:
                 x["shared_with"] = other
         ring_positions.extend((ph["name"], x["two_theta_deg"]) for x in found)
+        for x in found:
+            if x.get("_peak_i") is not None:
+                peak_owner.setdefault(x["_peak_i"], ph["name"])
         own = [x for x in ring_out if not x.get("shared_with")]
         classes = [x["class"] for x in own if x["class"] not in ("not measurable", "not found")]
         # Rings that were looked at and are empty, beside empty control annuli.
@@ -681,7 +775,8 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
                               "rings_shared": sum(1 for x in ring_out if x.get("shared_with")),
                               "rings_not_found": n_missing,
                               "rings_found_by_spot_test": sum(1 for x in found if x.get("found_by") == "spot test"),
-                              "class": pclass, "rings": ring_out,
+                              "class": pclass, "lattice_offset": off,
+                              "rings": [{k: v for k, v in x.items() if k != "_peak_i"} for x in ring_out],
                               "grain_diameter_um_median": (float(np.median(diam))
                                                            if diam and not pclass.startswith("doubtful") else None)})
     present = [pr for pr in phase_results
@@ -821,6 +916,8 @@ def _read_frames_basic(path, skip, count):
         import h5py
         with h5py.File(path, "r") as f:
             data = np.asarray(f["exchange/data"])
+    if skip >= data.shape[0]:
+        skip = 0    # a one-frame dark (e.g. a cached mean) has nothing to skip
     data = data[skip: skip + count] if count else data[skip:]
     return data.astype(float).mean(axis=0)
 
@@ -1068,11 +1165,189 @@ def embedded_dark(image_file: str, dark_location: str = "auto") -> str:
             if loc.lower() != "auto":
                 return loc if loc in fh else ""
             for cand in EMBEDDED_DARK_LOCATIONS:
-                if cand in fh and getattr(fh[cand], "size", 0):
+                if cand in fh and getattr(fh[cand], "size", 0) and not _blank(fh[cand]):
                     return cand
     except Exception:
         return ""
     return ""
+
+
+def _blank(ds) -> bool:
+    """True when a dark dataset holds nothing: its first frame is all zero
+    (Varex at 1-ID writes an all-zero exchange/data_dark into every image file and
+    the real dark into separate *_dark_before_* / *_dark_after_* files)."""
+    try:
+        fr = np.asarray(ds[0] if ds.ndim >= 3 else ds[...], dtype=float)
+    except Exception:
+        return True
+    return fr.size == 0 or not np.isfinite(fr).any() or not np.nanmax(np.abs(fr)) > 0
+
+
+_DARK_TOKEN = re.compile(r"[_\-.]?dark(?:[_\-]?(before|after|pre|post|start|end))?", re.I)
+_TRAILING_NUMBER = re.compile(r"[_\-.]?(\d+)$")
+_IMAGE_EXT = re.compile(r"(\.(vrx|ge\d?|raw))?\.(h5|hdf5|hdf|nxs|tif|tiff|ge\d?|zip|bz2|gz)$", re.I)
+
+
+def _stem_and_number(name: str):
+    stem = name
+    while True:
+        new = _IMAGE_EXT.sub("", stem)
+        if new == stem:
+            break
+        stem = new
+    m = _TRAILING_NUMBER.search(stem)
+    num = int(m.group(1)) if m else None
+    return (stem[:m.start()] if m else stem), num
+
+
+def find_dark_files(image_file: str) -> Dict[str, Any]:
+    """Separate dark files for ``image_file`` in its own folder: names that contain
+    "dark" and share the image's prefix once the extension, the scan number and the
+    dark token (dark, dark_before, dark_after, ...) are removed. Returns the nearest
+    before (scan number below the image's) and the nearest after; either may be
+    empty. Generic: no beamline or detector names."""
+    import os
+    folder, base = os.path.split(os.path.abspath(image_file))
+    prefix, num = _stem_and_number(base)
+    out: Dict[str, Any] = {"before": "", "after": "", "candidates": 0}
+    if num is None or "dark" in base.lower():
+        return out
+    before, after = [], []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for n in names:
+        if "dark" not in n.lower() or n == base:
+            continue
+        stem, dn = _stem_and_number(n)
+        m = _DARK_TOKEN.search(stem)
+        if dn is None or not m:
+            continue
+        if (stem[:m.start()] + stem[m.end():]).lower() != prefix.lower():
+            continue
+        out["candidates"] += 1
+        kind = (m.group(1) or "").lower()
+        full = os.path.join(folder, n)
+        if dn < num or (dn == num and kind in ("before", "pre", "start")):
+            before.append((num - dn, full))
+        else:
+            after.append((dn - num, full))
+    if before:
+        out["before"] = min(before)[1]
+    if after:
+        out["after"] = min(after)[1]
+    return out
+
+
+def _dark_frames(path: str):
+    """Mean frame of a separate dark file: its first non-blank dataset among
+    exchange/data_dark, exchange/dark, exchange/data (HDF5), else the whole file."""
+    low = path.lower()
+    if low.endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+        import h5py
+        with h5py.File(path, "r") as fh:
+            for loc in EMBEDDED_DARK_LOCATIONS + ("exchange/data",):
+                if loc in fh and getattr(fh[loc], "size", 0) and not _blank(fh[loc]):
+                    d = fh[loc]
+                    arr = np.asarray(d[...], dtype=float)
+                    return (arr.mean(axis=0) if arr.ndim >= 3 else arr), loc
+        return None, ""
+    return _read_frames_basic(path, 0, 0), ""
+
+
+def resolve_dark(image_file: str, out_dir: str, *, dark_file: str = "",
+                 dark_location: str = "auto") -> Dict[str, Any]:
+    """Which dark to subtract, and why. Order: an explicit ``dark_file``; a
+    non-blank dark stored inside the image; the mean of the nearest separate
+    before/after dark files (cached under ``out_dir/_darks``); none.
+    Returns {dark_file, dark_location, description}."""
+    import os
+    if dark_file:
+        # A separate dark file whose exchange/data is blank keeps its dark in
+        # another dataset (Varex at 1-ID: exchange/data_dark); read that one.
+        if str(dark_file).lower().endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+            try:
+                import h5py
+                with h5py.File(dark_file, "r") as fh:
+                    main_blank = "exchange/data" not in fh or _blank(fh["exchange/data"])
+            except Exception:
+                main_blank = False
+            if main_blank:
+                got = _mean_dark([dark_file], out_dir)
+                if got:
+                    return {"dark_file": got["path"], "dark_location": "",
+                            "dark_sources": got["used"],
+                            "description": f"{os.path.basename(dark_file)} ({got['locs'][0]}; its "
+                                           "exchange/data is blank)"}
+                return {"dark_file": "", "dark_location": "",
+                        "description": f"none ({os.path.basename(dark_file)} holds only blank data)"}
+        return {"dark_file": dark_file, "dark_location": "", "description": dark_file}
+    loc = (dark_location or "").strip()
+    if loc.lower() in ("none", "off", "0"):
+        return {"dark_file": "", "dark_location": "", "description": "none (dark_location=none)"}
+    stored_blank = ""
+    dloc = embedded_dark(image_file, dark_location)
+    if dloc:
+        return {"dark_file": "", "dark_location": dloc,
+                "description": f"{dloc} inside the image file"}
+    if loc.lower() not in ("", "auto"):
+        return {"dark_file": "", "dark_location": "",
+                "description": f"none ({loc} not found or blank in the image file)"}
+    if str(image_file).lower().endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+        try:
+            import h5py
+            with h5py.File(image_file, "r") as fh:
+                stored_blank = next((c for c in EMBEDDED_DARK_LOCATIONS if c in fh), "")
+        except Exception:
+            pass
+    found = find_dark_files(image_file)
+    files = [f for f in (found["before"], found["after"]) if f]
+    lead = (f"the dark stored in the image ({stored_blank}) is blank; " if stored_blank else "")
+    if not files:
+        return {"dark_file": "", "dark_location": "",
+                "description": lead + "none (no dark file, none inside the image)"}
+    got = _mean_dark(files, out_dir)
+    if not got:
+        return {"dark_file": "", "dark_location": "",
+                "description": lead + "none (dark files " +
+                ", ".join(os.path.basename(f) for f in files) + " are blank or unreadable)"}
+    used = got["used"]
+    what = ("mean of " + " and ".join(used)) if len(used) > 1 else used[0]
+    return {"dark_file": got["path"], "dark_location": "", "dark_sources": used,
+            "description": lead + "used " + what}
+
+
+def _mean_dark(files: Sequence[str], out_dir: str) -> Optional[Dict[str, Any]]:
+    """Mean of the dark files' non-blank frames, written once to
+    out_dir/_darks/<names>.h5 as exchange/data (1, H, W) float32."""
+    import os
+    names = [os.path.basename(f) for f in files]
+    cache = os.path.join(out_dir, "_darks",
+                         "__".join("%s_%s" % _stem_and_number(n) for n in names) + ".h5")
+    used, frames, locs = [], [], []
+    for f in files:
+        try:
+            fr, loc = _dark_frames(f)
+        except Exception:
+            fr, loc = None, ""
+        if fr is not None:
+            frames.append(fr)
+            used.append(os.path.basename(f))
+            locs.append(loc)
+    if frames and len({fr.shape for fr in frames}) > 1:
+        frames, used, locs = frames[:1], used[:1], locs[:1]
+    if not frames:
+        return None
+    if not os.path.isfile(cache):
+        import h5py
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        tmp = cache + ".tmp"
+        with h5py.File(tmp, "w") as fh:
+            fh.create_dataset("exchange/data", data=np.mean(frames, axis=0)[None].astype(np.float32))
+            fh.attrs["source_files"] = ";".join(used)
+        os.replace(tmp, cache)
+    return {"path": cache, "used": used, "locs": locs}
 
 
 def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
@@ -1089,12 +1364,11 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
     if pos["status"] == "mismatch" and not ignore_detector_position:
         return {"status": "error", "nothing_was_run": True, "image_file": image_file,
                 "error": pos["message"], "detector_position": pos}
-    dloc = embedded_dark(image_file, dark_location) if not dark_file else ""
-    fr = load_frame(image_file, param_file, out_dir, dark_file=dark_file, skip_frame=skip_frame,
+    dk = resolve_dark(image_file, out_dir, dark_file=dark_file, dark_location=dark_location)
+    fr = load_frame(image_file, param_file, out_dir, dark_file=dk["dark_file"], skip_frame=skip_frame,
                     frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner,
-                    dark_location=dloc, mask_file=mask_file)
-    fr["dark"] = dark_file or (f"{dloc} inside the image file" if dloc
-                               else "none (no dark file, none inside the image)")
+                    dark_location=dk["dark_location"], mask_file=mask_file)
+    fr["dark"] = dk["description"]
     img, R, eta, valid = fr["img"], fr["R"], fr["eta"], fr["valid"]
     wl, lsd, px, geometry_note = fr["wavelength_A"], fr["lsd_um"], fr["px_um"], fr["geometry"]
     res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
@@ -1114,6 +1388,13 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
         res.setdefault("findings", []).insert(0, "detector position check overridden: " + pos["message"])
     for w in fr["warnings"]:
         res.setdefault("findings", []).insert(0, w)
+    for ph in res.get("phases", []):
+        off = ph.get("lattice_offset") or {}
+        if off.get("offset"):
+            res.setdefault("findings", []).append(
+                f"{ph['name']}: rings matched with the lattice {100 * off['offset']:+.2f}% from the "
+                f"CIF ({off['rings_matched']} rings line up, {off['rings_matched_at_zero']} at the "
+                "CIF value)")
     # arrays for the report: preview, cake, radial profile, ring profiles
     step = max(1, img.shape[0] // 512)
     r_bins = np.arange(0, int(np.nanmax(R[valid])) + 2)

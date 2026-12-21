@@ -417,6 +417,10 @@ def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
                I1_eta_deg=round(-180.0 + (int(np.argmin(run)) + 0.5) * 360.0 / TEX_BINS, 1),
                I2_eta_deg=round(-180.0 + (int(np.argmax(run)) + 0.5) * 360.0 / TEX_BINS, 1),
                running_profile=[round(float(v), 4) for v in run],
+               # the same from the 1-degree bins themselves (no averaging)
+               I1_1deg=float(np.nanmin(vals)), I2_1deg=float(np.nanmax(vals)),
+               I1_1deg_eta_deg=round(-180.0 + (int(np.nanargmin(vals)) + 0.5) * 360.0 / TEX_BINS, 1),
+               I2_1deg_eta_deg=round(-180.0 + (int(np.nanargmax(vals)) + 0.5) * 360.0 / TEX_BINS, 1),
                smooth_max_over_min=float(smooth.max() / smooth.min()) if smooth.min() > 0 else None,
                friedel_corr=friedel, grain_scatter=grain, counting_noise=noise,
                maxima_eta_deg=peaks_eta[:6],
@@ -1289,6 +1293,8 @@ def texture_rings(res: Dict[str, Any], per_phase: int = TEXTURE_RINGS_PER_PHASE)
                 "relative_height": q["height"] / top_h, "window": t.get("window"),
                 "I1": t["I1_integrated"], "I2": t["I2_integrated"], "I1_eta_deg": t.get("I1_eta_deg"),
                 "I2_eta_deg": t.get("I2_eta_deg"), "texture_index": t.get("texture_index"),
+                "I1_1deg": t.get("I1_1deg"), "I2_1deg": t.get("I2_1deg"),
+                "I1_1deg_eta_deg": t.get("I1_1deg_eta_deg"), "I2_1deg_eta_deg": t.get("I2_1deg_eta_deg"),
                 "texture_index_lower_limit": t.get("texture_index_lower_limit"),
                 "lattice_offset_percent": next((a.get("lattice_offset_percent") for a in q["assigned"]
                                                 if a["phase"] == phase), None),
@@ -1320,7 +1326,9 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
         w = csv.writer(fh)
         w.writerow(["phase", "ring", "two_theta_deg", "window_centre_px", "window_half_width_px",
                     "I1", "I1_eta_deg", "I2", "I2_eta_deg", "TI_I2_over_I1", "TI_lower_limit",
-                    "texture_class", "peak_height_vs_strongest", "lattice_offset_percent", "nearby"])
+                    "texture_class", "peak_height_vs_strongest", "lattice_offset_percent", "nearby",
+                    "I1_1deg_bin", "I1_1deg_eta_deg", "I2_1deg_bin", "I2_1deg_eta_deg",
+                    "TI_1deg_bins"])
         for q in rows:
             wd = q["window"] or {}
             w.writerow([q["phase"], q["ring"], q["two_theta_deg"], wd.get("centre_px"),
@@ -1328,8 +1336,30 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
                         q["I2_eta_deg"], None if q["texture_index"] is None else round(q["texture_index"], 3),
                         None if q["texture_index_lower_limit"] is None else round(q["texture_index_lower_limit"], 2),
                         q["texture_class"], round(q["relative_height"], 5), q["lattice_offset_percent"],
-                        "; ".join(f"{o['ring']} {o['percent_of_this_ring']}%" for o in q["nearby"])])
+                        "; ".join(f"{o['ring']} {o['percent_of_this_ring']}%" for o in q["nearby"]),
+                        None if q.get("I1_1deg") is None else round(q["I1_1deg"], 1), q.get("I1_1deg_eta_deg"),
+                        None if q.get("I2_1deg") is None else round(q["I2_1deg"], 1), q.get("I2_1deg_eta_deg"),
+                        (round(q["I2_1deg"] / q["I1_1deg"], 3)
+                         if q.get("I1_1deg") and q["I1_1deg"] > 0 else None)])
+    # The integrated intensity in every 1-degree bin, one column per peak.
+    prof_path = os.path.join(fdir, "texture_1deg_bins.csv")
+    cols = []
+    for q in rows:
+        t = (q.get("_m") or {}).get("texture") or {}
+        mb = t.get("mean_bin_power")
+        if t.get("profile") and mb:
+            cols.append((q["ring"], [None if v is None else v * mb for v in t["profile"]]))
+    if cols:
+        n = len(cols[0][1])
+        with open(prof_path, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["eta_deg_bin_centre"] + [c[0] for c in cols])
+            for i in range(n):
+                w.writerow([round(-180.0 + (i + 0.5) * 360.0 / n, 1)] +
+                           [None if c[1][i] is None else round(c[1][i], 1) for c in cols])
     out = {"csv": csv_path}
+    if cols:
+        out["bins_csv"] = prof_path
     try:
         import logging
         logging.getLogger("fontTools").setLevel(logging.WARNING)
@@ -1953,18 +1983,17 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             per_file.append(res)
             continue
         try:
-            dloc = embedded_dark(f, dark_location) if not dark_file else ""
-            fr = PC.load_frame(f, param_file, fdir, dark_file=dark_file, skip_frame=skip_frame,
+            dk = PC.resolve_dark(f, out_dir, dark_file=dark_file, dark_location=dark_location)
+            fr = PC.load_frame(f, param_file, fdir, dark_file=dk["dark_file"], skip_frame=skip_frame,
                                frame_count=frame_count, data_loc=data_loc,
-                               geometry_runner=geometry_runner, dark_location=dloc,
+                               geometry_runner=geometry_runner, dark_location=dk["dark_location"],
                                mask_file=mask_file)
             res = fractions_from_frame(fr["img"], fr["R"], fr["eta"], fr["valid"],
                                        wavelength_A=fr["wavelength_A"], lsd_um=fr["lsd_um"],
                                        px_um=fr["px_um"], phases=ph,
                                        lattice_tolerance=lattice_tolerance)
             res.update(image_file=f, param_file=param_file, geometry=fr["geometry"],
-                       dark=(dark_file or (f"{dloc} inside the image file" if dloc
-                                           else "none (no dark file, none inside the image)")),
+                       dark=dk["description"],
                        frames={"skip": skip_frame, "count": frame_count or "all"},
                        wavelength_A=fr["wavelength_A"], detector_position=pos, mask=fr["mask"],
                        transform_source=fr["transform_source"])

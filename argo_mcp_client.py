@@ -1520,6 +1520,12 @@ class APEXAClient:
     def __init__(self):
         self.sessions = {}
         self.exit_stack = AsyncExitStack()
+        # Results from a session older than the code on disk carry a warning.
+        try:
+            from apexa_code_version import StaleCodeCheck
+            self._stale_code = StaleCodeCheck()
+        except Exception:
+            self._stale_code = None
 
         # Abort/reconnect state (Ctrl-C aborts a running command; see
         # _abort_active_query / _reconnect_server). Each MCP server gets its own
@@ -2235,6 +2241,9 @@ class APEXAClient:
                         payload["suggestion"] = suggestion
                         result_text = json.dumps(payload, default=str)
 
+            _stale = getattr(self, "_stale_code", None)
+            if _stale is not None:
+                result_text = _stale.annotate(result_text)
             record_tool_call(_time.monotonic() - _t0)
             return result_text
         except Exception as e:

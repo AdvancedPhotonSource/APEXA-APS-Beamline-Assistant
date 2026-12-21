@@ -10673,7 +10673,10 @@ async def classify_diffraction_pattern(
         dark_file: one separate dark file to subtract from every image.
         dark_location: dark stored INSIDE each image file (HDF5 dataset, e.g.
             exchange/data_dark on Varex), so every file uses its own. "auto"
-            (default) uses exchange/data_dark or exchange/dark when present;
+            (default) uses exchange/data_dark or exchange/dark when present and
+            not blank; when it is blank or missing, the mean of the nearest
+            separate dark files in the same folder (<prefix>_dark_before_<n>,
+            <prefix>_dark_after_<n>, ...); the result's "dark" says which.
             "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames to average (default one frame; 0 = all
             after skip). Averaging frames of a rotation series smooths grain spots
@@ -10806,7 +10809,10 @@ async def estimate_phase_fractions(
         dark_file: one separate dark file to subtract from every image.
         dark_location: dark stored INSIDE each image file (HDF5 dataset, e.g.
             exchange/data_dark on Varex), so every file uses its own. "auto"
-            (default) uses exchange/data_dark or exchange/dark when present;
+            (default) uses exchange/data_dark or exchange/dark when present and
+            not blank; when it is blank or missing, the mean of the nearest
+            separate dark files in the same folder (<prefix>_dark_before_<n>,
+            <prefix>_dark_after_<n>, ...); the result's "dark" says which.
             "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames averaged per file (0 = all after skip).
         mask_file: MIDAS mask TIFF (1 = masked, image orientation as the calibration

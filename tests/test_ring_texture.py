@@ -101,7 +101,7 @@ def test_embedded_dark_is_found_in_each_file(tmp_path):
     f = tmp_path / "s.vrx.h5"
     with h5py.File(f, "w") as fh:
         fh["exchange/data"] = np.ones((2, 4, 4))
-        fh["exchange/data_dark"] = np.zeros((2, 4, 4))
+        fh["exchange/data_dark"] = np.full((2, 4, 4), 5.0)  # an all-zero dark is skipped
     assert PF.embedded_dark(str(f)) == "exchange/data_dark"
     assert PF.embedded_dark(str(f), "none") == ""
     assert PF.embedded_dark(str(f), "exchange/missing") == ""

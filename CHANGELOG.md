@@ -7,6 +7,30 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### Darks, lattice offset in classification, per-degree texture numbers, stale-code warning (21 Dec 2026)
+
+- **Blank darks are no longer used silently.** At 1-ID the Varex writes an all-zero
+  `exchange/data_dark` into every image file; the real dark is in separate
+  `<prefix>_dark_before_<n>` / `<prefix>_dark_after_<n>` files, inside *their*
+  `exchange/data_dark` (their `exchange/data` is zero). `dark_location="auto"` now skips
+  an all-zero dark, finds the nearest before/after dark files in the same folder (generic
+  prefix + scan-number match), and subtracts their mean (cached in `out_dir/_darks`). An
+  explicit `dark_file` whose `exchange/data` is blank is read from its non-blank dataset.
+  The result's `dark` says which was used. Both `classify_diffraction_pattern` and
+  `estimate_phase_fractions`.
+- **Classifier ring matching has a per-phase lattice offset.** Each phase's rings are
+  scanned over +-1% in d; the offset is kept only when >= 3 rings line up, 2 more than at
+  the CIF value, and that many hits is unlikely by chance (binomial, corrected for the
+  offsets tried, p <= 0.01). A ring matched to a peak another phase already claimed is
+  marked shared. mpe_dec26 grid: sample 4 Fe sits +0.26% off the CIF, so Fe 211 had been
+  given to Ti_hcp 004 (a false Ti); now Fe lines up 9 rings and no Ti is reported.
+- **Texture: the integrated intensity of every 1-degree bin is saved**
+  (`texture_1deg_bins.csv`, one column per peak), and `texture_rings.csv` also gives I1/I2
+  from the single 1-degree bins next to the 10-degree-average values.
+- **Stale-code warning.** Tool results carry `stale_code_warning` when the git commit on
+  disk differs from the one at startup (a deploy while APEXA was running): the result came
+  from the old code. `APEXA_STALE_CODE_WARNING=0` turns it off.
+
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
 
 - **Texture the way J. Almer measures it, from measured peaks** (`texture_rings.{pdf,png,svg,csv}`).
