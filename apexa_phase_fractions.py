@@ -273,7 +273,14 @@ def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
 # ── texture around each ring ───────────────────────────────────────────────
 
 TEX_BINS = 360           # 1 degree azimuthal bins (J. Almer: integrate eta in 1 deg)
-TI_AVERAGE_DEG = 10.0    # running average over which I1 (min) and I2 (max) are read
+TI_AVERAGE_DEG = 1.0     # I1 (min) / I2 (max) read from the 1-degree bins, no smoothing
+                         # (J. Almer); >1 reads them from a running average of that width
+
+
+def _avg_text() -> str:
+    """How I1/I2 were read, for captions."""
+    return ("the 1° bins (no smoothing)" if TI_AVERAGE_DEG <= 1
+            else f"the {TI_AVERAGE_DEG:g}° running average")
 TEX_HARMONICS = 6        # smooth part: features of 30 degrees and wider
 TEX_MIN_COVERAGE = 0.75
 TEX_MIN_STRENGTH = 0.10  # smooth modulation (fraction of the mean) called texture
@@ -331,7 +338,7 @@ def peak_window(img, R, valid, r0: float, half_w: float, dr: float = 0.25) -> Di
 
 
 def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
-                 pixel_sigma: float = float("nan")) -> Dict[str, Any]:
+                 pixel_sigma: float = float("nan"), recentre: bool = True) -> Dict[str, Any]:
     """How the intensity of one ring varies with azimuth eta, and why.
 
     A random powder gives a flat ring. Texture (preferred orientation) gives broad,
@@ -347,7 +354,9 @@ def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
     """
     # Integrated intensity per 1 degree bin in a window twice the measured FWHM,
     # centred on the measured peak of the full-360 profile (J. Almer).
-    pw = peak_window(img, R, valid, r0, half_w)
+    # recentre=False: the window is exactly r0 +/- half_w (a chosen 2theta band).
+    pw = (peak_window(img, R, valid, r0, half_w) if recentre
+          else {"centre_px": float(r0), "fwhm_px": float(half_w), "measured": False})
     rc_, hw_ = pw["centre_px"], (pw["fwhm_px"] if pw["measured"] else half_w)
     sp, full = _sector_powers(img, R, eta, valid, rc_, hw_, exclude, TEX_BINS)
     got = np.array([x is not None for x in sp])
@@ -356,6 +365,7 @@ def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
         "centre_px": round(rc_, 3), "half_width_px": round(hw_, 3),
         "fwhm_px": round(pw["fwhm_px"], 3) if pw["measured"] else None,
         "rule": ("peak of the full-360 profile +/- FWHM (twice the width)" if pw["measured"]
+                 else "chosen 2theta +/- chosen half-width" if not recentre
                  else "no clean peak in the full-360 profile: predicted ring +/- the fit window")}}
     vals = np.array([x if x is not None else np.nan for x in sp], dtype=float)
     mean = float(np.nanmean(vals)) if got.any() else float("nan")
@@ -399,7 +409,7 @@ def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
         cls = "grainy (spotty), no clear texture"
     else:
         cls = "uniform (random powder)"
-    # Texture index as plotted: I2/I1 = max/min of the 10-degree running average of
+    # Texture index as plotted: I2/I1 = max/min of the TI_AVERAGE_DEG running average of
     # the integrated intensity in 1-degree bins (one sentence to explain, unlike a
     # harmonic fit; the average keeps a single grain spot from setting I2).
     kav = max(1, int(round(TI_AVERAGE_DEG * TEX_BINS / 360.0)))
@@ -1265,6 +1275,83 @@ def texture_peaks(img, R, eta, valid, peaks, rings, sigma_px, tth) -> List[Dict[
     return out
 
 
+TEXTURE_SELECTED_HALF_WIDTH_DEG = 0.05
+
+
+def parse_two_theta_list(spec) -> List[float]:
+    """'5.71, 8.08 9.90' or a list -> [5.71, 8.08, 9.9]."""
+    if spec is None or spec == "":
+        return []
+    if isinstance(spec, (int, float)):
+        return [float(spec)]
+    if isinstance(spec, str):
+        import re as _re
+        return [float(x) for x in _re.split(r"[,;\s]+", spec.strip()) if x]
+    return [float(x) for x in spec]
+
+
+def texture_at_two_theta(img, R, eta, valid, two_theta_deg, *, lsd_um: float, px_um: float,
+                         half_width_deg: float = TEXTURE_SELECTED_HALF_WIDTH_DEG,
+                         res: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """I vs azimuth in a band the user picks: chosen 2theta +/- half_width_deg, NOT
+    re-centred on a peak, so every peak inside the band (nearby rings, spots a little
+    off the ring) is counted. Integrated intensity per 1-degree bin, background from
+    just outside the band (measured peaks there are left out of it); I1/I2/TI as for
+    texture_rings. Rows have the texture_rings shape so the same figure/CSV is used;
+    'nearby' lists the measured peaks inside the band."""
+    sigma_px = PC.pixel_noise(img, valid)
+
+    def r_of(t):
+        return lsd_um * math.tan(math.radians(t)) / px_um
+
+    def tth(r):
+        return math.degrees(math.atan(r * px_um / lsd_um))
+
+    peaks = (res or {}).get("texture_peaks") or []
+    rows = []
+    for t0 in parse_two_theta_list(two_theta_deg):
+        lo, hi = t0 - half_width_deg, t0 + half_width_deg
+        r0 = 0.5 * (r_of(lo) + r_of(hi))
+        hw = 0.5 * (r_of(hi) - r_of(lo))
+        inside = [q for q in peaks if lo <= q["two_theta_deg"] <= hi]
+        outside = [(q["centre_px"], 1.5 * q["fwhm_px"]) for q in peaks if q not in inside]
+        t = ring_texture(img, R, eta, valid, r0, hw, exclude=outside, pixel_sigma=sigma_px,
+                         recentre=False)
+        top = max([q["height"] for q in inside] or [1.0])
+
+        def name(q):
+            a = q.get("assigned") or []
+            return "/".join(f"{x['phase']} {x['hkl']}" for x in a) or "unidentified"
+        near = [{"ring": f"{name(q)} ({q['two_theta_deg']:.3f}°)",
+                 "percent_of_this_ring": round(100 * q["height"] / top, 1)}
+                for q in sorted(inside, key=lambda q: -q["height"])]
+        main = max(inside, key=lambda q: q["height"]) if inside else None
+        phase = ((main.get("assigned") or [{}])[0].get("phase") if main else None) or "chosen 2θ"
+        label = f"2θ {t0:.3f}° ± {half_width_deg:.3f}°"
+        if "I1_integrated" not in t:
+            rows.append({"phase": phase, "hkl": "", "ring": label, "title": label,
+                         "two_theta_deg": t0, "window": t.get("window"), "nearby": near,
+                         "unmeasurable": t.get("reason") or t.get("texture_class")})
+            continue
+        rows.append({"phase": phase, "hkl": "", "ring": label,
+                     "title": label + (f"  (peaks inside: {name(main)}"
+                                       + (f" +{len(inside) - 1}" if len(inside) > 1 else "") + ")"
+                                       if main else "  (no measured peak inside)"),
+                     "two_theta_deg": t0, "peak_height": main["height"] if main else None,
+                     "relative_height": 1.0, "window": t.get("window"),
+                     "window_two_theta_deg": [round(lo, 4), round(hi, 4)],
+                     "I1": t["I1_integrated"], "I2": t["I2_integrated"],
+                     "I1_eta_deg": t.get("I1_eta_deg"), "I2_eta_deg": t.get("I2_eta_deg"),
+                     "I1_1deg": t.get("I1_1deg"), "I2_1deg": t.get("I2_1deg"),
+                     "I1_1deg_eta_deg": t.get("I1_1deg_eta_deg"),
+                     "I2_1deg_eta_deg": t.get("I2_1deg_eta_deg"),
+                     "texture_index": t.get("texture_index"),
+                     "texture_index_lower_limit": t.get("texture_index_lower_limit"),
+                     "lattice_offset_percent": None, "texture_class": t.get("texture_class"),
+                     "nearby": near, "_m": {"texture": t}})
+    return rows
+
+
 TEXTURE_RINGS_PER_PHASE = 3
 OWN_RING_SHARE = 0.8      # a ring is a phase's own when the fit gives it this share
 
@@ -1309,7 +1396,9 @@ def texture_rings(res: Dict[str, Any], per_phase: int = TEXTURE_RINGS_PER_PHASE)
     return out
 
 
-def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[str, Any]:
+def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "",
+                         rows: Optional[List[Dict[str, Any]]] = None,
+                         stem: str = "texture_rings") -> Dict[str, Any]:
     """Texture per phase, the way it is measured: the full-360 pattern with each
     ring's integration window shaded (measured peak +/- FWHM), then one row per
     phase with I vs azimuth of its own rings -- integrated intensity in 1-degree
@@ -1317,11 +1406,13 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
     I2 = its maximum (marked), TI = I2/I1. CSV of the numbers."""
     import csv
     import os
-    rows = texture_rings(res)
+    selected = rows is not None
+    skipped = [q for q in (rows or []) if "I1" not in q]
+    rows = [q for q in rows if "I1" in q] if selected else texture_rings(res)
     if not rows:
-        return {}
+        return {"skipped": skipped} if skipped else {}
     os.makedirs(fdir, exist_ok=True)
-    csv_path = os.path.join(fdir, "texture_rings.csv")
+    csv_path = os.path.join(fdir, f"{stem}.csv")
     with open(csv_path, "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["phase", "ring", "two_theta_deg", "window_centre_px", "window_half_width_px",
@@ -1342,7 +1433,8 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
                         (round(q["I2_1deg"] / q["I1_1deg"], 3)
                          if q.get("I1_1deg") and q["I1_1deg"] > 0 else None)])
     # The integrated intensity in every 1-degree bin, one column per peak.
-    prof_path = os.path.join(fdir, "texture_1deg_bins.csv")
+    prof_path = os.path.join(fdir, "texture_1deg_bins.csv" if stem == "texture_rings"
+                             else f"{stem}_1deg_bins.csv")
     cols = []
     for q in rows:
         t = (q.get("_m") or {}).get("texture") or {}
@@ -1378,8 +1470,9 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
                               hspace=0.8, wspace=0.3)
         axt = fig.add_subplot(gs[1, :])
         axt.axis("off")
-        axt.text(0.0, 0.5, f"2. At each peak: intensity integrated over the window, in 1° azimuthal bins "
-                 f"(grey); black = {TI_AVERAGE_DEG:g}° running average; I1 / I2 = its min / max; "
+        axt.text(0.0, 0.5, f"2. At each peak: intensity integrated over the window, in 1° azimuthal bins"
+                 + ("; I1 / I2 = their min / max (no smoothing); " if TI_AVERAGE_DEG <= 1 else
+                    f"(grey); black = {TI_AVERAGE_DEG:g}° running average; I1 / I2 = its min / max; ") + 
                  "TI = I2/I1 (1 = random powder).", fontsize=8.5, va="center")
         ax0 = fig.add_subplot(gs[0, :])
         pr = res.get("_profile")
@@ -1401,8 +1494,9 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
             ax0.set_xlabel("2θ (deg)", fontsize=8)
             ax0.set_ylabel("full 360° intensity\n(background removed)", fontsize=7.5)
             ax0.tick_params(labelsize=7)
-        ax0.set_title("1. Full 360° pattern: peaks found here; shaded = integration window "
-                      "(peak ± FWHM)", loc="left", fontsize=8.5, pad=34)
+        ax0.set_title("1. Full 360° pattern: shaded = integration window " +
+                      ("(chosen 2θ ± chosen half-width; every peak inside is counted)" if selected
+                       else "(peak ± FWHM)"), loc="left", fontsize=8.5, pad=34)
         centres = np.array([-180.0 + (k + 0.5) * 360.0 / TEX_BINS for k in range(TEX_BINS)])
         for r_i, n in enumerate(phases):
             mine = [q for q in rows if q["phase"] == n]
@@ -1417,24 +1511,31 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
                 y = np.array([np.nan if v is None else v for v in t["profile"]]) * mb
                 run = np.array(t["running_profile"]) * mb
                 scale = 10 ** int(np.floor(np.log10(max(np.nanmax(np.abs(y)), 1e-30))))
-                ax.plot(centres, y / scale, lw=0.5, color="0.6", label="1° bins")
-                ax.plot(centres, run / scale, lw=1.3, color="black", label=f"{TI_AVERAGE_DEG:g}° average")
+                if TI_AVERAGE_DEG <= 1:
+                    ax.plot(centres, y / scale, lw=0.8, color="black", label="1° bins")
+                else:
+                    ax.plot(centres, y / scale, lw=0.5, color="0.6", label="1° bins")
+                    ax.plot(centres, run / scale, lw=1.3, color="black",
+                            label=f"{TI_AVERAGE_DEG:g}° average")
                 ax.axhline(q["I2"] / scale, color="#b03a2e", lw=0.8, ls="--")
                 ax.axhline(q["I1"] / scale, color="#2e6fa0", lw=0.8, ls="--")
                 ax.text(181, q["I2"] / scale, " I2", color="#b03a2e", fontsize=7, va="center")
                 ax.text(181, q["I1"] / scale, " I1", color="#2e6fa0", fontsize=7, va="center")
                 ax.set_xlim(-180, 180)
+                lo_, hi_ = ax.get_ylim()
+                ax.set_ylim(lo_, hi_ + 0.22 * (hi_ - lo_))     # room for the label above I2
                 ax.set_xticks(range(-180, 181, 90))
                 ax.tick_params(labelsize=7)
                 ax.set_xlabel("azimuth η (deg)", fontsize=7.5)
                 ax.set_ylabel(f"integrated I per 1°  (×10^{int(np.log10(scale))})", fontsize=7)
-                ax.set_title(f"{'unidentified peak' if n == '?' else n + ' ' + q['hkl']}  (2θ {q['two_theta_deg']:.2f}°)\n"
+                ax.set_title(((q["title"] + "\n") if q.get("title") else
+                              f"{'unidentified peak' if n == '?' else n + ' ' + q['hkl']}  (2θ {q['two_theta_deg']:.2f}°)\n")
                              + (f"TI = I2/I1 = {q['texture_index']:.2f}" if q["texture_index"] is not None
                               else f"I1 at noise level: TI > {q['texture_index_lower_limit']:.1f}"),
                              loc="left", fontsize=8,
                              color=colors[n])
                 if q["nearby"]:
-                    ax.text(0.01, 0.97, "nearby: " + "; ".join(
+                    ax.text(0.01, 0.97, ("inside: " if selected else "nearby: ") + "; ".join(
                         f"{o['ring'].split(' (')[0]} {o['percent_of_this_ring']:.0f}%"
                         for o in q["nearby"][:3]), transform=ax.transAxes, fontsize=6, va="top",
                         color="0.3")
@@ -1442,7 +1543,7 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
                     ax.legend(fontsize=6, frameon=False, loc="upper right")
         if title:
             fig.suptitle(title, fontsize=9, x=0.01, ha="left", y=1.01)
-        base = os.path.join(fdir, "texture_rings")
+        base = os.path.join(fdir, stem)
         for ext, kw in (("pdf", {}), ("png", {"dpi": 300}), ("svg", {"format": "svg"})):
             fig.savefig(f"{base}.{ext}", bbox_inches="tight", **kw)
         plt.close(fig)
@@ -1452,6 +1553,8 @@ def write_texture_figure(res: Dict[str, Any], fdir: str, title: str = "") -> Dic
         out["figure_traceback"] = _tb.format_exc()[-1200:]
         out["figure_error"] = f"{type(exc).__name__}: {exc}"
     out["rings"] = [{k: v for k, v in q.items() if k != "_m"} for q in rows]
+    if skipped:
+        out["skipped"] = skipped
     return out
 
 
@@ -1604,8 +1707,8 @@ def write_azimuthal_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> 
 
 
 def _texture_index(rings) -> Optional[float]:
-    """J. Almer's texture index for a phase: I2/I1 (max/min of the 10-degree
-    running average of the integrated intensity in 1-degree bins) on its strongest
+    """J. Almer's texture index for a phase: I2/I1 (max/min of the integrated
+    intensity in 1-degree bins, see TI_AVERAGE_DEG) on its strongest
     measurable ring (1 = random powder)."""
     best = None
     for m in rings:
@@ -1864,7 +1967,7 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str,
                     f"</tr></thead><tbody>{tx_rows}</tbody></table></div>") if tx_rows else ""
         for key, cap in (("texture_outputs", "Texture per phase: window from the full 360° pattern "
                           "(peak ± FWHM), integrated intensity in 1° azimuthal bins, I1/I2 = min/max "
-                          "of the 10° running average, TI = I2/I1"),
+                          f"of {_avg_text()}, TI = I2/I1"),
                          ("fit_outputs", "Whole-pattern fit (full 360° integration)"),
                          ("ring_comparison_outputs", "Main, medium and faint ring of each phase: "
                           "I vs azimuth and the fraction each ring gives")):
@@ -1875,9 +1978,31 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str,
         finds = "".join(f"<li>{html.escape(f)}</li>" for f in r.get("findings", []))
         tex_fig = figs[0] if (r.get("texture_outputs") or {}).get("figure_png") else ""
         rest = figs[1:] if tex_fig else figs
+        so = r.get("texture_selected_outputs") or {}
+        sel_html = ""
+        if so.get("figure_png") or so.get("rings"):
+            src = img(so.get("figure_png") or "")
+            sel_rows = "".join(
+                "<tr><td>%s</td><td class='num'>%.3g (η %s°)</td><td class='num'>%.3g (η %s°)</td>"
+                "<td class='num'><b>%s</b></td><td>%s</td></tr>" % (
+                    html.escape(q["ring"]), q["I1"], q["I1_eta_deg"], q["I2"], q["I2_eta_deg"],
+                    (f"{q['texture_index']:.2f}" if q["texture_index"] is not None
+                     else f"&gt; {q['texture_index_lower_limit']:.1f}"),
+                    html.escape("; ".join(o["ring"] for o in q["nearby"]) or "none measured"))
+                for q in so.get("rings", []))
+            sel_html = ("<h3>Texture at chosen 2θ</h3><p class='meta'>Each band is the chosen 2θ ± the "
+                        "chosen half-width, not moved to a peak: every peak inside is counted. "
+                        f"Integrated intensity in 1° azimuth bins; I1/I2 = min/max of {_avg_text()}; "
+                        "TI = I2/I1.</p>"
+                        + (f"<figure><img src='{src}' alt='texture at chosen 2θ'></figure>" if src else "")
+                        + ("<div class='wrap'><table><thead><tr><th>band</th><th>I1 (min)</th>"
+                           "<th>I2 (max)</th><th>TI = I2/I1</th><th>measured peaks inside</th></tr>"
+                           f"</thead><tbody>{sel_rows}</tbody></table></div>" if sel_rows else ""))
         sections.append(
             f"<section><h2>{html.escape(name)}</h2>"
-            "<h3>Texture</h3>" + (tex_fig + tx_table if tex_fig else "<p class='meta'>no texture figure</p>")
+            + sel_html
+            + "<h3>Texture" + (" per phase (peak ± FWHM)" if sel_html else "") + "</h3>"
+            + (tex_fig + tx_table if tex_fig else "<p class='meta'>no texture figure</p>")
             + "<details><summary>Phase fractions: whole-pattern fit and ring-by-ring check</summary>"
             + "".join(rest) + cmp_table + "</details>"
             + (f"<details><summary>Findings ({len(r.get('findings', []))})</summary>"
@@ -1912,7 +2037,7 @@ h3{{font-size:15px;margin:14px 0 4px}} details{{margin:10px 0}} summary{{cursor:
 <p class="meta">{len(per_file)} file(s) · written {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
 <p>How to read: for each sample, peaks are found in the full 360° pattern; each peak is assigned to a
 phase; intensity is integrated over the peak ± FWHM in 1° azimuthal bins; I1 and I2 are the minimum and
-maximum of the 10° running average and TI = I2/I1 (1 = random powder). Fractions are secondary and
+maximum of {_avg_text()} and TI = I2/I1 (1 = random powder). Fractions are secondary and
 folded away under each sample.</p>
 {''.join(sections)}
 <details><summary>All samples: phase fractions</summary>{heat_fig}
@@ -1961,7 +2086,9 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                  dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                  data_loc: str = "exchange/data", geometry_runner=None,
                  dark_location: str = "auto", ignore_detector_position: bool = False,
-                 mask_file: str = "", lattice_tolerance: float = LATTICE_TOLERANCE) -> Dict[str, Any]:
+                 mask_file: str = "", lattice_tolerance: float = LATTICE_TOLERANCE,
+                 texture_two_theta="",
+                 texture_half_width_deg: float = TEXTURE_SELECTED_HALF_WIDTH_DEG) -> Dict[str, Any]:
     """Fractions for each frame file, one JSON per file and one CSV table for all.
     ``dark_location``: the dark is this dataset inside each image file
     (Varex: exchange/data_dark), so every file uses its own. A file taken with the
@@ -2008,6 +2135,14 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             res["ring_comparison_outputs"] = write_ring_comparison(res, fdir, title=os.path.basename(f))
             res["ring_cluster_outputs"] = write_ring_clusters(res, fdir, title=os.path.basename(f))
             res["texture_outputs"] = write_texture_figure(res, fdir, title=os.path.basename(f))
+            if parse_two_theta_list(texture_two_theta):
+                sel_rows = texture_at_two_theta(
+                    fr["img"], fr["R"], fr["eta"], fr["valid"], texture_two_theta,
+                    lsd_um=fr["lsd_um"], px_um=fr["px_um"],
+                    half_width_deg=float(texture_half_width_deg), res=res)
+                res["texture_selected_outputs"] = write_texture_figure(
+                    res, fdir, title=os.path.basename(f) + "  (chosen 2θ bands)",
+                    rows=sel_rows, stem="texture_selected")
         except Exception as exc:
             res = {"image_file": f, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
         res.pop("_profile", None)

@@ -231,9 +231,39 @@ def test_window_is_measured_peak_plus_minus_fwhm_and_ti_is_max_over_min():
     assert abs(w["fwhm_px"] - 2.355 * 1.2) < 0.4
     t = PF.ring_texture(img, R, eta, valid, R0 + 1.5, 4.0, pixel_sigma=1.0)
     assert t["window"]["fwhm_px"] is not None and abs(t["window"]["centre_px"] - R0) < 0.3
-    # 10-degree average of 1 +/- 0.6 cos(2 eta): I2/I1 close to 1.6/0.4 = 4
+    # raw 1-degree bins (no smoothing, the default): 1 +/- 0.6 cos(2 eta) gives
+    # I2/I1 near 1.6/0.4 = 4, a little above it from bin noise
+    assert 3.5 < t["texture_index"] < 6.5
+    assert abs(t["I1_integrated"] - t["I1_1deg"]) < 1e-6 * abs(t["I1_1deg"]) + 1e-9
+    assert abs(t["I2_eta_deg"]) < 10 or abs(abs(t["I2_eta_deg"]) - 180) < 10
+
+
+def test_optional_running_average_is_closer_to_the_smooth_ratio(monkeypatch):
+    img, R, eta, valid = _ring(lambda e: 1.0 + 0.6 * np.cos(np.radians(2 * e)))
+    monkeypatch.setattr(PF, "TI_AVERAGE_DEG", 10.0)
+    t = PF.ring_texture(img, R, eta, valid, R0, 4.0, pixel_sigma=1.0)
     assert 3.3 < t["texture_index"] < 4.3
-    assert abs(t["I2_eta_deg"]) < 8 or abs(abs(t["I2_eta_deg"]) - 180) < 8
+
+
+def test_texture_at_chosen_two_theta_counts_every_peak_in_the_band(tmp_path):
+    img, R, eta, valid = _ring(lambda e: 1.0 + 0.6 * np.cos(np.radians(2 * e)))
+    lsd, px = 1.0e6, 150.0
+    tth0 = np.degrees(np.arctan(R0 * px / lsd))
+    res = {"texture_peaks": [{"two_theta_deg": round(float(tth0), 4), "centre_px": R0,
+                              "fwhm_px": 2.8, "height": 50.0,
+                              "assigned": [{"phase": "A", "hkl": "110"}]}]}
+    rows = PF.texture_at_two_theta(img, R, eta, valid, f"{tth0:.4f}", lsd_um=lsd, px_um=px,
+                                   half_width_deg=0.05, res=res)
+    assert len(rows) == 1 and rows[0]["phase"] == "A"
+    assert rows[0]["window"]["rule"].startswith("chosen 2theta")
+    assert abs(rows[0]["window"]["centre_px"] - R0) < 0.5      # not moved to the peak fit
+    assert rows[0]["nearby"][0]["ring"].startswith("A 110")
+    assert 3.5 < rows[0]["texture_index"] < 6.5
+    out = PF.write_texture_figure(res, str(tmp_path), rows=rows, stem="texture_selected")
+    assert "figure_error" not in out, out.get("figure_traceback")
+    for k in ("csv", "bins_csv", "figure_png", "figure_svg"):
+        assert (tmp_path / out[k].split("/")[-1]).exists()
+    assert PF.parse_two_theta_list("5.7, 8.1 9.9") == [5.7, 8.1, 9.9]
 
 
 def test_texture_figure_from_measured_peaks(tmp_path):

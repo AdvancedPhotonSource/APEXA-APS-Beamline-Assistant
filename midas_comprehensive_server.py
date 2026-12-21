@@ -10774,6 +10774,8 @@ async def estimate_phase_fractions(
     ignore_detector_position: bool = False,
     mask_file: str = "",
     lattice_tolerance: float = 0.005,
+    texture_two_theta: str = "",
+    texture_half_width_deg: float = 0.05,
 ) -> str:
     """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
     one or many calibrated frames (each sample's frame) in ONE call.
@@ -10820,6 +10822,14 @@ async def estimate_phase_fractions(
             do NOT copy the parameter file to add a MaskFile line -- a copy loses
             the ImTransOpt recorded beside the original. Empty: the parameter
             file's MaskFile line if any.
+        texture_two_theta: 2theta values (deg, e.g. "5.71, 8.08, 9.90") at which to
+            measure texture in a band the user chooses: 2theta +/- texture_half_width_deg,
+            NOT moved to a peak, so every peak inside (nearby rings, spots slightly off
+            the ring) is counted. Integrated intensity in 1-degree azimuth bins,
+            I1/I2/TI as for the per-phase texture. Writes texture_selected.{png,pdf,svg,
+            csv} + texture_selected_1deg_bins.csv; shown first in the report.
+        texture_half_width_deg: half-width of each chosen band in 2theta (deg).
+            Default 0.05 (about 6 detector pixels at 1 m, 150 um pixels).
         lattice_tolerance: how far (fraction) one phase's ring positions may move
             from the common scale (sample-detector distance), which is fitted on the
             best-aligned phase. Default 0.005. Wider lets a dense minor-phase pattern
@@ -10878,7 +10888,9 @@ async def estimate_phase_fractions(
             frame_count=int(frame_count), geometry_runner=run_geometry,
             ignore_detector_position=bool(ignore_detector_position),
             mask_file=str(Path(mask_file).expanduser()) if mask_file else "",
-            lattice_tolerance=float(lattice_tolerance))
+            lattice_tolerance=float(lattice_tolerance),
+            texture_two_theta=texture_two_theta or "",
+            texture_half_width_deg=float(texture_half_width_deg))
         out_files = []
         for r in res["files"]:
             if r.get("status") == "error":
@@ -10897,6 +10909,9 @@ async def estimate_phase_fractions(
                 "ring_comparison_figure": r.get("ring_comparison_outputs"),
                 "texture_figure": {k: v for k, v in (r.get("texture_outputs") or {}).items() if k != "rings"},
                 "texture_rings": (r.get("texture_outputs") or {}).get("rings"),
+                "texture_selected_figure": {k: v for k, v in (r.get("texture_selected_outputs") or {}).items()
+                                            if k not in ("rings",)},
+                "texture_selected": (r.get("texture_selected_outputs") or {}).get("rings"),
                 "ring_clusters_figure": r.get("ring_cluster_outputs"),
                 "ring_clusters": [{"strongest": c["strongest"], "others": c["others"]}
                                   for c in (r.get("ring_clusters") or [])[:10]],

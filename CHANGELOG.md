@@ -7,6 +7,19 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### Texture at a chosen 2θ band; I1/I2 from the 1° bins without smoothing (21 Dec 2026)
+
+- `estimate_phase_fractions(texture_two_theta="5.71, 8.08", texture_half_width_deg=0.05)`:
+  I vs azimuth in a band the user picks (2θ ± half-width), not moved to a fitted peak, so
+  every peak inside it is counted (J. Almer). Background from just outside the band, with
+  measured peaks there left out. Writes `texture_selected.{png,pdf,svg,csv}` and
+  `texture_selected_1deg_bins.csv`; shown first in the report.
+- I1/I2 are now the min/max of the integrated intensity in the **1° bins themselves**
+  (`TI_AVERAGE_DEG = 1`); the 10° running average smoothed away what was asked for. A
+  minimum at noise level still gives TI as a lower limit.
+- Sample 2 (mpe_dec26): Fe 110/200/211 TI = 72/146/12 at ±0.05°, within ~10% for bands
+  ±0.02° to ±0.2°; Cr23C6 and TiC only lower limits (some 1° directions hold no grain).
+
 ### Darks, lattice offset in classification, per-degree texture numbers, stale-code warning (21 Dec 2026)
 
 - **Blank darks are no longer used silently.** At 1-ID the Varex writes an all-zero
