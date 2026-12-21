@@ -51,38 +51,55 @@ def _beamtime(tmp_path, n_new=12):
     return d, log
 
 
-def test_macro_segments_follow_commands_not_comments(tmp_path):
+def test_macro_context_follows_commands_not_comments(tmp_path):
     d, _ = _beamtime(tmp_path)
-    segs = L.macro_segments(str(d / "sample_feng.mac"))
-    by = {s["name"]: s for s in segs}
-    assert by["sam12_ramp440"]["set_rate_C_min"] == 5.5 and by["sam12_ramp440"]["set_limit_C"] == 440
-    assert by["sam12_ramp490"]["set_limit_C"] == 470 and by["sam12_ramp490"]["points"] == 222
-    assert by["sam11_ramp480"]["points"] == 281                 # "81+200"
-    cur, nxt = L._segment_for("sam12_ramp490", segs)
-    assert nxt["name"] == "sam12_ramptoRT"
-    assert L._segment_for("sam12_ramptoRT", segs)[1] is None   # never crosses into another def
+    lines = L.macro_lines(str(d / "sample_feng.mac"))
+    cur, nxt = L.macro_context(lines, "sam12_ramp490")
+    assert cur["puts"]["6bma1:ci94:setLimit"] == "470"          # the command, not the 490 comment
+    assert L._scan_points("motor_cam", cur["tokens"][1:]) == 222
+    assert nxt["tokens"][1] == "sam12_ramptoRT"
+    assert L.macro_context(lines, "sam12_ramptoRT")[1] is None  # never crosses into another def
+    c11, _ = L.macro_context(lines, "sam11_ramp480")
+    assert L._scan_points("motor_cam", c11["tokens"][1:]) == 281   # "81+200"
+    assert L._scan_points("ascan", ["th", "0", "1", "20", "1"]) == 21
 
 
-def test_render_reports_newest_run_furnace_and_segment(tmp_path, monkeypatch):
+def test_render_reports_newest_run_logs_and_macro(tmp_path, monkeypatch):
     d, log = _beamtime(tmp_path)
     monkeypatch.setenv("APEXA_LIVE_DATA_DIR", str(d))
-    monkeypatch.setenv("APEXA_LIVE_TEMPERATURE_LOG", str(log))
+    monkeypatch.setenv("APEXA_LIVE_LOGS", str(log))
+    monkeypatch.setenv("APEXA_LIVE_EXCLUDE", "align*")
     txt = L.render()
-    assert "Newest run: sam12_ramp490 — 12 scans" in txt and "ACQUIRING" in txt
-    assert "Earlier run: sam12_ramp440 — 72 scans" in txt and "sam12_ramp440.xy" in txt
+    assert "Newest run: sam12_ramp490 — 12 data files (highest number 12" in txt and "ACQUIRING" in txt
+    assert "Earlier run: sam12_ramp440 — 73 data files" in txt and "sam12_ramp440.xy" in txt
     assert "align_sam12" not in txt
-    assert "432 °C, setLimit 470 °C, setRate 2 °C/min, status Heating" in txt
-    assert "setLimit 470 °C, 222 scans planned (12/222 done)" in txt
-    assert "Next in macro: sam12_ramptoRT" in txt
+    assert "ci94_temp_C=432, setLimit_C=470, setRate_C_per_min=2, status=Heating" in txt
+    assert "`motor_cam sam12_ramp490 yr -1.61 -1.61 222 60 0`" in txt
+    assert "setRate=2, setLimit=470" in txt and "12/222 points done" in txt
+    assert "Next scan in macro" in txt and "setRate=55, setLimit=25" in txt
     assert "sam12_ramp440 → sam12_ramp490 → sam12_ramptoRT" in txt
 
+
+def test_generic_layouts_h5_files_and_unknown_scans(tmp_path, monkeypatch):
+    d = tmp_path / "hedm"; d.mkdir()
+    for i in range(1, 6):
+        (d / f"Ti7_{i:06d}.ge5").write_text("x")              # loose GE frames, no sub-folders
+    (d / "notes.txt").write_text("x")                          # not data
+    run = d / "scan_0042"; run.mkdir()
+    (run / "scan_0042_master.h5").write_text("x")
+    (d / "custom.mac").write_text("def go '{\n\tmyscan scan_0042 7 1\n}'\n")
+    monkeypatch.setenv("APEXA_LIVE_DATA_DIR", str(d))
+    txt = L.render()
+    assert "scan_0042" in txt and "notes.txt" not in txt
+    assert "Ti7*.ge5 in the data folder — 5" in txt and "highest number 5" in txt
+    assert "`myscan scan_0042 7 1`" in txt and "points done" not in txt   # unknown scan: verbatim only
 
 def test_stale_log_is_called_out(tmp_path, monkeypatch):
     d, log = _beamtime(tmp_path)
     old = int(time.time()) - 3600
     log.write_text("epoch_s,ci94_temp_C\n" f"{old},480\n")
     monkeypatch.setenv("APEXA_LIVE_DATA_DIR", str(d))
-    monkeypatch.setenv("APEXA_LIVE_TEMPERATURE_LOG", str(log))
+    monkeypatch.setenv("APEXA_LIVE_LOGS", str(log))
     assert "LOG IS 60 MIN OLD" in L.render()
 
 
