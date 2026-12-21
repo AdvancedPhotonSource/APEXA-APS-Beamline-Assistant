@@ -1217,7 +1217,107 @@ def write_fit_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[s
     return out
 
 
-def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optional[str]:
+def write_summary_heatmap(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Dict[str, Any]:
+    """Samples x phases at a glance: colour = volume fraction (log scale, so a 0.5 %
+    precipitate is visible next to a 95 % matrix), each cell annotated with
+    fraction +/- sigma and the phase's texture index TI; a phase not detected
+    shows its 3-sigma upper limit in grey; a refused or failed file says so.
+    Phases are ordered by their largest fraction over the files. CSV of the same."""
+    import csv
+    import os
+    ok = [r for r in per_file if r.get("status") != "error" and r.get("phases")]
+    names: Dict[str, float] = {}
+    for r in ok:
+        for p in r["phases"]:
+            v = p.get("volume_fraction") if p.get("detected") else 0.0
+            names[p["name"]] = max(names.get(p["name"], 0.0), v or 0.0)
+    phases = sorted(names, key=lambda n: -names[n])
+    if not phases:
+        return {}
+    os.makedirs(out_dir, exist_ok=True)
+    rows = [(os.path.basename(r.get("image_file", "?")).split(".")[0], r) for r in per_file]
+    csv_path = os.path.join(out_dir, "summary_heatmap.csv")
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["file", "phase", "detected", "volume_fraction", "volume_fraction_sigma",
+                    "upper_3sigma", "texture_index", "texture", "file_status"])
+        for lab, r in rows:
+            by = {p["name"]: p for p in r.get("phases") or []}
+            for n in phases:
+                p = by.get(n, {})
+                w.writerow([lab, n, p.get("detected"), p.get("volume_fraction"),
+                            p.get("volume_fraction_sigma"), p.get("volume_fraction_upper_3sigma"),
+                            p.get("texture_index"), (p.get("texture") or {}).get("summary"),
+                            "error: " + str(r.get("error", "")) if r.get("status") == "error" else "ok"])
+    out = {"csv": csv_path}
+    try:
+        import logging
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
+        import matplotlib
+        matplotlib.use("Agg")
+        matplotlib.rcParams["svg.fonttype"] = "none"
+        matplotlib.rcParams["pdf.fonttype"] = 42
+        import matplotlib.pyplot as plt
+        from matplotlib.colors import LogNorm
+        lo, hi = 1e-3, 1.0
+        vals = np.full((len(rows), len(phases)), np.nan)
+        for i, (_, r) in enumerate(rows):
+            by = {p["name"]: p for p in r.get("phases") or []}
+            for j, n in enumerate(phases):
+                p = by.get(n)
+                if p and p.get("detected") and p.get("volume_fraction"):
+                    vals[i, j] = min(hi, max(lo, p["volume_fraction"]))
+        fig, ax = plt.subplots(figsize=(1.0 + 1.25 * len(phases), 0.9 + 0.55 * len(rows)))
+        cmap = matplotlib.colormaps["viridis"].copy()
+        cmap.set_bad("#f2f2f2")
+        im = ax.imshow(np.ma.masked_invalid(vals), cmap=cmap, norm=LogNorm(lo, hi), aspect="auto")
+        for i, (_, r) in enumerate(rows):
+            by = {p["name"]: p for p in r.get("phases") or []}
+            if r.get("status") == "error":
+                ax.text((len(phases) - 1) / 2, i, "refused: detector moved" if r.get("detector_position", {})
+                        .get("status") == "mismatch" else "failed", ha="center", va="center",
+                        fontsize=7, color="#b03a2e")
+                continue
+            for j, n in enumerate(phases):
+                p = by.get(n)
+                if not p:
+                    continue
+                if p.get("detected"):
+                    ti = p.get("texture_index")
+                    txt = (f"{100 * p['volume_fraction']:.2g} ± {100 * (p['volume_fraction_sigma'] or 0):.1g}%"
+                           + ("" if ti is None else f"\nTI {ti:.2f}"))
+                    dark = np.isfinite(vals[i, j]) and vals[i, j] < 0.1
+                    ax.text(j, i, txt, ha="center", va="center", fontsize=6.5,
+                            color="white" if dark else "black")
+                else:
+                    ub = p.get("volume_fraction_upper_3sigma")
+                    ax.text(j, i, f"< {100 * ub:.2g}%" if ub is not None else "n.d.",
+                            ha="center", va="center", fontsize=6.5, color="0.45")
+        ax.set_xticks(range(len(phases)))
+        ax.set_xticklabels(phases, rotation=30, ha="right", fontsize=7.5)
+        ax.set_yticks(range(len(rows)))
+        ax.set_yticklabels([lab for lab, _ in rows], fontsize=7.5)
+        ax.tick_params(length=0)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+        cb.set_label("volume fraction (log scale)", fontsize=7.5)
+        cb.ax.tick_params(labelsize=7)
+        cb.ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{100 * v:g}%"))
+        ax.set_title("Phase volume fraction per file (grey: not detected, 3σ upper limit; "
+                     "TI = texture index I2/I1)", fontsize=8, loc="left")
+        base = os.path.join(out_dir, "summary_heatmap")
+        for ext, kw in (("pdf", {}), ("png", {"dpi": 300}), ("svg", {"format": "svg"})):
+            fig.savefig(f"{base}.{ext}", bbox_inches="tight", **kw)
+        plt.close(fig)
+        out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
+    except Exception as exc:
+        out["figure_error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
+def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str,
+                      heatmap: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """One self-contained HTML page for the batch: a summary table and, per file,
     the whole-pattern fit and the I-vs-azimuth figures (PNGs inlined, so the page
     works offline and can be mailed)."""
@@ -1304,6 +1404,10 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optio
             + "".join(figs) + cl_table + cmp_table
             + (f"<ul class='finds'>{finds}</ul>" if finds else "") + "</section>")
     assumptions = (per_file[0].get("assumptions") if per_file else None) or []
+    _hsrc = img(((heatmap or {}).get("figure_png")) or "")
+    heat_fig = (f"<figure><img src='{_hsrc}' alt='summary heatmap'><figcaption>All files at a "
+                "glance: volume fraction (colour, log scale), ± σ and texture index TI per phase; "
+                "grey = not detected (3σ upper limit)</figcaption></figure>") if _hsrc else ""
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phase fractions</title><style>
@@ -1326,6 +1430,7 @@ texture index = max/min of the smoothed intensity around the phase's strongest r
 <div class="wrap"><table><thead><tr><th>file</th><th>phase</th><th>ID</th><th>volume %</th>
 <th>texture index</th><th>class</th><th>I1/I2 vs random</th></tr></thead><tbody>
 {''.join(rows)}</tbody></table></div>
+{heat_fig}
 {''.join(sections)}
 <h2>Assumptions</h2><ul class="finds">{''.join(f'<li>{html.escape(a)}</li>' for a in assumptions)}</ul>
 </body></html>"""
@@ -1368,10 +1473,12 @@ embedded_dark = PC.embedded_dark
 def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, phases: str,
                  dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                  data_loc: str = "exchange/data", geometry_runner=None,
-                 dark_location: str = "auto") -> Dict[str, Any]:
+                 dark_location: str = "auto", ignore_detector_position: bool = False) -> Dict[str, Any]:
     """Fractions for each frame file, one JSON per file and one CSV table for all.
     ``dark_location``: the dark is this dataset inside each image file
-    (Varex: exchange/data_dark), so every file uses its own."""
+    (Varex: exchange/data_dark), so every file uses its own. A file taken with the
+    detector somewhere else than at calibration is refused (nothing run for it)
+    unless ``ignore_detector_position``."""
     import csv
     import json
     import os
@@ -1381,6 +1488,12 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
     for f in image_files:
         stem = os.path.basename(f).split(".")[0]
         fdir = os.path.join(out_dir, stem)
+        pos = PC.check_detector_position(f, param_file)
+        if pos["status"] == "mismatch" and not ignore_detector_position:
+            res = {"image_file": f, "status": "error", "nothing_was_run": True,
+                   "error": pos["message"], "detector_position": pos}
+            per_file.append(res)
+            continue
         try:
             dloc = embedded_dark(f, dark_location) if not dark_file else ""
             fr = PC.load_frame(f, param_file, fdir, dark_file=dark_file, skip_frame=skip_frame,
@@ -1393,7 +1506,10 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                        dark=(dark_file or (f"{dloc} inside the image file" if dloc
                                            else "none (no dark file, none inside the image)")),
                        frames={"skip": skip_frame, "count": frame_count or "all"},
-                       wavelength_A=fr["wavelength_A"])
+                       wavelength_A=fr["wavelength_A"], detector_position=pos)
+            if pos["status"] == "mismatch":
+                res.setdefault("findings", []).insert(
+                    0, "detector position check overridden: " + pos["message"])
             PC.cleanup_frame(fr, fdir)
             res["azimuthal_outputs"] = write_azimuthal_outputs(res, fdir, title=os.path.basename(f))
             res["fit_outputs"] = write_fit_outputs(res, fdir, title=os.path.basename(f))
@@ -1430,8 +1546,13 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             wr.writeheader()
             wr.writerows(rows)
     try:
-        report = write_html_report(per_file, out_dir)
+        heat = write_summary_heatmap(per_file, out_dir)
+    except Exception as exc:
+        heat = {"error": f"{type(exc).__name__}: {exc}"}
+    try:
+        report = write_html_report(per_file, out_dir, heatmap=heat)
     except Exception as exc:
         report = None
         per_file and per_file[0].setdefault("findings", []).append(f"report not written: {exc}")
-    return {"files": per_file, "table": table if rows else None, "rows": rows, "report": report}
+    return {"files": per_file, "table": table if rows else None, "rows": rows, "report": report,
+            "summary_heatmap": heat}

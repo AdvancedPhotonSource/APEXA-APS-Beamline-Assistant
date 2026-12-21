@@ -848,6 +848,98 @@ def calibration_transform(param_file: str) -> List[str]:
     return []
 
 
+# Detector stage positions recorded in the file (APS DMS: instrument/DMS/DetX, DetY,
+# DetZ in mm; also det_x, detector_distance, ...). Beamstop/shield motors are not
+# matched. Override with APEXA_DETECTOR_POSITION_KEYS (a regex on the dataset name).
+DETECTOR_POSITION_RE = r"(?i)^(det|detector)[_ ]?(x|y|z|dist|distance)$"
+DETECTOR_POSITION_TOL_MM = 0.5
+
+
+def detector_position(image_file: str) -> Dict[str, float]:
+    """Detector stage positions an HDF5 file recorded, {dataset path: value};
+    {} for a file that records none (GE, TIFF) or cannot be read."""
+    import os
+    import re
+    if not str(image_file).lower().endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+        return {}
+    pat = re.compile(os.environ.get("APEXA_DETECTOR_POSITION_KEYS") or DETECTOR_POSITION_RE)
+    out: Dict[str, float] = {}
+    try:
+        import h5py
+
+        def visit(name, obj):
+            if isinstance(obj, h5py.Dataset) and obj.size == 1 and pat.match(name.rsplit("/", 1)[-1]):
+                try:
+                    out[name] = float(np.asarray(obj[()]).ravel()[0])
+                except (TypeError, ValueError):
+                    pass
+        with h5py.File(image_file, "r") as fh:
+            fh.visititems(visit)
+    except Exception:
+        return {}
+    return out
+
+
+def calibration_image(param_file: str) -> str:
+    """The image a calibration parameter file was fitted on, from the calibration
+    manifest beside it (APEXA_calibration.json naming this file); "" if unknown."""
+    import json
+    import os
+    man = os.path.join(os.path.dirname(os.path.abspath(param_file)), "APEXA_calibration.json")
+    try:
+        with open(man) as fh:
+            d = json.load(fh)
+    except Exception:
+        return ""
+    names = {os.path.basename(str(d.get(k) or "")) for k in
+             ("refined_param_file", "calibrated_parameters_file")}
+    return str(d.get("image_file") or "") if os.path.basename(param_file) in names else ""
+
+
+def check_detector_position(image_file: str, param_file: str, *, calibration_file: str = "",
+                            tol_mm: Optional[float] = None) -> Dict[str, Any]:
+    """Was this image taken with the detector where the calibration was? A moved
+    detector (another distance, or shifted sideways for PDF) makes the calibration
+    wrong for it: rings land at other radii and every number after is off.
+    status: ok | mismatch | not_checked (with why)."""
+    import os
+    tol = float(os.environ.get("APEXA_DETECTOR_POSITION_TOL_MM") or
+                (DETECTOR_POSITION_TOL_MM if tol_mm is None else tol_mm))
+    cal = calibration_file or calibration_image(param_file)
+    out: Dict[str, Any] = {"calibration_image": cal or None, "tolerance_mm": tol}
+    if not cal:
+        return {**out, "status": "not_checked",
+                "message": "the calibration image is unknown (no APEXA_calibration.json beside "
+                           "the parameter file names it)"}
+    here, there = detector_position(image_file), detector_position(cal)
+    if not here or not there:
+        return {**out, "status": "not_checked",
+                "message": "no detector position recorded in " +
+                           ("this image" if not here else "the calibration image")}
+    by_name = {k.rsplit("/", 1)[-1]: v for k, v in there.items()}
+    diffs, compared = [], {}
+    for k, v in here.items():
+        c = there.get(k, by_name.get(k.rsplit("/", 1)[-1]))
+        if c is None:
+            continue
+        compared[k] = {"image": v, "calibration": c}
+        if abs(v - c) > tol:
+            diffs.append({"key": k, "image": v, "calibration": c, "delta": v - c})
+    out["compared"] = compared
+    if not compared:
+        return {**out, "status": "not_checked",
+                "message": "the image and the calibration record different position keys"}
+    if diffs:
+        return {**out, "status": "mismatch", "differences": diffs,
+                "message": "detector moved since the calibration: " + ", ".join(
+                    f"{d['key'].rsplit('/', 1)[-1]} {d['image']:.2f} here vs {d['calibration']:.2f} "
+                    f"at calibration" for d in diffs) +
+                "; calibrate on a calibrant taken at this position (or pass "
+                "ignore_detector_position=True if the motor reading is known to be wrong)"}
+    return {**out, "status": "ok",
+            "message": "same detector position as the calibration (within %.2g mm)" % tol}
+
+
 def _read_dataset_mean(path: str, loc: str, skip: int, count: int):
     import h5py
     with h5py.File(path, "r") as f:
@@ -951,9 +1043,13 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                 omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
                 sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
                 geometry_runner=None, keep_decompressed: bool = False,
-                dark_location: str = "auto") -> Dict[str, Any]:
+                dark_location: str = "auto", ignore_detector_position: bool = False) -> Dict[str, Any]:
     import json
     import os
+    pos = check_detector_position(image_file, param_file)
+    if pos["status"] == "mismatch" and not ignore_detector_position:
+        return {"status": "error", "nothing_was_run": True, "image_file": image_file,
+                "error": pos["message"], "detector_position": pos}
     dloc = embedded_dark(image_file, dark_location) if not dark_file else ""
     fr = load_frame(image_file, param_file, out_dir, dark_file=dark_file, skip_frame=skip_frame,
                     frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner,
@@ -967,6 +1063,7 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                    thickness_um=thickness_um, omega_range_deg=omega_range_deg,
                    acceptance_deg=acceptance_deg, sample_width_um=sample_width_um)
     res.update(image_file=image_file, param_file=param_file, geometry=geometry_note, dark=fr["dark"],
+               detector_position=pos,
                frames={"skip": skip_frame, "count": frame_count or "all"},
                wavelength_A=wl, lsd_um=lsd, px_um=px,
                # the measurement as given, so a later check (forward-model
@@ -974,6 +1071,8 @@ def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str =
                measurement={"beam_um": list(beam_um), "thickness_um": thickness_um,
                             "sample_width_um": sample_width_um,
                             "omega_range_deg": omega_range_deg, "acceptance_deg": acceptance_deg})
+    if pos["status"] == "mismatch":
+        res.setdefault("findings", []).insert(0, "detector position check overridden: " + pos["message"])
     # arrays for the report: preview, cake, radial profile, ring profiles
     step = max(1, img.shape[0] // 512)
     r_bins = np.arange(0, int(np.nanmax(R[valid])) + 2)

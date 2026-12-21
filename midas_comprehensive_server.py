@@ -10648,6 +10648,7 @@ async def classify_diffraction_pattern(
     acceptance_deg: float = -1.0,
     sample_width_um: float = 0.0,
     dark_location: str = "auto",
+    ignore_detector_position: bool = False,
 ) -> str:
     """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
 
@@ -10686,6 +10687,12 @@ async def classify_diffraction_pattern(
         acceptance_deg: angular acceptance (divergence + mosaic + energy spread) if
             measured; -1 = unknown (not guessed: still frames then give no grain
             size, rotations give a lower bound).
+        ignore_detector_position: the image's detector stage position (HDF5
+            DetX/DetY/DetZ) is compared with the calibration image's (named in
+            APEXA_calibration.json beside param_file); a moved detector (another
+            distance, or shifted sideways for PDF) is REFUSED because the
+            calibration does not hold there -- calibrate at that position. True
+            runs anyway (only when the motor reading is known to be wrong).
 
     Comparing several files: present all of them in ONE table (file, ring, class,
     spots, grain size or the reason there is none) from these results.
@@ -10710,9 +10717,11 @@ async def classify_diffraction_pattern(
             omega_range_deg=float(omega_range_deg),
             acceptance_deg=float(acceptance_deg) if float(acceptance_deg) >= 0 else None,
             sample_width_um=float(sample_width_um) or None,
-            geometry_runner=run_geometry)
+            geometry_runner=run_geometry, ignore_detector_position=bool(ignore_detector_position))
+        if res.get("status") == "error":
+            return format_result({"tool": "classify_diffraction_pattern", **res})
         brief = {k: res.get(k) for k in ("category", "recommendation", "geometry", "outputs",
-                                          "frames", "wavelength_A")}
+                                          "frames", "wavelength_A", "detector_position")}
         brief["phases"] = [{"name": p["name"], "class": p["class"],
                             "matched_rings": p.get("matched_rings"),
                             "grain_diameter_um_median": p.get("grain_diameter_um_median"),
@@ -10748,6 +10757,7 @@ async def estimate_phase_fractions(
     skip_frame: int = 0,
     frame_count: int = 1,
     dark_location: str = "auto",
+    ignore_detector_position: bool = False,
 ) -> str:
     """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
     one or many calibrated frames (each sample's frame) in ONE call.
@@ -10786,6 +10796,12 @@ async def estimate_phase_fractions(
             (default) uses exchange/data_dark or exchange/dark when present;
             "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames averaged per file (0 = all after skip).
+        ignore_detector_position: the image's detector stage position (HDF5
+            DetX/DetY/DetZ) is compared with the calibration image's (named in
+            APEXA_calibration.json beside param_file); a moved detector (another
+            distance, or shifted sideways for PDF) is REFUSED because the
+            calibration does not hold there -- calibrate at that position. True
+            runs anyway (only when the motor reading is known to be wrong).
     """
     try:
         import glob as _glob
@@ -10826,14 +10842,18 @@ async def estimate_phase_fractions(
             PF.run_on_files, files, str(Path(param_file).expanduser()), str(od),
             phases=phases, dark_file=dark_file, dark_location=dark_location or "auto",
             skip_frame=int(skip_frame),
-            frame_count=int(frame_count), geometry_runner=run_geometry)
+            frame_count=int(frame_count), geometry_runner=run_geometry,
+            ignore_detector_position=bool(ignore_detector_position))
         out_files = []
         for r in res["files"]:
             if r.get("status") == "error":
-                out_files.append({"file": r["image_file"], "status": "error", "error": r["error"]})
+                out_files.append({"file": r["image_file"], "status": "error", "error": r["error"],
+                                  **({"nothing_was_run": True} if r.get("nothing_was_run") else {})})
                 continue
             out_files.append({
                 "file": r["image_file"], "geometry": r.get("geometry"), "dark": r.get("dark"),
+                "detector_position": {k: (r.get("detector_position") or {}).get(k)
+                                      for k in ("status", "message")},
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "whole_pattern_fit": r.get("fit_outputs"),
@@ -10869,6 +10889,7 @@ async def estimate_phase_fractions(
                               "status": "success" if not n_err else ("warning" if n_err < len(out_files) else "error"),
                               "files": out_files, "table": res.get("table"),
                               "report": res.get("report"),
+                              "summary_heatmap": res.get("summary_heatmap"),
                               "assumptions": (res["files"][0].get("assumptions") if res["files"] else None),
                               "note": "Present one table: file x phase (volume fraction +/- sigma, or "
                                       "the upper limit when not detected) and its texture class, "

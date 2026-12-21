@@ -9,6 +9,20 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
 
+- **Detector-position guard.** `classify_diffraction_pattern` and `estimate_phase_fractions`
+  compare each image's detector stage position (HDF5 `DetX`/`DetY`/`DetZ`, `det_x`,
+  `detector_distance`, …) with the position in the calibration image. That image is named in the
+  `APEXA_calibration.json` beside the parameter file. A file taken with the detector moved
+  (another distance, or shifted sideways for PDF) is refused with `nothing_was_run`, because the
+  calibration does not hold there. `ignore_detector_position=True` overrides, and the result then
+  carries a finding. When neither file records a position, or the calibration image is unknown,
+  the result is `not_checked`, never a refusal. Tolerance: `APEXA_DETECTOR_POSITION_TOL_MM`
+  (0.5 mm).
+- **Summary heatmap.** `summary_heatmap.{pdf,png,svg,csv}`: files × phases. Colour is the
+  volume fraction on a log scale, so a 0.5 % precipitate shows beside a 95 % matrix. Each cell
+  gives ± σ and TI. Grey cells are phases not detected, shown with their 3σ upper limit.
+  Refused files say so. The heatmap sits at the top of `phase_fractions_report.html`.
+
 - **Nearby rings (J. Almer's way).** Rings above 3σ within 0.3° 2θ of each other form one
   neighbourhood. The strongest ring in each is plotted as I vs azimuth in **1° bins**
   (was 5°), with I1 (min) and I2 (max) of the smooth curve marked and TI = I2/I1. The other

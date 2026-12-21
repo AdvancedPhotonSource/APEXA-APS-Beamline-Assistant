@@ -140,3 +140,65 @@ def test_nearby_rings_pick_the_strongest_and_number_the_others(tmp_path):
     for k in ("csv", "figure_png", "figure_pdf", "figure_svg"):
         assert (tmp_path / out[k].split("/")[-1]).exists()
     assert len((tmp_path / "ring_clusters.csv").read_text().strip().splitlines()) == 4
+
+
+def _h5_at(path, detx, detz):
+    import h5py
+    with h5py.File(path, "w") as h:
+        h["exchange/data"] = np.zeros((1, 8, 8), "float32")
+        h["instrument/DMS/DetX"] = [detx]
+        h["instrument/DMS/DetZ"] = [detz]
+        h["instrument/DMS/DetBSX"] = [5.0]          # beamstop: not a detector position
+
+
+def _calibration(tmp_path, cal_image):
+    import json
+    cdir = tmp_path / "cal"
+    cdir.mkdir()
+    par = cdir / "refined_MIDAS_params_v2.txt"
+    par.write_text("Lsd 1000000\n")
+    (cdir / "APEXA_calibration.json").write_text(json.dumps(
+        {"image_file": str(cal_image), "refined_param_file": str(par)}))
+    return str(par)
+
+
+def test_detector_position_guard(tmp_path):
+    import apexa_pattern_classify as C
+    _h5_at(tmp_path / "ceo2.h5", 0.0, 1100.0)
+    _h5_at(tmp_path / "same.h5", 0.0, 1100.0001)
+    _h5_at(tmp_path / "pdf.h5", -205.0, 570.0)
+    par = _calibration(tmp_path, tmp_path / "ceo2.h5")
+    assert C.detector_position(str(tmp_path / "pdf.h5")) == {
+        "instrument/DMS/DetX": -205.0, "instrument/DMS/DetZ": 570.0}
+    assert C.check_detector_position(str(tmp_path / "same.h5"), par)["status"] == "ok"
+    bad = C.check_detector_position(str(tmp_path / "pdf.h5"), par)
+    assert bad["status"] == "mismatch" and {d["key"].split("/")[-1] for d in bad["differences"]} == {"DetX", "DetZ"}
+    assert "calibrate" in bad["message"]
+    # no manifest naming the file -> not checked, never a refusal
+    other = tmp_path / "other_params.txt"
+    other.write_text("Lsd 1\n")
+    assert C.check_detector_position(str(tmp_path / "pdf.h5"), str(other))["status"] == "not_checked"
+    # the fraction batch refuses the moved file and runs nothing for it
+    out = PF.run_on_files([str(tmp_path / "pdf.h5")], par, str(tmp_path / "out"), phases="")
+    r = out["files"][0]
+    assert r["status"] == "error" and r["nothing_was_run"] and r["detector_position"]["status"] == "mismatch"
+
+
+def test_summary_heatmap(tmp_path):
+    files = [
+        {"image_file": "/d/s1.h5", "phases": [
+            {"name": "Fe", "detected": True, "volume_fraction": 0.95, "volume_fraction_sigma": 0.01,
+             "texture_index": 1.2, "texture": {"summary": "uniform (random powder)"}},
+            {"name": "TiC", "detected": True, "volume_fraction": 0.005, "volume_fraction_sigma": 0.001,
+             "texture_index": 2.5},
+            {"name": "NbN", "detected": False, "volume_fraction_upper_3sigma": 0.002}]},
+        {"image_file": "/d/s2.h5", "status": "error", "error": "moved",
+         "detector_position": {"status": "mismatch"}}]
+    out = PF.write_summary_heatmap(files, str(tmp_path))
+    assert "figure_error" not in out
+    for k in ("figure_png", "figure_pdf", "figure_svg", "csv"):
+        assert (tmp_path / out[k].split("/")[-1]).exists()
+    lines = (tmp_path / "summary_heatmap.csv").read_text().strip().splitlines()
+    assert len(lines) == 1 + 2 * 3 and lines[1].startswith("s1,Fe,")
+    page = PF.write_html_report(files, str(tmp_path), heatmap=out)
+    assert "summary heatmap" in open(page).read()
