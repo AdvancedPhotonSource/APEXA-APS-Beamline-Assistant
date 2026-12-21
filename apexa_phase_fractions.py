@@ -34,6 +34,12 @@ import apexa_pattern_classify as PC
 N_SECTORS = 16
 MIN_SECTORS = 4
 OVERLAP_FACTOR = 1.0     # rings closer than this x (sum of half widths) are measured together
+#: Each phase's ring radii are scaled to the measured rings within +/- this. One
+#: factor covers both a lattice that differs from the CIF (alloying, temperature,
+#: strain) and a sample that is not at the calibrant's distance (thickness, wheel
+#: position): 1% at ~1 m moves a ring at 670 px by 7 px, past the window.
+MAX_RADIUS_SCALE = 0.025
+SCALE_STEP = 1e-4
 
 
 # ── phases with structures ─────────────────────────────────────────────────
@@ -145,7 +151,10 @@ def ring_strengths(ph: Dict[str, Any], wavelength_A: float, two_theta_max_deg: f
     biso = ([s["biso"] for s in ph.get("sites", [])] if not ph.get("cif") else None)
     return {"name": ph["name"], "cell_volume_A3": vol, "density_g_cm3": density,
             "space_group": st.spacegroup.number if st.spacegroup else None,
-            "debye_waller": ("from the CIF's displacement parameters" if ph.get("cif") else
+            "debye_waller": (("from the CIF's displacement parameters" if any(
+                                  x.u_iso > 0 or x.aniso.nonzero() for x in st.sites)
+                              else "the CIF has no displacement parameters: no thermal damping, "
+                                   "so high-angle rings read low") if ph.get("cif") else
                              "Biso " + ", ".join(f"{b:g}" for b in biso) + " A^2 as given"
                              + (" (0 = no thermal damping; high-angle rings then read low)"
                                 if biso and not any(biso) else "")),
@@ -221,6 +230,38 @@ def _ring_width(r_px: float, peaks: Sequence[Dict[str, Any]], default_fwhm: floa
     return max(4.0, 1.5 * fwhm)
 
 
+def fit_radius_scale(rings_r_R, rr, excess, sig_bin, r_max) -> Dict[str, Any]:
+    """Scale k on every ring radius of one phase that best lines its rings up with
+    the radial profile's peaks: maximise sum_i w_i excess(k r_i)/sigma(k r_i) over
+    k in 1 +/- MAX_RADIUS_SCALE, weights w_i from the rings' calculated strengths.
+    Accepted only when the best score stands out from the scan (median + 6 MAD) and
+    rises at least 3 sigma; otherwise k = 1 (no detectable rings to align)."""
+    pts = [(r, w) for r, w in rings_r_R if 0 < r < r_max * (1 - MAX_RADIUS_SCALE) - 3]
+    if not pts:
+        return {"scale": 1.0, "fitted": False, "reason": "no ring on the detector"}
+    r = np.array([p[0] for p in pts])
+    w = np.array([p[1] for p in pts])
+    w = w / w.max()
+    snr = np.where(sig_bin > 0, excess / np.where(sig_bin > 0, sig_bin, 1.0), 0.0)
+    ks = np.arange(1 - MAX_RADIUS_SCALE, 1 + MAX_RADIUS_SCALE + SCALE_STEP / 2, SCALE_STEP)
+    scores = np.array([np.sum(w * np.interp(k * r, rr, snr, left=0, right=0)) for k in ks])
+    i = int(np.argmax(scores))
+    med = float(np.median(scores))
+    mad = float(np.median(np.abs(scores - med))) * 1.4826 or 1e-12
+    out = {"scale": 1.0, "fitted": False, "score_best": float(scores[i]),
+           "score_median": med, "search": [float(ks[0]), float(ks[-1])]}
+    if scores[i] > med + 6 * mad and scores[i] - med >= 3.0 and 0 < i < len(ks) - 1:
+        k = float(ks[i])
+        out.update(scale=k, fitted=True,
+                   lattice_if_all_lattice=f"{100 * (1 / k - 1):+.2f}% in d-spacing",
+                   distance_if_all_distance=f"{100 * (k - 1):+.2f}% in sample-detector distance")
+    elif scores[i] > med + 6 * mad:
+        out["reason"] = "best alignment at the edge of the search range; not applied"
+    else:
+        out["reason"] = "rings too weak to align; calculated positions used"
+    return out
+
+
 # ── the fit ────────────────────────────────────────────────────────────────
 
 def _nnls(A: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -251,12 +292,22 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
     r_max = float(np.nanmax(R[valid]))
     tth_max = tth(r_max)
     strengths = [ring_strengths(ph, wavelength_A, tth_max) for ph in phases]
+    # Per-phase radius scale: fitted to the measured radial profile, so a lattice
+    # that differs from the CIF or a sample off the calibrant's distance does not
+    # put the integration window beside the ring.
+    excess = prof - PC._runmed(prof, PC.SHARP_WINDOW)
+    excess = np.where(np.isfinite(excess) & (cnt >= PC.MIN_BIN_PIXELS), excess, 0.0)
+    for s in strengths:
+        s["radius_scale"] = fit_radius_scale(
+            [(r_of(rg["two_theta_deg"]), rg["R"]) for rg in s["rings"]], rr, excess,
+            sigma_px / np.sqrt(np.maximum(cnt, 1)), r_max)
 
     # every predicted ring, then groups of rings too close to measure apart
     rings = []
     for pi, s in enumerate(strengths):
+        k = s["radius_scale"]["scale"]
         for rg in s["rings"]:
-            r0 = r_of(rg["two_theta_deg"])
+            r0 = r_of(rg["two_theta_deg"]) * k
             if r0 > r_max - 3:
                 continue
             rings.append(dict(rg, phase=s["name"], phase_index=pi, r_px=r0,
@@ -323,7 +374,8 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                  "detected": detected, "rings_measured_alone": len(own),
                  "rings_shared": sum(1 for m in use if s["name"] in m["phases"] and len(m["phases"]) > 1),
                  "per_ring": per_ring, "density_g_cm3": s["density_g_cm3"],
-                 "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"]}
+                 "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"],
+                 "radius_scale": s["radius_scale"]}
         if not detected and total > 0 and math.isfinite(sx[i]):
             entry["volume_fraction_upper_3sigma"] = float((x[i] + 3 * sx[i]) / (total + 3 * sx[i]))
         if len(per_ring) >= 2:

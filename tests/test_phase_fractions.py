@@ -98,3 +98,15 @@ def test_phase_spec_needs_atoms():
     with pytest.raises(ValueError, match="atoms"):
         F.parse_phases("Ni:225:3.524")
     assert F.parse_phases("X=/tmp/x.cif")[0]["cif"] == "/tmp/x.cif"
+
+
+def test_a_lattice_off_the_cif_is_aligned_before_integrating():
+    # the sample's Ni lattice (or its distance) is 1% off what the analysis is told
+    img, R, eta = _frame("Ni:225:3.559:Ni 0 0 0 0.4;" + TIN.replace("4.24", "4.282"), [0.97, 0.03])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=F.parse_phases(NI + ";" + TIN))
+    got = {p["name"]: p for p in res["phases"]}
+    assert got["Ni"]["radius_scale"]["fitted"]
+    assert got["Ni"]["radius_scale"]["scale"] == pytest.approx(1 / 1.01, abs=1.5e-3)
+    assert got["Ni"]["volume_fraction"] == pytest.approx(0.97, abs=0.01)
+    assert got["TiN"]["volume_fraction"] == pytest.approx(0.03, abs=0.01)
