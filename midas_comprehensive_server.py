@@ -10889,6 +10889,8 @@ async def estimate_phase_fractions(
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "whole_pattern_fit": r.get("fit_outputs"),
                 "ring_comparison_figure": r.get("ring_comparison_outputs"),
+                "texture_figure": {k: v for k, v in (r.get("texture_outputs") or {}).items() if k != "rings"},
+                "texture_rings": (r.get("texture_outputs") or {}).get("rings"),
                 "ring_clusters_figure": r.get("ring_cluster_outputs"),
                 "ring_clusters": [{"strongest": c["strongest"], "others": c["others"]}
                                   for c in (r.get("ring_clusters") or [])[:10]],

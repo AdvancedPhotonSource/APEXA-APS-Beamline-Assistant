@@ -9,6 +9,23 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
 
+- **Texture the way J. Almer measures it, from measured peaks** (`texture_rings.{pdf,png,svg,csv}`).
+  1. Every peak of the full-360 pattern is re-centred and its FWHM measured (`peak_window`).
+  2. Each peak is assigned to a phase with a predicted ring within 0.4 FWHM, after fitting that
+     phase's own lattice offset (±1.2 %) to the measured peaks. Peaks claimed by two phases are
+     marked shared, and peaks claimed by none are kept as unidentified.
+  3. Intensity is integrated over peak ± FWHM in 1° azimuthal bins.
+  4. I1/I2 are the min/max of the 10° running average, and TI = I2/I1. When I1 is at the noise
+     level, a lower limit is given instead.
+  - The figure: the full pattern with windows shaded, then one row per phase with its own peaks.
+    It does not depend on the fraction fit.
+  - On mpe_dec26 sample 2 it shows Fe, Cr23C6 (a −0.4 % from the CIF) and TiC (+0.35 %), plus an
+    unidentified textured peak at 2θ 7.13°.
+  - TI everywhere (tables, heatmap) now uses this definition. It was max/min of a harmonic fit.
+- **Report decluttered.** Each sample shows its texture figure and table first. The fraction fit,
+  the ring comparison, the findings and the inputs are folded away. The all-samples fractions
+  table and heatmap are folded at the end.
+
 - **Phase identification fixed on real data (mpe_dec26 RAFM samples 1–4).** The first real run
   gave samples 1 and 3 as ~100 % niobium phases, with no iron. Three causes, each fixed generically:
   1. **Free per-phase ring scale (±2.5 %).** Dense NbN/NbC/Cr23C6 patterns slid onto the iron

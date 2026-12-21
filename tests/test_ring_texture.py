@@ -221,3 +221,33 @@ def test_transform_source_and_mask(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         C.read_mask(str(tmp_path / "m.tif"), (5, 4))
+
+
+def test_window_is_measured_peak_plus_minus_fwhm_and_ti_is_max_over_min():
+    # ring at R0 with sigma 1.2 px (FWHM 2.83) and a two-fold texture 1 +/- 0.6
+    img, R, eta, valid = _ring(lambda e: 1.0 + 0.6 * np.cos(np.radians(2 * e)))
+    w = PF.peak_window(img, R, valid, R0 + 1.5, 4.0)          # start off-centre
+    assert w["measured"] and abs(w["centre_px"] - R0) < 0.3
+    assert abs(w["fwhm_px"] - 2.355 * 1.2) < 0.4
+    t = PF.ring_texture(img, R, eta, valid, R0 + 1.5, 4.0, pixel_sigma=1.0)
+    assert t["window"]["fwhm_px"] is not None and abs(t["window"]["centre_px"] - R0) < 0.3
+    # 10-degree average of 1 +/- 0.6 cos(2 eta): I2/I1 close to 1.6/0.4 = 4
+    assert 3.3 < t["texture_index"] < 4.3
+    assert abs(t["I2_eta_deg"]) < 8 or abs(abs(t["I2_eta_deg"]) - 180) < 8
+
+
+def test_texture_figure_from_measured_peaks(tmp_path):
+    img, R, eta, valid = _ring(lambda e: 1.0 + 0.6 * np.cos(np.radians(2 * e)))
+    t = PF.ring_texture(img, R, eta, valid, R0, 4.0, pixel_sigma=1.0)
+    res = {"phase_ids": ["A"], "texture_peaks": [
+        {"two_theta_deg": 5.0, "centre_px": R0, "fwhm_px": 2.8, "height": 50.0,
+         "assigned": [{"phase": "A", "hkl": "110", "lattice_offset_percent": 0.1}], "texture": t},
+        {"two_theta_deg": 5.2, "centre_px": R0 + 20, "fwhm_px": 2.8, "height": 5.0,
+         "assigned": [], "texture": t}]}
+    rows = PF.texture_rings(res)
+    assert [r["phase"] for r in rows] == ["A", "?"]
+    assert rows[0]["nearby"][0]["ring"].startswith("unidentified")
+    out = PF.write_texture_figure(res, str(tmp_path), title="t")
+    assert "figure_error" not in out, out.get("figure_traceback")
+    for k in ("figure_png", "figure_pdf", "figure_svg", "csv"):
+        assert (tmp_path / out[k].split("/")[-1]).exists()
