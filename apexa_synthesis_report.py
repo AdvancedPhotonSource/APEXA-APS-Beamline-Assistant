@@ -295,7 +295,7 @@ def findings(man: Dict[str, Any]):
     fix = [u for u in unused if any(e["phase"] in u["phases"] for e in bad)]
     if fix:
         u = fix[0]
-        A.append(Action(f"Re-fit with the lattice constraints in {Path(u['file']).name}",
+        A.insert(0, Action(f"Re-fit with the lattice constraints in {Path(u['file']).name}",
                         f"This fit refined {', '.join(sorted({e['phase'] for e in bad}))} "
                         f"freely although {u['file']} (beside the CIFs) constrains "
                         f"{', '.join(u['phases'])}. Re-run synth_fit_series with "

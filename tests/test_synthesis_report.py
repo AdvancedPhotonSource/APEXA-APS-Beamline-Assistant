@@ -63,6 +63,9 @@ def _drift_man(tmp_path, constraints=None, record=None):
 
 def test_lattice_drift_names_the_unused_constraints_file(tmp_path):
     man = _drift_man(tmp_path)
+    with h5py.File(tmp_path / "processed_x.h5", "w") as g:     # estimated T adds an action too
+        g.attrs["temperature_source"] = "log:furnace_T_ESTIMATED.csv:furnace_temp_ESTIMATED_C"
+    man["h5"] = str(tmp_path / "processed_x.h5")
     verdict, note, F, A = R.findings(man)
     assert verdict == "look"
     assert A[0].label == "Re-fit with the lattice constraints in cooling.json"
