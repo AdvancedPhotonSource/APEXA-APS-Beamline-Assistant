@@ -51,6 +51,8 @@ the fractions.
    the track CSV, the JMAK curve). **No fit? Point `fit_dir` at the tracking folder** —
    it writes a tracking-only report (the usual case for an isothermal hold). Holds are
    plotted against time automatically; the obs-vs-calc plate is smoothed for display only.
+   The first plate is the slide-style intensity map of the WHOLE series (log colour, d vs
+   T — or elapsed time for a hold) beside the fitted fractions; tracked lines are marked.
    Hold kinetics from a trace: `synth_fit_kinetics(table_csv=<track CSV>,
    phase_column="I_<line>", direction="growth", model="time", basis="volume",
    time_column="t_min")` — report n and k; Ea is undetermined at constant T.

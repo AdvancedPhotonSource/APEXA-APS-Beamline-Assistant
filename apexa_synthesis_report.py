@@ -337,6 +337,87 @@ def math_exp(v):
         return None
 
 
+def _h5_series(h5_path: str):
+    """(d, Y[scans×d], TC, t_min) of every scan in a processed_<sample>.h5, read with
+    h5py only (the APEXA env has no pytables): the scan table is pandas' fixed layout,
+    numeric columns in blockN_items / blockN_values."""
+    import h5py
+    p = Path(str(h5_path)).expanduser()
+    if not p.is_file():
+        return None
+    with h5py.File(p, "r") as g:
+        d = g["d"][()]
+        n = sum(1 for k in g if k.startswith("scan") and k[4:].isdigit())
+        Y = np.vstack([g[f"scan{i}"]["y"][()] for i in range(n)]) if n else None
+        cols: Dict[str, Any] = {}
+        tb = g.get("table")
+        if tb is not None:
+            for k in tb:
+                if k.endswith("_items"):
+                    vals = tb[k.replace("_items", "_values")]
+                    if vals.ndim == 2 and vals.dtype.kind in "fi":
+                        for j, nm in enumerate(tb[k][()]):
+                            nm = nm.decode() if isinstance(nm, bytes) else str(nm)
+                            cols[nm] = np.asarray(vals[:, j], float)
+    if Y is None or "TC" not in cols or len(cols["TC"]) != len(Y):
+        return None
+    t = cols.get("t")
+    return d, Y, cols["TC"], (t / 60.0 if t is not None else np.arange(len(Y), dtype=float))
+
+
+def _heatmap_plate(h5_path: str, fractions: Optional[Dict[str, Any]] = None,
+                   lines: Optional[list] = None):
+    """The slide-style figure: intensity map (log colour) vs d and T — or elapsed time
+    for a hold — beside the crystalline fractions on the same vertical axis.
+    `fractions` = {"scans": [...], "weights": {phase: [...]}} from synth_fit_series."""
+    from apexa_report import Plate, _mpl, _png
+    from matplotlib.colors import LogNorm
+    ser = _h5_series(h5_path)
+    if ser is None:
+        return None
+    d, Y, TC, tmin = ser
+    ok = np.isfinite(TC)
+    if ok.sum() < 2:
+        return None
+    hold = _is_hold(TC[ok])
+    yv, ylab = ((tmin, "elapsed time (min)") if hold else (TC, "temperature TC (°C)"))
+    idx = np.flatnonzero(ok)
+    if not hold:
+        idx = idx[np.argsort(TC[idx], kind="stable")]
+    Z = np.clip(Y[idx], 1, None)
+    plt = _mpl()
+    two = bool(fractions and fractions.get("weights"))
+    fig, axes = plt.subplots(1, 2 if two else 1, figsize=(11, 5.4) if two else (8, 5.4),
+                             gridspec_kw={"width_ratios": [1.45, 1]} if two else None,
+                             squeeze=False)
+    a1 = axes[0][0]
+    m = a1.pcolormesh(d, yv[idx], Z, norm=LogNorm(vmin=1, vmax=max(10.0, float(np.percentile(Z, 99.9)))),
+                      cmap="viridis", shading="nearest")
+    for l in lines or []:
+        a1.axvline(l["d_A"], color="white", lw=0.6, ls=":", alpha=0.8)
+    a1.set_xlabel("d (Å)"); a1.set_ylabel(ylab)
+    fig.colorbar(m, ax=a1, label="intensity (counts, baseline-subtracted)")
+    if two:
+        a2 = axes[0][1]
+        sc = [int(v) for v in fractions["scans"]]
+        W = {k: np.asarray([np.nan if v is None else v for v in vals], float)
+             for k, vals in fractions["weights"].items()}
+        tot = np.nansum(np.vstack(list(W.values())), axis=0)
+        for j, (nm, w) in enumerate(W.items()):
+            a2.plot(100 * w / np.where(tot > 0, tot, np.nan), yv[sc], "-o", ms=3.5, lw=1.8,
+                    color=_PHASE_COLORS[j % 6], label=nm, mec="white", mew=0.5)
+        a2.set_xlim(0, 100); a2.set_xlabel("volume fraction (%, crystalline only)")
+        a2.yaxis.tick_right(); a2.yaxis.set_label_position("right"); a2.set_ylabel(ylab)
+        a2.set_ylim(a1.get_ylim())
+        a2.legend(loc="upper center", bbox_to_anchor=(0.5, 1.10), ncol=3, frameon=False, fontsize=8)
+    sub = ("Every scan of the series, log colour. " + ("Most scans sit at one temperature, so "
+           "the vertical axis is elapsed time. " if hold else "Scans sorted by temperature. ")
+           + ("Right: fitted crystalline volume fractions on the same axis (fit window only). "
+              if two else "") + ("Dotted white lines: the tracked reflections." if lines else ""))
+    return Plate("synth_heatmap", "Intensity map" + (" and phase fractions" if two else ""),
+                 _png(fig), sub)
+
+
 def track_findings(track: Dict[str, Any], kin: Optional[Dict[str, Any]]):
     """(verdict, note, findings, actions) for a reflection-tracking run."""
     from apexa_report import Finding, Action
@@ -777,10 +858,18 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True,
         spec.tiles += _track_tiles(track, tkin)
     if with_plates:
         spec.plates = _plates(man, rec, kin)
+        try:
+            hm = _heatmap_plate(man.get("h5", ""), {"scans": man.get("scans") or [],
+                                                     "weights": man.get("weights") or {}},
+                                (track or {}).get("lines"))
+        except Exception:  # noqa: BLE001 — a missing map never blocks the report
+            hm = None
+        if hm:
+            spec.plates.insert(0, hm)
         if track:
             rp_ = _reflection_plate(track, tkin)
             if rp_:
-                spec.plates.insert(min(1, len(spec.plates)), rp_)
+                spec.plates.insert(min(2 if hm else 1, len(spec.plates)), rp_)
         if not spec.plates:
             spec.findings.append(Finding(
                 "No plates drawn", "The fit arrays "
@@ -839,7 +928,11 @@ def write_track_report(track: Dict[str, Any], output_path: Optional[str] = None,
     spec.provenance.append({"name": "synth_track_reflection", "status": "success",
                             "h5": track.get("h5", ""), "csv": track.get("csv", "")})
     pl = _reflection_plate(track, tkin)
-    spec.plates = [pl] if pl else []
+    try:
+        hm = _heatmap_plate(track.get("h5", ""), None, track.get("lines"))
+    except Exception:  # noqa: BLE001
+        hm = None
+    spec.plates = [p for p in (hm, pl) if p]
     out = Path(output_path).expanduser() if output_path else (
         Path(track["csv"]).parent / f"synthesis_report_{track.get('sample', 'series')}_tracking.html")
     _write_spec(spec, out)

@@ -130,7 +130,7 @@ def test_track_only_report_with_kinetics_overlay(tmp_path):
     out = R.write_report(str(tmp_path))
     assert out["mode"] == "reflection tracking only" and out["verdict"] == "pass"
     spec = out["report_spec"]
-    assert [p["key"] for p in spec["plates"]] == ["synth_reflections"]
+    assert [p["key"] for p in spec["plates"]] == ["synth_reflections"]   # no h5 → no map
     assert any("JMAK n" in t["key"] for t in spec["tiles"])
     assert any(f["title"] == "Isothermal kinetics (JMAK)" for f in spec["findings"])
     assert __import__("pathlib").Path(out["report"]).is_file()
@@ -146,3 +146,25 @@ def test_report_without_fit_or_track_still_refuses(tmp_path):
     import pytest
     with pytest.raises(FileNotFoundError):
         R.write_report(str(tmp_path))
+
+
+def test_heatmap_reads_h5_without_pytables_and_uses_time_on_hold(tmp_path):
+    import h5py
+    import numpy as np
+    n = 40
+    h5 = tmp_path / "processed_hold.h5"
+    with h5py.File(h5, "w") as g:
+        g["d"] = np.linspace(3.6, 6.0, 200)
+        for i in range(n):
+            g.create_group(f"scan{i}")["y"] = np.full(200, 5.0) + i
+        tb = g.create_group("table")
+        tb["block1_items"] = np.array([b"t", b"TC"])
+        T = np.r_[np.linspace(300, 480, 10), np.full(n - 10, 480.0)]
+        tb["block1_values"] = np.c_[60.0 * np.arange(n), T]
+    d, Y, TC, tmin = R._h5_series(str(h5))
+    assert Y.shape == (n, 200) and TC[-1] == 480 and tmin[1] == 1.0
+    pl = R._heatmap_plate(str(h5), {"scans": list(range(10, n)),
+                                    "weights": {"A": [0.3] * (n - 10), "B": [0.7] * (n - 10)}},
+                          [{"d_A": 5.603}])
+    assert pl.key == "synth_heatmap" and "elapsed time" in pl.subtitle and pl.png_b64
+    assert R._heatmap_plate(str(tmp_path / "missing.h5")) is None
