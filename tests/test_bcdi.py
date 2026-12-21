@@ -421,6 +421,23 @@ def test_run_skips_postprocess_without_raw_data_and_preprocess_with_prepared(ser
     assert r["log"][0]["command"].split()[0].endswith("/standard_preprocess")
 
 
+def test_multipeak_postprocess_runs_without_raw_data(server, tmp_path):
+    """cohere's multi-peak postprocess reads results_phasing only: an absent data_dir
+    (the team's laptop path) must not skip it."""
+    exp = tmp_path / "m"
+    for name in ("mp_1_011", "mp_2_101"):
+        (exp / name / "phasing_data").mkdir(parents=True)
+        (exp / name / "geometry").write_text("peak_hkl = [0, 1, 1]\n")
+    mp = {"orientations": [[0, 1, 1], [1, 0, 1]], "adapt_threshold_init": 0.0}
+    ok = _run(server.setup_bcdi_experiment(str(exp), "aps_20ide", "1, 2", str(tmp_path / "laptop"),
+                                           detector="Lambda", energy_kev=42.0, multipeak=mp,
+                                           peaks_prepared=True))
+    assert ok["status"] == "success", ok
+    r = _run(server.run_bcdi(str(exp), steps="postprocess"))
+    attempted = r.get("failed_step") == "postprocess" or "postprocess" in r.get("steps_run", [])
+    assert attempted and not r.get("steps_skipped"), r
+
+
 def test_setup_writes_converter_ver_and_lint_flags_a_missing_one():
     confs = {"config": {"beamline": "aps_20ide"}, "config_instr": {}, "config_rec": {}}
     traps = B.lint_experiment(confs, {"converter_ver": 5})

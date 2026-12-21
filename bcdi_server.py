@@ -657,7 +657,9 @@ async def run_bcdi(experiment_dir: str, steps: str = "preprocess,reconstruct,pos
 
     skipped: List[str] = []
     raw_dir = str(confs.get("config_instr", {}).get("data_dir", "")).strip()
-    if "postprocess" in want and not host and raw_dir and not Path(raw_dir).expanduser().exists():
+    # multi-peak postprocess (cohere multipeak.process_dir) reads results_phasing only
+    if ("postprocess" in want and not multipeak and not host and raw_dir
+            and not Path(raw_dir).expanduser().exists()):
         want.remove("postprocess")
         skipped.append("postprocess")
         notes.append(f"postprocess skipped: the beamline postprocess reads the scan files in "
