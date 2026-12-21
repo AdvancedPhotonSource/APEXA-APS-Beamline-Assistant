@@ -304,7 +304,7 @@ def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
         cls = "grainy (spotty), no clear texture"
     else:
         cls = "uniform (random powder)"
-    out.update(texture_class=cls, texture_strength=strength,
+    out.update(texture_class=cls, texture_strength=strength, mean_bin_power=mean,
                smooth_max_over_min=float(smooth.max() / smooth.min()) if smooth.min() > 0 else None,
                friedel_corr=friedel, grain_scatter=grain, counting_noise=noise,
                maxima_eta_deg=peaks_eta[:6],
@@ -499,6 +499,7 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                  "per_ring": per_ring, "density_g_cm3": s["density_g_cm3"],
                  "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"],
                  "radius_scale": s["radius_scale"]}
+        entry["ring_ratios"] = ring_ratios(per_ring)
         entry["texture"] = _phase_texture([m for m in use if s["name"] in m["phases"]
                                            and m["power"] > 3 * m["sigma"]], s["name"])
         if not detected and total > 0 and math.isfinite(sx[i]):
@@ -560,6 +561,97 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             "findings": findings}
 
 
+def ring_ratios(per_ring: Sequence[Dict[str, Any]], max_pairs: int = 6) -> List[Dict[str, Any]]:
+    """I1/I2 for pairs of one phase's own rings (rings shared with another phase are
+    left out), against the random-powder ratio R1/R2 from the structure. 1 = as a
+    random powder; far from 1 = texture (or a wrong structure, if every sample shows
+    the same departure). I1 is the phase's strongest ring."""
+    sig = [p for p in per_ring if p["significance"] >= 3]
+    if len(sig) < 2:
+        return []
+    sig = sorted(sig, key=lambda p: -p["power"])
+    out = []
+    ref = sig[0]
+    for o in sig[1:max_pairs + 1]:
+        meas = ref["power"] / o["power"]
+        exp = ref["R"] / o["R"]
+        rel = math.hypot(ref["sigma"] / ref["power"], o["sigma"] / o["power"])
+        out.append({"I1": "".join(str(i) for i in ref["hkl"][0]),
+                    "I2": "".join(str(i) for i in o["hkl"][0]),
+                    "two_theta_1_deg": round(ref["two_theta_deg"], 3),
+                    "two_theta_2_deg": round(o["two_theta_deg"], 3),
+                    "measured": meas, "measured_sigma": meas * rel, "random_powder": exp,
+                    "measured_over_random": meas / exp,
+                    "measured_over_random_sigma": meas / exp * rel})
+    return out
+
+
+def write_azimuthal_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[str, Any]:
+    """I vs azimuth for every significant ring: a CSV (the data) and one figure with
+    a panel per detected phase, saved as PDF, PNG (300 dpi) and editable SVG."""
+    import csv
+    import os
+    rings = [m for m in res.get("rings", []) if m.get("power") is not None and m.get("sigma")
+             and m["power"] > 3 * m["sigma"] and (m.get("texture") or {}).get("profile")]
+    if not rings:
+        return {}
+    os.makedirs(fdir, exist_ok=True)
+    centres = [round(-180.0 + (i + 0.5) * 360.0 / TEX_BINS, 2) for i in range(TEX_BINS)]
+    csv_path = os.path.join(fdir, "azimuthal_profiles.csv")
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["ring", "phases", "two_theta_deg", "texture_class", "eta_deg",
+                    "I_net_per_bin", "I_over_mean", "I_over_mean_smooth"])
+        for m in rings:
+            t = m["texture"]
+            for e, v, sm in zip(centres, t["profile"], t["smooth_profile"]):
+                w.writerow([_ring_label(m), "+".join(m["phases"]), round(m["two_theta_deg"], 4),
+                            t["texture_class"], e,
+                            "" if v is None else v * t["mean_bin_power"],
+                            "" if v is None else v, sm])
+    out = {"csv": csv_path}
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        matplotlib.rcParams["svg.fonttype"] = "none"
+        matplotlib.rcParams["pdf.fonttype"] = 42
+        import matplotlib.pyplot as plt
+        phases = [p["name"] for p in res.get("phases", []) if p.get("detected")]
+        phases = [n for n in phases if any(m["phases"] == [n] for m in rings)]
+        shared = [m for m in rings if len(m["phases"]) > 1]
+        panels = phases + (["shared rings"] if shared else [])
+        if not panels:
+            return out
+        fig, axes = plt.subplots(len(panels), 1, figsize=(7.0, 2.1 * len(panels) + 0.6),
+                                 sharex=True, squeeze=False)
+        for ax, name in zip(axes[:, 0], panels):
+            sel = shared if name == "shared rings" else [m for m in rings if m["phases"] == [name]]
+            for m in sorted(sel, key=lambda x: x["two_theta_deg"])[:6]:
+                t = m["texture"]
+                y = [float("nan") if v is None else v for v in t["profile"]]
+                line, = ax.plot(centres, y, lw=0.9, label=f"{_ring_label(m)} · {t['texture_class']}")
+                ax.plot(centres, t["smooth_profile"], lw=0.6, ls="--", color=line.get_color())
+            ax.axhline(1.0, color="0.6", lw=0.5)
+            ax.set_ylabel("I / ring mean")
+            ax.set_title(name, loc="left", fontsize=9)
+            ax.legend(fontsize=6.5, frameon=False, loc="upper right")
+        axes[-1, 0].set_xlabel("azimuth η (deg)")
+        axes[-1, 0].set_xlim(-180, 180)
+        axes[-1, 0].set_xticks(range(-180, 181, 45))
+        if title:
+            fig.suptitle(title, fontsize=9)
+        fig.tight_layout()
+        base = os.path.join(fdir, "azimuthal_profiles")
+        fig.savefig(base + ".pdf")
+        fig.savefig(base + ".png", dpi=300)
+        fig.savefig(base + ".svg", format="svg")
+        plt.close(fig)
+        out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
+    except Exception as exc:
+        out["figure_error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
 def _phase_texture(rings: Sequence[Dict[str, Any]], name: str) -> Dict[str, Any]:
     """One phase's texture from its significant rings (shared rings included)."""
     tx = [(m, m.get("texture") or {}) for m in rings]
@@ -610,6 +702,7 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                        frames={"skip": skip_frame, "count": frame_count or "all"},
                        wavelength_A=fr["wavelength_A"])
             PC.cleanup_frame(fr, fdir)
+            res["azimuthal_outputs"] = write_azimuthal_outputs(res, fdir, title=os.path.basename(f))
         except Exception as exc:
             res = {"image_file": f, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
         with open(os.path.join(fdir if os.path.isdir(fdir) else out_dir,

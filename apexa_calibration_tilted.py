@@ -129,7 +129,10 @@ def execute(args, v1, img, bad_mask, dark, *, caps, notes, scope, frame_selectio
         'engine': f"canonical-v2:tilted ({caps['midas_calibrate_v2']})",
         'recipe': 'MIDAS single-panel calibrate_tilted; unchanged upstream ring-position gate',
         'capabilities': caps, 'image': str(Path(args.image).resolve()),
-        'dark': str(Path(args.dark).resolve()) if args.dark else None,
+        'dark': (str(Path(args.dark).resolve()) if args.dark else
+                 (f"{Path(args.image).resolve()}:{args.dark_loc}"
+                  if getattr(args, 'dark_loc', '') else None)),
+        'dark_location': getattr(args, 'dark_loc', '') or None,
         'template': str(Path(args.template).resolve()), 'output_dir': str(out),
         'paramstest_file': paramstest, 'solver_result': str(out/'solver_result.json'),
         'candidate_geometry': str(out/'candidate_geometry.json'),

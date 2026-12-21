@@ -125,6 +125,8 @@ def main(argv=None):
     p.add_argument("--params", required=True, help="refined v1 parameter file")
     p.add_argument("--image", required=True)
     p.add_argument("--dark", default="")
+    p.add_argument("--dark-loc", default="",
+                   help="dataset of the dark inside --dark (e.g. exchange/data_dark)")
     p.add_argument("--data-loc", default="exchange/data")
     p.add_argument("--skip-frame", type=int, default=0)
     p.add_argument("--frame-count", type=int, default=0)
@@ -213,13 +215,24 @@ def _run(args):
                      "oriented_frame_sha256 — orientation or frame selection differs")
     if args.dark:
         try:
-            dark = np.asarray(read_image(args.dark, skip_frame=0, **kw), dtype=float)
+            if args.dark_loc:
+                same = os.path.abspath(args.dark) == os.path.abspath(args.image)
+                dark = np.asarray(read_image(args.dark, **dict(
+                    kw, data_loc=args.dark_loc,
+                    skip_frame=args.skip_frame if same else 0)), dtype=float)
+                where = f"{args.dark_loc} inside {'the image file' if same else args.dark}"
+            else:
+                dark = np.asarray(read_image(args.dark, skip_frame=0, **kw), dtype=float)
+                where = args.dark
             if dark.shape == img.shape and np.isfinite(dark).all():
                 img = img - dark
+                notes.append(f"dark subtracted ({where}), as in the calibration")
             else:
                 notes.append("dark not subtracted (shape mismatch or non-finite)")
         except Exception as e:
             notes.append(f"dark not subtracted: {e}")
+    else:
+        notes.append("no dark subtracted (the calibration recorded none)")
 
     # ---- MIDAS forward geometry on the full grid ----------------------------
     try:

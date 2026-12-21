@@ -70,3 +70,27 @@ def test_same_pattern_on_rings_of_two_phases_is_flagged():
                                "texture": {"texture_strength": 0.3, "smooth_profile": prof}}
     pairs = PF.texture_correlations([mk("Fe", (1, 1, 0), 5.7), mk("NbC", (1, 1, 1), 4.6)])
     assert pairs and pairs[0]["corr"] > 0.99 and not pairs[0]["same_phase"]
+
+
+def test_ring_ratio_against_random_powder():
+    pr = [{"hkl": [(1, 1, 0)], "two_theta_deg": 5.7, "power": 1000.0, "sigma": 10.0, "R": 10.0,
+           "significance": 100.0},
+          {"hkl": [(2, 0, 0)], "two_theta_deg": 8.1, "power": 100.0, "sigma": 5.0, "R": 2.0,
+           "significance": 20.0}]
+    r = PF.ring_ratios(pr)[0]
+    assert (r["I1"], r["I2"]) == ("110", "200")
+    assert r["measured"] == 10.0 and r["random_powder"] == 5.0 and r["measured_over_random"] == 2.0
+
+
+def test_azimuthal_outputs_write_csv_and_three_figure_formats(tmp_path):
+    img, R, eta, valid = _ring(lambda e: 1 + 0.5 * np.cos(np.radians(2 * e)))
+    t = PF.ring_texture(img, R, eta, valid, R0, HW, pixel_sigma=1.0)
+    res = {"phases": [{"name": "Fe", "detected": True}],
+           "rings": [{"power": 1e4, "sigma": 10.0, "phases": ["Fe"], "two_theta_deg": 5.7,
+                      "members": [{"phase": "Fe", "hkl": (1, 1, 0)}], "texture": t}]}
+    out = PF.write_azimuthal_outputs(res, str(tmp_path), "test")
+    assert (tmp_path / "azimuthal_profiles.csv").read_text().count("\n") == 73
+    for ext in ("pdf", "png", "svg"):
+        assert (tmp_path / f"azimuthal_profiles.{ext}").stat().st_size > 0
+    assert "<text" in (tmp_path / "azimuthal_profiles.svg").read_text()
+    assert "figure_error" not in out

@@ -10670,7 +10670,9 @@ async def estimate_phase_fractions(
     every ring from its 5-degree azimuthal profile: texture (broad maxima, equal at
     eta and eta+180) is told apart from graininess (random narrow spots); each phase
     gets a texture class and the eta of its maxima, and rings of different phases
-    with the same texture pattern are flagged as a possible misassignment. A phase not detected
+    with the same texture pattern are flagged as a possible misassignment. Each
+    phase also gets I1/I2 ring ratios against the random-powder ratio, and each file
+    an I-vs-azimuth figure (one panel per phase; PDF/PNG/SVG) plus its CSV. A phase not detected
     gets a 3-sigma upper limit on its volume fraction. Weight fractions from the
     densities. Not corrected: texture, microabsorption, extinction (stated).
 
@@ -10734,6 +10736,7 @@ async def estimate_phase_fractions(
             out_files.append({
                 "file": r["image_file"], "geometry": r.get("geometry"),
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
+                "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "texture_pattern_matches_across_phases": [
                     pr for pr in (r.get("texture_correlations") or [])
                     if not pr["same_phase"] and pr["corr"] >= 0.8],
@@ -10744,6 +10747,8 @@ async def estimate_phase_fractions(
                     "debye_waller")} | {
                     "texture": (p.get("texture") or {}).get("summary"),
                     "texture_detail": (p.get("texture") or {}).get("detail"),
+                    "ring_ratios": [{k: (round(v, 4) if isinstance(v, float) else v)
+                                     for k, v in rr.items()} for rr in p.get("ring_ratios") or []],
                     "per_ring": [
                         {"hkl": x["hkl"], "two_theta_deg": round(x["two_theta_deg"], 3),
                          "k_v": x["k_v"], "k_v_sigma": x["k_v_sigma"],
@@ -10759,8 +10764,10 @@ async def estimate_phase_fractions(
                               "note": "Present one table: file x phase (volume fraction +/- sigma, or "
                                       "the upper limit when not detected) and its texture class, "
                                       "then each phase's per-ring k_v to show whether its rings "
-                                      "agree. A textured phase's fraction from a still frame is "
-                                      "only as good as its modulation: say so."})
+                                      "agree, and its I1/I2 ring ratios against the random-powder "
+                                      "ratio (1 = random). A textured phase's fraction from a still "
+                                      "frame is only as good as its modulation: say so. Point to "
+                                      "each file's azimuthal_profiles figure (I vs eta per ring)."})
     except Exception as e:
         return format_result({"tool": "estimate_phase_fractions", "status": "error",
                               "error": f"{type(e).__name__}: {e}"})

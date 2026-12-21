@@ -369,3 +369,32 @@ def test_real_midas_round_trip_bc_order_and_single_im_trans(tmp_path):
     wrong = run("0")
     assert (wrong["ring_check"] or {}).get("median_px", 99) > 0.25 or \
         wrong["ring_check"]["verdict"] == "FAIL"
+
+
+def test_cake_is_recreated_from_the_geometry_with_straight_rings():
+    """No integrator output: the cake is re-binned from the frame with the refined
+    geometry, and a ring at a fixed R is a straight line (wobble ~0)."""
+    n = 600
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    R = np.hypot(x - n / 2, y - n / 2)
+    eta = np.degrees(np.arctan2(y - n / 2, x - n / 2))
+    img = 10 + 100 * np.exp(-0.5 * ((R - 200) / 1.5) ** 2)
+    arrays = {"image": img, "R_px": R, "eta_deg": eta, "mask": np.zeros((n, n), bool)}
+    cake = C.cake_from_arrays(arrays, {"Lsd_um": 1e6, "px_um": 150.0})
+    assert cake is not None and "refined MIDAS geometry" in cake["source"]
+    tth = float(np.degrees(np.arctan(200 * 150 / 1e6)))
+    wob = C.cake_wobble_px(cake, [tth])
+    assert wob["median_px"] is not None and wob["median_px"] < 0.1
+    assert C.cake_from_arrays(dict(arrays, eta_deg=np.zeros_like(eta)),
+                               {"Lsd_um": 1e6, "px_um": 150.0}) is None
+
+
+def test_embedded_dark_is_found_from_the_manifest(tmp_path):
+    img = tmp_path / "ceo2.h5"
+    img.write_bytes(b"x")
+    m = {"image_file": str(img), "dark_file": None,
+         "notes": ["dark read from exchange/data_dark inside the image file"]}
+    assert C._dark_inputs(m) == {"dark": str(img), "dark_loc": "exchange/data_dark"}
+    m2 = {"image": str(img), "dark": f"{img}:exchange/data_dark"}
+    assert C._dark_inputs(m2) == {"dark": str(img), "dark_loc": "exchange/data_dark"}
+    assert C._dark_inputs({"image": str(img)})["dark"] is None

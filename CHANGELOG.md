@@ -24,6 +24,14 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   its modulation and the η of its maxima. A textured phase is warned that a still frame sees only
   one section of the pole figure. Rings of different phases with the same pattern are flagged as a
   possible wrong assignment.
+- I1/I2 for each phase: the measured ratio of its strongest ring to each other ring that doesn't
+  overlap another phase, against the random-powder ratio from the structure (1 = random). Each file
+  also gets `azimuthal_profiles.csv` plus a figure of I vs azimuth per ring, one panel per phase
+  (PDF, PNG and editable SVG).
+- Calibration report: the plates subtract the same dark as the fit, including a dark stored inside
+  the image file (before, a fit on dark-subtracted data was drawn on the raw frame). When the run
+  left no integrator output, the 2θ–η cake is re-binned from the frame with the refined MIDAS
+  geometry, so the rings can be seen to be straight.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

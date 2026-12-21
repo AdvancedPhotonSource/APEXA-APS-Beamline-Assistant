@@ -26,6 +26,7 @@ Three rules follow, and each is enforced in code below:
 from __future__ import annotations
 
 import json
+import re
 import math
 import os
 import subprocess
@@ -96,7 +97,7 @@ def _inputs(manifest: Dict[str, Any]) -> Dict[str, Any]:
                          manifest.get("calibrated_parameters_file"),
                          manifest.get("paramstest_file")),
         "image": _first(manifest.get("image_file"), manifest.get("image")),
-        "dark": _first(manifest.get("dark_file"), manifest.get("dark")),
+        **_dark_inputs(manifest),
         "data_loc": _first(fs.get("data_loc"), manifest.get("data_loc")) or "exchange/data",
         "skip_frame": int(_f(fs.get("skip_frame")) or 0),
         "frame_count": int(_f(fs.get("frame_count_requested")) or 0),
@@ -104,6 +105,32 @@ def _inputs(manifest: Dict[str, Any]) -> Dict[str, Any]:
         "im_trans": _first(manifest.get("im_trans_applied"), fs.get("im_trans_applied")),
         "sha": fs.get("oriented_frame_sha256") or "",
     }
+
+
+_EMBEDDED_DARK_NOTE = re.compile(r"dark read from (\S+) inside the image file")
+
+
+def _dark_inputs(manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """The dark the calibration subtracted: a separate file, or a dataset inside the
+    image file (Varex: exchange/data_dark). The report must subtract the same one,
+    or its plates show a frame the fit never saw (1-ID-C, Dec 2026: the plates
+    showed the raw frame of a dark-subtracted calibration)."""
+    d = _first(manifest.get("dark_file"), manifest.get("dark"))
+    image = _first(manifest.get("image_file"), manifest.get("image"))
+    if d:
+        d = str(d)
+        if not Path(d).is_file() and ":" in d:
+            path, loc = d.rsplit(":", 1)
+            if Path(path).is_file() and loc:
+                return {"dark": path, "dark_loc": loc}
+        return {"dark": d, "dark_loc": ""}
+    if manifest.get("dark_location") and image:
+        return {"dark": str(image), "dark_loc": str(manifest["dark_location"])}
+    for n in manifest.get("notes") or []:
+        m = _EMBEDDED_DARK_NOTE.search(str(n))
+        if m and image:
+            return {"dark": str(image), "dark_loc": m.group(1)}
+    return {"dark": None, "dark_loc": ""}
 
 
 def run_geometry(manifest: Dict[str, Any], workdir: str, *,
@@ -129,6 +156,8 @@ def run_geometry(manifest: Dict[str, Any], workdir: str, *,
            if isinstance(im, (list, tuple)) else str(im or "")]
     if inp["dark"]:
         cmd += ["--dark", str(inp["dark"])]
+        if inp.get("dark_loc"):
+            cmd += ["--dark-loc", str(inp["dark_loc"])]
     if inp["sha"]:
         cmd += ["--expect-sha256", str(inp["sha"])]
     try:
@@ -311,6 +340,45 @@ def read_cake(path: Path) -> Optional[Dict[str, Any]]:
     area = remap[3]
     return {"path": str(path), "R_px": R, "tth_deg": tth, "eta_deg": eta,
             "I": np.where(area > 0, inten, np.nan), "area": area}
+
+
+def cake_from_arrays(arrays: Dict[str, Any], geo: Dict[str, Any], *,
+                     dR_px: float = 0.5, deta_deg: float = 2.0) -> Optional[Dict[str, Any]]:
+    """Cake (R/2θ x η) re-binned from the frame with MIDAS's own forward geometry
+    (tilts and distortion included), for a calibration that left no integrator
+    output. With a correct geometry every ring is a straight vertical line."""
+    import numpy as np
+    img, R, eta = arrays.get("image"), arrays.get("R_px"), arrays.get("eta_deg")
+    if img is None or R is None or eta is None:
+        return None
+    ok = np.isfinite(img) & np.isfinite(R) & np.isfinite(eta)
+    if "mask" in arrays and arrays["mask"].shape == img.shape:
+        ok &= ~arrays["mask"].astype(bool)
+    if not ok.any():
+        return None
+    r_max = float(np.nanmax(R[ok]))
+    nr = int(r_max / dR_px) + 1
+    ne = int(round(360.0 / deta_deg))
+    ir = (R[ok] / dR_px).astype(int).clip(0, nr - 1)
+    ie = (((eta[ok] + 180.0) % 360.0) / deta_deg).astype(int).clip(0, ne - 1)
+    idx = ir * ne + ie
+    area = np.bincount(idx, minlength=nr * ne).reshape(nr, ne).astype(float)
+    tot = np.bincount(idx, weights=img[ok].astype(float), minlength=nr * ne).reshape(nr, ne)
+    if int((area.sum(axis=0) > 0).sum()) < ne // 4:
+        return None                     # under 90 degrees of azimuth: nothing to see
+    I = np.where(area > 0, tot / np.maximum(area, 1), np.nan)
+    Rc = (np.arange(nr) + 0.5) * dR_px
+    lsd, px = float(geo.get("Lsd_um") or 0), float(geo.get("px_um") or 0)
+    if lsd <= 0 or px <= 0:
+        return None
+    tth = np.degrees(np.arctan(Rc * px / lsd))
+    first = int(np.argmax(area.sum(axis=1) > 0))
+    sl = slice(first, nr)
+    return {"path": "", "source": "re-binned here from the calibrant frame with the refined "
+                                  "MIDAS geometry (tilts and distortion included)",
+            "R_px": Rc[sl], "tth_deg": tth[sl],
+            "eta_deg": -180.0 + (np.arange(ne) + 0.5) * deta_deg,
+            "I": I[sl], "area": area[sl]}
 
 
 def cake_wobble_px(cake: Dict[str, Any], ring_tth: Sequence[float] = (),
@@ -502,9 +570,12 @@ def plate_cake(cake: Dict[str, Any], ring_tth: Sequence[float] = (), *,
         ax.set_title(f"ring wobble across η (recreated from the cake): median "
                      f"{wobble['median_px']:.3g} px", fontsize=9.5, loc="left",
                      color=MUTED)
-    sub = (f"MIDAS integrator output {Path(cake['path']).name}, not re-integrated; "
-           + ("predicted ring 2θ ticked in copper" if ring_tth
-              else "no predicted ring list (MIDAS ring table unavailable)"))
+    sub = ((cake.get("source") + "; ") if cake.get("source") else
+           f"MIDAS integrator output {Path(cake['path']).name}, not re-integrated; ")
+    sub += (
+            "predicted ring 2θ ticked in copper; a correct geometry makes every ring a "
+            "straight vertical line" if ring_tth
+            else "no predicted ring list (MIDAS ring table unavailable)")
     if caveat:
         sub += f" · {caveat}"
     return Plate(key="cake", title="Cake (2θ–η) and lineout", subtitle=sub,
@@ -528,6 +599,7 @@ def calibration_plates(manifest: Dict[str, Any], run_dir: str = "", *,
     consistent: Optional[bool] = None
 
     geo: Optional[Dict[str, Any]] = None
+    recreated_cake: Optional[Dict[str, Any]] = None
     have = bool(inp["params"] and Path(str(inp["params"])).is_file()
                 and inp["image"] and Path(str(inp["image"])).is_file())
     if have:
@@ -572,6 +644,10 @@ def calibration_plates(manifest: Dict[str, Any], run_dir: str = "", *,
                                                "not as evidence of fit quality.",
                             severity="warn", tag="consistency"))
                     plates.append(plate_ring_overlay(geo, arrays, caveat=caveat))
+                    try:
+                        recreated_cake = cake_from_arrays(arrays, geo)
+                    except Exception:
+                        recreated_cake = None
                     rp = plate_ring_residual(geo, auth, caveat=caveat)
                     if rp:
                         plates.append(rp)
@@ -597,19 +673,33 @@ def calibration_plates(manifest: Dict[str, Any], run_dir: str = "", *,
 
     # Cake: the integrator's own output, if the run left one.
     cpath = find_caked(run_dir) if run_dir else None
-    if cpath is not None:
-        cake = read_cake(cpath)
-        if cake is not None:
+    cake = read_cake(cpath) if cpath is not None else None
+    if cake is None and recreated_cake is not None:
+        cake = recreated_cake
+    if cake is not None:
+        cname = Path(cake["path"]).name if cake.get("path") else "the refined geometry"
+        if True:
             ring_tth = [float(r["two_theta_deg"]) for r in (geo or {}).get("rings") or []]
             wob = cake_wobble_px(cake, ring_tth)
             tol = cake_tolerance_px(auth, geo, cake)
             w = wob.get("median_px")
-            if auth is not None and (w is None or w > tol):
+            if cake.get("source") and auth is not None and w is not None and w > tol:
+                finds.append(Finding(
+                    title="Rings not straight in the cake",
+                    body=(f"Rings re-binned with the refined geometry wander {w:.3g} px across η; "
+                          f"the calibration's own {auth['label']} implies at most {tol:.3g} px. "
+                          "Weak or grainy rings make this centroid noisy; if the strong rings "
+                          "bend, the geometry is wrong."),
+                    severity="warn", tag="consistency"))
+                cp = plate_cake(cake, ring_tth, wobble=wob, caveat="")
+                if cp:
+                    plates.append(cp)
+            elif auth is not None and (w is None or w > tol):
                 consistent = False
                 finds.append(Finding(
                     title="Cake inconsistent — not shown",
                     body=(f"Rings in the integrator's cake wander {'n/a' if w is None else f'{w:.3g}'} px "
-                          f"across η (recreated from {cpath.name}); the calibration's "
+                          f"across η (recreated from {cname}); the calibration's "
                           f"own {auth['label']} = {auth['value']:.4g} "
                           f"{'px' if auth['kind'] == 'px' else 'µε'} implies at most "
                           f"{tol:.3g} px. The cake was probably integrated with a "
