@@ -46,6 +46,14 @@ the fractions.
 5. **`synth_recommend_step`** — advisory next ΔT. **Nothing is actuated**; say so.
 6. **`synth_report`** on the fit directory (pass the saved recommend / kinetics JSONs to
    include them). Present its verdict and findings, not your own summary of fractions.
+   It also picks up the newest `synth_track_reflection` result of the same sample (a
+   "Reflection intensities" plate with onset/plateau and, if `synth_fit_kinetics` ran on
+   the track CSV, the JMAK curve). **No fit? Point `fit_dir` at the tracking folder** —
+   it writes a tracking-only report (the usual case for an isothermal hold). Holds are
+   plotted against time automatically; the obs-vs-calc plate is smoothed for display only.
+   Hold kinetics from a trace: `synth_fit_kinetics(table_csv=<track CSV>,
+   phase_column="I_<line>", direction="growth", model="time", basis="volume",
+   time_column="t_min")` — report n and k; Ea is undetermined at constant T.
 
 ### Live 440 °C hold (Phase I plan, Experiment 1)
 `synth_live_start(..., hold_temperature_C=440, allow_extrapolation=True)` logs, per scan,

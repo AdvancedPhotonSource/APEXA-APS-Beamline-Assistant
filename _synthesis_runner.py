@@ -1946,8 +1946,9 @@ def cmd_track(a) -> Dict[str, Any]:
                      "last3_median": round(float(np.median(r[-3:])), 3), "n_scans": int(ok.sum()),
                      "note": "a drifting ratio of two lines of the SAME phase means another "
                              "phase overlaps one of them (or texture is changing)"}
-    return {"status": "success", "tool": "synth_track_reflection", "sample": s["name"],
-            "h5": s["path"], "scans": [b0, e0 - 1], "half_width_A": a.half_width,
+    res = {"status": "success", "tool": "synth_track_reflection", "sample": s["name"],
+            "h5": s["path"], "scans": [b0, e0 - 1], "x_axis": a.x_axis,
+            "half_width_A": a.half_width,
             "threshold": f"> {a.sigma:g}σ for {a.persist} consecutive scans",
             "lines": lines, "ratio": ratio,
             "temperature_source": s["params"].get("temperature_source", ""),
@@ -1962,6 +1963,10 @@ def cmd_track(a) -> Dict[str, Any]:
                     "baseline that the multiphase fit is sensitive to. A line is only "
                     "phase-specific if no other phase present reflects within "
                     "+/-2.6 x half_width. Scan indices start at 0 (file -001.xy = scan 0)."}
+    js = base.with_suffix(".json")              # synth_report finds this and marks onsets
+    _atomic_json(js, {k: v for k, v in res.items() if k != "plotly"})
+    res["output_json"] = str(js)
+    return res
 
 
 def main(argv=None) -> int:

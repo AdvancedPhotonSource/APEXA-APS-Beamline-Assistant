@@ -604,8 +604,11 @@ async def synth_fit_kinetics(table_csv: str, phase_column: str, direction: str =
 
 @mcp.tool()
 async def synth_report(fit_dir: str, output_path: str = "",
-                       recommend_json: str = "", kinetics_json: str = "") -> str:
-    """Write the refinement-visualization report for a synth_fit_series run.
+                       recommend_json: str = "", kinetics_json: str = "",
+                       track_json: str = "") -> str:
+    """Write the refinement-visualization report for a synth_fit_series run — or, when
+    `fit_dir` holds only synth_track_reflection output (track_*.json), a reflection-
+    tracking report (no multiphase fit needed: the usual case for an isothermal hold).
 
     One self-contained offline HTML (and a `report_spec` the APEXA UI renders live):
     observed vs calculated with per-phase components and residual for the first, middle,
@@ -621,11 +624,20 @@ async def synth_report(fit_dir: str, output_path: str = "",
             synth_fit_kinetics save their results beside the series and the newest ones
             are included automatically. Pass a path only to pick a specific result.
             Run kinetics and the recommendation BEFORE the report so they appear in it.
+        track_json: a synth_track_reflection result to include as the "Reflection
+            intensities" plate (onset, plateau, and the JMAK curve when synth_fit_kinetics
+            was run on its CSV). Default: the newest track_*.json of the same sample beside
+            the fit or under <data>/apexa_synthesis/track.
+
+    The observed curve in the fit plate is smoothed for DISPLAY only (the fit used raw
+    data). When most of the window sits at one temperature (a hold), fractions and the
+    residual map are plotted against time instead of T.
     """
     try:
         from apexa_synthesis_report import write_report
         out = await asyncio.to_thread(write_report, fit_dir, output_path or None,
-                                      recommend_json or None, kinetics_json or None)
+                                      recommend_json or None, kinetics_json or None,
+                                      track_json or None)
         return format_result({"tool": "synth_report", **out})
     except Exception as e:  # noqa: BLE001
         return format_result({"tool": "synth_report", "status": "error", "error": str(e)})

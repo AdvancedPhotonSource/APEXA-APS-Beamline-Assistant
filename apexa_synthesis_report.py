@@ -202,6 +202,206 @@ def _interior_dropouts(scans, zero_scans):
     return [s for s in zero_scans if lo < s < hi]
 
 
+# ── holds, display smoothing, reflection tracking ────────────────────────────
+HOLD_BAND_C = 5.0      # a scan within ±5 °C of the most common temperature is "on the hold"
+HOLD_SHARE = 0.4       # ≥40 % of the window on one temperature → plot against time
+
+
+def _smooth(y, sigma_pts: float = 2.0):
+    """Display-only smoothing (the fit is never run on this)."""
+    from scipy.ndimage import gaussian_filter1d
+    return gaussian_filter1d(np.asarray(y, float), sigma_pts)
+
+
+def _is_hold(T) -> bool:
+    """True when much of the window sits at one temperature, so a T axis would stack the
+    scans on top of each other (sam10's 660 °C hold collapsed onto one line)."""
+    T = np.asarray([v for v in T if v is not None and np.isfinite(v)], float)
+    if T.size < 5:
+        return False
+    vals, cnt = np.unique(np.round(T / HOLD_BAND_C) * HOLD_BAND_C, return_counts=True)
+    mode = vals[int(np.argmax(cnt))]
+    return float(np.mean(np.abs(T - mode) <= HOLD_BAND_C)) >= HOLD_SHARE
+
+
+def _window_minutes(man: Dict[str, Any]):
+    """Elapsed minutes of the fitted scans (table column `t`, seconds), from the first."""
+    import csv
+    p = Path((man.get("outputs") or {}).get("table_csv", ""))
+    if not p.is_file():
+        return None
+    rows = list(csv.DictReader(open(p)))
+    scans = man.get("scans") or []
+    if not rows or not scans or "t" not in rows[0]:
+        return None
+    try:
+        t = np.asarray([float(rows[i]["t"]) for i in scans], float) / 60.0
+    except (IndexError, ValueError, KeyError):
+        return None
+    return t - t[0]
+
+
+def _find_track(dirs) -> Optional[Dict[str, Any]]:
+    """Newest synth_track_reflection result (track_*.json) in the given folders."""
+    globs = []
+    for d in dirs:
+        d = Path(d).expanduser()
+        if d.is_file() and d.suffix == ".json" and d.name.startswith("track_"):
+            globs.append([d])
+        elif d.is_dir():
+            globs += [d.glob("track_*.json"), d.glob("track/track_*.json")]
+    tr = _read_json(_latest(globs))
+    if tr and tr.get("tool") == "synth_track_reflection" and tr.get("csv"):
+        csvp = Path(tr["csv"])
+        if not csvp.is_file():
+            alt = Path(_latest(globs)).with_suffix(".csv")
+            if not alt.is_file():
+                return None
+            tr["csv"] = str(alt)
+        return tr
+    return None
+
+
+def _track_kinetics(track: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """synth_fit_kinetics run on the tracking CSV saves kinetics_I_<line>.json beside it."""
+    if not track:
+        return None
+    d = Path(track["csv"]).parent
+    return _read_json(_latest([d.glob("kinetics_I_*.json")]))
+
+
+def _read_track_csv(track: Dict[str, Any]):
+    import csv
+    rows = list(csv.DictReader(open(track["csv"])))
+    cols = [c for c in (rows[0].keys() if rows else []) if c.startswith("I_")]
+    f = lambda c: np.asarray([float(r[c]) if r[c] not in ("", "nan") else np.nan for r in rows])
+    return f("scan"), f("TC"), f("t_min"), {c[2:]: f(c) for c in cols}
+
+
+def _reflection_plate(track: Dict[str, Any], kin: Optional[Dict[str, Any]]):
+    from apexa_report import Plate, _mpl, _png, MUTED
+    scan, T, tm, series = _read_track_csv(track)
+    if not series:
+        return None
+    use_time = track.get("x_axis") == "time" or _is_hold(T)
+    x = tm - tm[0] if use_time else T
+    xl = "time on the window (min)" if use_time else "temperature TC (°C)"
+    plt = _mpl()
+    fig, ax = plt.subplots(figsize=(8.5, 4.2))
+    lines = {l["name"]: l for l in track.get("lines") or []}
+    s0 = int(scan[0]) if scan.size else 0
+    for j, (nm, y) in enumerate(series.items()):
+        c = _PHASE_COLORS[j % 6]
+        l = lines.get(nm, {})
+        ax.plot(x, y, "o-", ms=2.6, lw=1.0, color=c, label=f"{nm} ({l.get('d_A', '?')} Å)")
+        if l.get("noise_sigma"):
+            k = float(str(track.get("threshold", "> 5")).split("σ")[0].lstrip("> ") or 5)
+            ax.axhline(k * l["noise_sigma"], ls="--", lw=0.6, color=c, alpha=0.6)
+        for key, ls in (("onset", ":"), ("plateau", "-.")):
+            ev = l.get(key)
+            if ev and 0 <= ev["scan"] - s0 < len(x):
+                ax.axvline(x[ev["scan"] - s0], ls=ls, lw=0.9, color=c, alpha=0.8)
+    kin_txt = ""
+    if kin and kin.get("alpha_fit"):
+        nm = str(kin.get("phase_col", ""))[2:]
+        ref = (kin.get("normalisation") or {}).get("reference")
+        if nm in series and ref:
+            a_fit = np.asarray(kin["alpha_fit"], float)
+            yfit = ref * (1 - a_fit) if kin.get("direction") == "growth" else ref * a_fit
+            if kin.get("t_s") is not None and use_time:
+                xk = (tm[np.isfinite(series[nm])][0] - tm[0]) + np.asarray(kin["t_s"], float)
+            else:
+                xk = np.asarray(kin["T_C"], float)
+            if len(xk) == len(yfit):
+                k = math_exp(kin.get("lnk_ref"))
+                kin_txt = (f"JMAK: n = {kin.get('n', float('nan')):.2g}"
+                           + (f", k = {k:.3g} /min" if k is not None and use_time else ""))
+                ax.plot(xk, yfit, color="#222222", lw=1.6, alpha=0.85, label=kin_txt)
+    ax.axhline(0, lw=0.6, color=MUTED)
+    ax.set_xlabel(xl); ax.set_ylabel("integrated intensity (counts)")
+    ax.legend(fontsize=7.5, frameon=False, ncol=2)
+    sub = ("Model-free: each line minus its own local background (independent of the global "
+           "baseline the fractions depend on). Dashed = detection threshold; dotted = onset "
+           "(sustained detection); dash-dot = plateau (90 % of the 3-scan-median maximum).")
+    if kin_txt:
+        sub += " Black = JMAK fit (synth_fit_kinetics on this trace), converted back to counts."
+    return Plate("synth_reflections", "Reflection intensities" + (" vs time" if use_time else " vs T"),
+                 _png(fig), sub)
+
+
+def math_exp(v):
+    import math
+    try:
+        return math.exp(float(v))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def track_findings(track: Dict[str, Any], kin: Optional[Dict[str, Any]]):
+    """(verdict, note, findings, actions) for a reflection-tracking run."""
+    from apexa_report import Finding, Action
+    F, A, look = [], [], []
+    lines = track.get("lines") or []
+    for l in lines:
+        on, pl = l.get("onset"), l.get("plateau")
+        if on:
+            body = (f"Sustained detection ({track.get('threshold', '')}) from scan {on['scan']} "
+                    f"(TC {on['TC']:.0f} °C, t {on['t_min']:.1f} min)")
+            if pl:
+                body += f"; plateau from scan {pl['scan']} (TC {pl['TC']:.0f} °C, t {pl['t_min']:.1f} min)"
+            body += f"; noise σ = {l['noise_sigma']:g} counts ({l.get('noise_source', '')})."
+            if l.get("declines_after_max"):
+                look.append(f"{l['name']} declines after its maximum")
+                body += " The line falls >20 % below its maximum by the end of the window."
+            F.append(Finding(f"{l['name']} ({l['d_A']} Å)", body,
+                             "warn" if l.get("declines_after_max") else "solid", "reflection"))
+        else:
+            F.append(Finding(f"{l['name']} ({l['d_A']} Å): not detected",
+                             f"Never above the threshold for the required run of scans "
+                             f"(σ = {l['noise_sigma']:g} counts). Absent, or below detection "
+                             "on this counting time.", "warn", "reflection"))
+    if lines and not lines[0].get("onset"):
+        look.append(f"primary line {lines[0]['name']} not detected")
+    r = track.get("ratio")
+    if r and r.get("first3_median"):
+        drift = r["last3_median"] / r["first3_median"] - 1
+        sev = "warn" if abs(drift) > 0.10 else "solid"
+        if sev == "warn":
+            look.append(f"line ratio {r['lines']} drifts {100*drift:+.0f}%")
+        F.append(Finding(f"Line ratio {r['lines']}",
+                         f"{r['first3_median']:.3f} → {r['last3_median']:.3f} "
+                         f"({100*drift:+.0f}% over {r['n_scans']} scans). " + r.get("note", ""),
+                         sev, "ratio"))
+        if sev == "warn":
+            A.append(Action("Find what overlaps the drifting line",
+                            "Run synth_identify_phases on the late scans with the early ones as "
+                            "reference, or track a line of the suspected phase.",
+                            "two lines of one phase should keep a constant ratio"))
+    if kin and kin.get("status") == "success":
+        k = math_exp(kin.get("lnk_ref"))
+        body = (f"α(t) = exp(−(k·t)ⁿ) on {kin.get('phase_col', '')}: n = {kin.get('n', float('nan')):.3g}"
+                f" ± {kin.get('n_err') or float('nan'):.2g}"
+                + (f", k = {k:.3g} per time unit of the table" if k else "")
+                + f"; rms residual in α {kin.get('rms_residual', float('nan')):.3f}. "
+                "At constant temperature Ea is not determined; ignore it.")
+        a0 = (kin.get("alpha") or [None])[0]
+        if a0 is not None and kin.get("direction") == "growth" and a0 < 0.9:
+            body += (f" The first point already has α = {a0:.2f} (< 1): the line was present "
+                     "at the start of the window, so n is biased low.")
+        F.append(Finding("Isothermal kinetics (JMAK)", body,
+                         "warn" if kin.get("params_at_bounds") else "solid", "kinetics"))
+    src = str(track.get("temperature_source", ""))
+    F.append(Finding("Temperature", (f"TC from {Path(src[4:].rsplit(':', 1)[0]).name}"
+                                     if src.startswith("log:") else "TC as stored in the h5")
+                     + ("; ESTIMATED, not measured." if "estimat" in src.lower() else "."),
+                     "warn" if "estimat" in src.lower() else "solid", "temperature"))
+    verdict = "look" if look else "pass"
+    note = ("Tracked, but: " + "; ".join(look) + ".") if look else (
+        f"{len(lines)} line(s) tracked over scans {track.get('scans', ['?', '?'])[0]}–"
+        f"{track.get('scans', ['?', '?'])[-1]}.")
+    return verdict, note, F, A
+
+
 def findings(man: Dict[str, Any]):
     """(verdict, note, findings, actions) — pure; derived from the manifest."""
     from apexa_report import Finding, Action
@@ -367,38 +567,54 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
     rp = np.asarray((man.get("transparency") or {}).get("per_scan_Rp") or [], float)
     plt = _mpl()
 
-    # 1 — observed / calculated / components / residual for four scans
+    # 1 — observed (display-smoothed) / calculated / components / residual, four scans
+    from scipy.signal import find_peaks
     picks = []
     for i in (0, len(T) // 2, len(T) - 1, int(np.nanargmax(rp)) if rp.size else 0):
         if i not in picks:
             picks.append(i)
-    fig, axes = plt.subplots(len(picks), 1, figsize=(9.5, 2.5 * len(picks)), sharex=True)
+    fig, axes = plt.subplots(len(picks), 1, figsize=(9.5, 2.7 * len(picks)), sharex=True)
     axes = np.atleast_1d(axes)
     for ax, i in zip(axes, picks):
-        off = -0.12 * X[i].max()
-        ax.plot(d, X[i], color=INK, lw=0.9, label="observed")
-        ax.plot(d, Yc[i], color="#d4572a", lw=1.1, label="calculated")
+        sl = slice(max(i - 1, 0), min(i + 2, len(T)))
+        obs, calc, comp = _smooth(X[sl].mean(0)), Yc[sl].mean(0), P[sl].mean(0)
+        top = max(float(obs.max()), float(calc.max()), 1e-9)
+        ax.plot(d, obs, color=INK, lw=0.9, label="observed (3-scan mean, smoothed for display)")
+        ax.plot(d, calc, color="#c0392b", lw=1.1, label="calculated (sum)")
+        tot = max(float(calc.sum()), 1e-12)
         for j, n in enumerate(names):
-            if np.any(P[i, j] > 0):
-                ax.plot(d, P[i, j], lw=0.8, color=_PHASE_COLORS[j % 6], alpha=0.9, label=n)
-        ax.plot(d, X[i] - Yc[i] + off, color=MUTED, lw=0.6, label="residual (offset)")
-        tag = f"scan {scans[i]} · T = {T[i]:.0f} °C" + (f" · Rp {100*rp[i]:.1f}%" if rp.size else "")
+            c = _PHASE_COLORS[j % 6]
+            if np.any(comp[j] > 0):
+                ax.fill_between(d, 0, comp[j], color=c, alpha=0.33, lw=0,
+                                label=f"{n} ({100 * comp[j].sum() / tot:.0f}% of calc area)")
+                pk, _ = find_peaks(comp[j], prominence=0.02 * max(float(comp[j].max()), 1e-12))
+                ax.vlines(d[pk], -0.08 * top * (j + 1), -0.08 * top * j - 0.02 * top, color=c, lw=1)
+        off = -0.08 * top * (len(names) + 1.5)
+        ax.plot(d, obs - calc + off, color=MUTED, lw=0.7, label="residual (offset)")
+        tag = (f"scans {scans[sl][0]}–{scans[sl][-1]} · T {T[sl].min():.0f}–{T[sl].max():.0f} °C"
+               + (f" · Rp {100*rp[i]:.1f}%" if rp.size else ""))
         if rp.size and i == int(np.nanargmax(rp)):
             tag += " · worst"
         ax.set_title(tag, fontsize=9, loc="left")
         ax.set_ylabel("counts")
-    axes[0].legend(fontsize=7, ncol=3, frameon=False)
+    axes[0].legend(fontsize=7, ncol=2, frameon=False, loc="upper left")
     axes[-1].set_xlabel("d (Å)")
     out.append(Plate("synth_fits", "Observed vs calculated, by phase",
-                     _png(fig), "First, middle, last and worst-Rp scans. The residual is the "
-                     "honest part: structure in it is model error, not noise."))
+                     _png(fig), "First, middle, last and worst-Rp scans, each averaged with its "
+                     "neighbours. The observed curve is smoothed FOR DISPLAY ONLY (Gaussian, "
+                     "σ = 2 points); the fit used the raw data. Ticks mark each phase's fitted "
+                     "peaks. Structure in the residual is model error, not noise."))
 
     # 2 — residual heat map across the whole series
     R = X - Yc
     lim = np.nanpercentile(np.abs(R), 99) or 1.0
     fig, ax = plt.subplots(figsize=(9.5, 3.6))
-    im = ax.pcolormesh(d, T, R, cmap="RdBu_r", vmin=-lim, vmax=lim, shading="nearest")
-    ax.set_xlabel("d (Å)"); ax.set_ylabel("sample T (°C)")
+    hold = _is_hold(T)
+    tmin = _window_minutes(man) if hold else None
+    yax, ylab = ((tmin, "time on the window (min)") if tmin is not None and len(tmin) == len(T)
+                 else (np.arange(len(T)), "scan in window") if hold else (T, "sample T (°C)"))
+    im = ax.pcolormesh(d, yax, R, cmap="RdBu_r", vmin=-lim, vmax=lim, shading="nearest")
+    ax.set_xlabel("d (Å)"); ax.set_ylabel(ylab)
     fig.colorbar(im, ax=ax, label="obs − calc (counts)")
     out.append(Plate("synth_residual_map", "Residual map — every scan, every d",
                      _png(fig), "Vertical streaks = a reflection the model misplaces at all T "
@@ -408,11 +624,17 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
     # 3 — fractions vs T (+ JMAK overlay)
     w = man.get("weights") or {}
     fig, ax = plt.subplots(figsize=(7.2, 4.2))
+    tx = tmin if hold and tmin is not None and len(tmin) == len(T) else None
+    xf = tx if tx is not None else T
     for j, n in enumerate(names):
         y = np.asarray([np.nan if v is None else v for v in w.get(n, [])], float)
         if y.size == len(T):
-            ax.plot(T, y, "o-", ms=3.5, lw=1.6, color=_PHASE_COLORS[j % 6], label=n)
-    if kin and kin.get("alpha_fit"):
+            ax.plot(xf, y, "o-", ms=3.5, lw=1.6, color=_PHASE_COLORS[j % 6], label=n)
+    if tx is not None:
+        axT = ax.twinx()
+        axT.plot(tx, T, color=MUTED, lw=0.8, ls=":")
+        axT.set_ylabel("T (°C, dotted)", color=MUTED)
+    if kin and kin.get("alpha_fit") and tx is None:
         ax2 = ax.twinx()
         kp = _kin_phase(man, kin)
         basis = "molar" if kin.get("basis") == "molar" else "volume"
@@ -431,10 +653,13 @@ def _plates(man: Dict[str, Any], rec: Optional[dict], kin: Optional[dict]):
         ax2.set_ylabel("normalized α"); ax2.set_ylim(0, 1.05 * amax)
         ax2.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.16),
                    ncol=2, frameon=False)
-    ax.set_xlabel("sample T (°C)"); ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
+    ax.set_xlabel("time on the window (min)" if tx is not None else "sample T (°C)")
+    ax.set_ylabel("volume fraction"); ax.set_ylim(0, 1.05)
     ax.legend(fontsize=8, frameon=False)
-    out.append(Plate("synth_fractions", "Phase fractions vs temperature",
-                     _png(fig), "Volume fractions from the per-scan NNLS scales."))
+    out.append(Plate("synth_fractions", "Phase fractions vs " + ("time" if tx is not None else "temperature"),
+                     _png(fig), "Volume fractions from the per-scan NNLS scales."
+                     + (" Most of this window sits at one temperature, so the x axis is time "
+                        "(temperature dotted, right axis)." if tx is not None else "")))
 
     # 4 — cell volume vs T (normalised), the thermal model made visible
     tab_csv = (man.get("outputs") or {}).get("table_csv")
@@ -503,9 +728,15 @@ def export_figure(man: Dict[str, Any], out_base: Path) -> Dict[str, str]:
     return paths
 
 
-def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True):
+def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True,
+             track=None, tkin=None):
     from apexa_report import Tile, Finding
     verdict, note, F, A = findings(man)
+    if track:
+        tv, tn, tF, tA = track_findings(track, tkin)
+        F, A = F + tF, A + tA
+        if tv == "look" and verdict == "pass":
+            verdict, note = "look", tn
     recipe = man.get("recipe") or {}
     spec.title = f"In-situ synthesis fit — {man.get('sample', '')}"
     spec.eyebrow = "APEXA · Synthesis Report"
@@ -542,8 +773,14 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True)
     spec.actions = A
     spec.provenance.append({"name": "synth_fit_series", "status": man.get("status", ""),
                             "engine": man.get("engine", ""), "h5": man.get("h5", "")})
+    if track:
+        spec.tiles += _track_tiles(track, tkin)
     if with_plates:
         spec.plates = _plates(man, rec, kin)
+        if track:
+            rp_ = _reflection_plate(track, tkin)
+            if rp_:
+                spec.plates.insert(min(1, len(spec.plates)), rp_)
         if not spec.plates:
             spec.findings.append(Finding(
                 "No plates drawn", "The fit arrays "
@@ -552,22 +789,94 @@ def populate(spec, man: Dict[str, Any], rec=None, kin=None, *, with_plates=True)
                 "missing from this report.", "warn", "report"))
 
 
-def write_report(fit_dir: str, output_path: Optional[str] = None,
-                 recommend_json: Optional[str] = None,
-                 kinetics_json: Optional[str] = None) -> Dict[str, Any]:
-    from apexa_report import build_report, render_html
-    man = _load(fit_dir)
-    rec = _read_json(recommend_json or _latest(_rec_candidates(man)))
-    kin = _read_json(kinetics_json or _latest([Path(man["_dir"]).glob("kinetics_*.json")]))
-    spec = build_report(man, technique="insitu-synthesis",
-                        source_path=str(Path(man["_dir"]) / MANIFEST), with_plates=False)
-    populate(spec, man, rec, kin)
-    out = Path(output_path).expanduser() if output_path else (
-        Path(man["_dir"]) / f"synthesis_report_{man.get('sample', 'series')}.html")
+def _track_tiles(track, tkin):
+    from apexa_report import Tile
+    lines = track.get("lines") or []
+    out = []
+    if lines:
+        l = lines[0]
+        on, pl = l.get("onset"), l.get("plateau")
+        out.append(Tile(f"{l['name']} onset", f"scan {on['scan']}" if on else "not detected",
+                        f"{on['TC']:.0f} °C · {on['t_min']:.0f} min" if on else ""))
+        out.append(Tile(f"{l['name']} plateau", f"scan {pl['scan']}" if pl else "—",
+                        f"{pl['TC']:.0f} °C · {pl['t_min']:.0f} min" if pl else ""))
+    if tkin and tkin.get("status") == "success":
+        k = math_exp(tkin.get("lnk_ref"))
+        out.append(Tile("JMAK n (isothermal)", f"{tkin.get('n', float('nan')):.2g}",
+                        f"k = {k:.3g} /time unit" if k else ""))
+    return out
+
+
+def _write_spec(spec, out: Path) -> None:
+    from apexa_report import render_html
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f".{out.name}.{uuid.uuid4().hex}.tmp")
     tmp.write_text(render_html(spec), encoding="utf-8")
     tmp.replace(out)
+
+
+def write_track_report(track: Dict[str, Any], output_path: Optional[str] = None,
+                       kinetics_json: Optional[str] = None) -> Dict[str, Any]:
+    """Report for a run analysed by reflection tracking only (no multiphase fit)."""
+    from apexa_report import build_report
+    tkin = _read_json(kinetics_json) if kinetics_json else _track_kinetics(track)
+    spec = build_report({"tool": "synth_track_reflection", "status": "success"},
+                        technique="insitu-synthesis", source_path=track["csv"], with_plates=False)
+    verdict, note, F, A = track_findings(track, tkin)
+    spec.title = f"In-situ synthesis — reflection tracking — {track.get('sample', '')}"
+    spec.eyebrow = "APEXA · Synthesis Report"
+    sc = track.get("scans") or []
+    spec.subtitle = " · ".join(b for b in (
+        ", ".join(f"{l['name']} {l['d_A']} Å" for l in track.get("lines") or []),
+        f"scans {sc[0]}–{sc[-1]}" if len(sc) == 2 else "") if b)
+    spec.verdict, spec.verdict_note = verdict, note
+    src = str(track.get("temperature_source", ""))
+    spec.header_pairs = [("Data", Path(str(track.get("h5", ""))).name),
+                         ("Temperature", Path(src[4:].rsplit(":", 1)[0]).name if src.startswith("log:")
+                          else (src or "as stored in the h5"))]
+    spec.tiles = _track_tiles(track, tkin)
+    spec.findings, spec.actions = F, A
+    spec.provenance.append({"name": "synth_track_reflection", "status": "success",
+                            "h5": track.get("h5", ""), "csv": track.get("csv", "")})
+    pl = _reflection_plate(track, tkin)
+    spec.plates = [pl] if pl else []
+    out = Path(output_path).expanduser() if output_path else (
+        Path(track["csv"]).parent / f"synthesis_report_{track.get('sample', 'series')}_tracking.html")
+    _write_spec(spec, out)
+    return {"status": "success", "report": str(out), "verdict": spec.verdict,
+            "summary": spec.verdict_note, "mode": "reflection tracking only",
+            "report_spec": spec.to_dict()}
+
+
+def write_report(fit_dir: str, output_path: Optional[str] = None,
+                 recommend_json: Optional[str] = None,
+                 kinetics_json: Optional[str] = None,
+                 track_json: Optional[str] = None) -> Dict[str, Any]:
+    from apexa_report import build_report
+    try:
+        man = _load(fit_dir)
+    except FileNotFoundError as e:
+        track = _find_track([track_json or fit_dir])
+        if not track:
+            raise FileNotFoundError(f"{e}; no synth_track_reflection result (track_*.json) "
+                                    "there either") from None
+        return write_track_report(track, output_path, kinetics_json)
+    rec = _read_json(recommend_json or _latest(_rec_candidates(man)))
+    kin = _read_json(kinetics_json or _latest([(q for q in Path(man["_dir"]).glob("kinetics_*.json")
+                                                 if not q.name.startswith("kinetics_I_"))]))
+    dirs = [track_json] if track_json else [man["_dir"], Path(man["_dir"]).parent]
+    if not track_json and man.get("h5"):
+        dirs.append(Path(man["h5"]).parent / "apexa_synthesis")
+    track = _find_track(dirs)
+    if track and not track_json and track.get("sample") != man.get("sample"):
+        track = None                     # never pick up another sample's trace by accident
+    tkin = _track_kinetics(track)
+    spec = build_report(man, technique="insitu-synthesis",
+                        source_path=str(Path(man["_dir"]) / MANIFEST), with_plates=False)
+    populate(spec, man, rec, kin, track=track, tkin=tkin)
+    out = Path(output_path).expanduser() if output_path else (
+        Path(man["_dir"]) / f"synthesis_report_{man.get('sample', 'series')}.html")
+    _write_spec(spec, out)
     fig = export_figure(man, out.with_name(f"phase_fractions_{man.get('sample', 'series')}"))
     return {"status": "success", "report": str(out), "verdict": spec.verdict,
             "summary": spec.verdict_note, "figure": fig, "report_spec": spec.to_dict()}

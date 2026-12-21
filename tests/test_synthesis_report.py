@@ -77,3 +77,72 @@ def test_constrained_fit_gets_no_constraints_lever(tmp_path):
     _, _, F, A = R.findings(man)
     assert not any("lattice constraints in" in a.label for a in A)
     assert not any(f.title == "Lattice constraints available but not used" for f in F)
+
+
+def test_is_hold_detects_a_long_plateau_only():
+    assert R._is_hold([660] * 30 + list(range(400, 650, 10)))
+    assert not R._is_hold(list(range(300, 660, 5)))
+    assert not R._is_hold([480, 480])
+
+
+def _track(tmp_path, decline=False):
+    import csv, json
+    import numpy as np
+    t = np.arange(60, dtype=float)
+    a = 400 * (1 - np.exp(-(t / 20.0) ** 2))
+    if decline:
+        a[45:] *= 0.6
+    b = 0.7 * a
+    p = tmp_path / "track_exp011_hold.csv"
+    with open(p, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["scan", "TC", "t_min", "I_NFPP_011", "I_NFPP_534"])
+        for i in range(60):
+            w.writerow([100 + i, 480.0, 100.0 + t[i], a[i], b[i]])
+    lines = [{"name": "NFPP_011", "d_A": 5.603, "noise_sigma": 10.0, "noise_source": "MAD",
+              "onset": {"scan": 104, "TC": 480.0, "t_min": 104.0},
+              "plateau": {"scan": 130, "TC": 480.0, "t_min": 130.0},
+              "declines_after_max": decline},
+             {"name": "NFPP_534", "d_A": 5.34, "noise_sigma": 12.0, "noise_source": "MAD",
+              "onset": {"scan": 105, "TC": 480.0, "t_min": 105.0}, "plateau": None}]
+    js = {"status": "success", "tool": "synth_track_reflection", "sample": "exp011",
+          "h5": str(tmp_path / "processed_exp011.h5"), "scans": [100, 159], "x_axis": "time",
+          "threshold": "> 5σ for 3 consecutive scans", "lines": lines,
+          "ratio": {"lines": "NFPP_011/NFPP_534", "first3_median": 1.43, "last3_median": 1.43,
+                    "n_scans": 50, "note": ""},
+          "temperature_source": "log:/x/ci94_temperature_log.csv:ci94_temp_C", "csv": str(p)}
+    (tmp_path / "track_exp011_hold.json").write_text(json.dumps(js))
+    return js
+
+
+def test_track_only_report_with_kinetics_overlay(tmp_path):
+    import json
+    import numpy as np
+    _track(tmp_path)
+    t = np.arange(60, dtype=float)
+    alpha = np.exp(-(t / 20.0) ** 2)
+    (tmp_path / "kinetics_I_NFPP_011.json").write_text(json.dumps({
+        "status": "success", "phase_col": "I_NFPP_011", "direction": "growth", "model": "time",
+        "n": 2.0, "n_err": 0.05, "lnk_ref": float(np.log(1 / 20.0)), "rms_residual": 0.01,
+        "alpha": alpha.tolist(), "alpha_fit": alpha.tolist(), "t_s": t.tolist(),
+        "T_C": [480.0] * 60, "normalisation": {"reference": 400.0, "direction": "growth"},
+        "params_at_bounds": []}))
+    out = R.write_report(str(tmp_path))
+    assert out["mode"] == "reflection tracking only" and out["verdict"] == "pass"
+    spec = out["report_spec"]
+    assert [p["key"] for p in spec["plates"]] == ["synth_reflections"]
+    assert any("JMAK n" in t["key"] for t in spec["tiles"])
+    assert any(f["title"] == "Isothermal kinetics (JMAK)" for f in spec["findings"])
+    assert __import__("pathlib").Path(out["report"]).is_file()
+
+
+def test_track_report_looks_when_line_declines(tmp_path):
+    _track(tmp_path, decline=True)
+    out = R.write_report(str(tmp_path))
+    assert out["verdict"] == "look" and "declines" in out["summary"]
+
+
+def test_report_without_fit_or_track_still_refuses(tmp_path):
+    import pytest
+    with pytest.raises(FileNotFoundError):
+        R.write_report(str(tmp_path))
