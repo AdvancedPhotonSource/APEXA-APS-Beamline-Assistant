@@ -10837,6 +10837,7 @@ async def estimate_phase_fractions(
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "whole_pattern_fit": r.get("fit_outputs"),
+                "ring_comparison_figure": r.get("ring_comparison_outputs"),
                 "phase_ids": r.get("phase_ids"),
                 "texture_pattern_matches_across_phases": [
                     pr for pr in (r.get("texture_correlations") or [])
@@ -10848,6 +10849,9 @@ async def estimate_phase_fractions(
                     "debye_waller")} | {
                     "texture": (p.get("texture") or {}).get("summary"),
                     "texture_detail": (p.get("texture") or {}).get("detail"),
+                    "ring_comparison": [{k: (round(v, 4) if isinstance(v, float) else v)
+                                         for k, v in c.items() if k != "_ring"}
+                                        for c in p.get("ring_comparison") or []],
                     "ring_ratios": [{k: (round(v, 4) if isinstance(v, float) else v)
                                      for k, v in rr.items()} for rr in p.get("ring_ratios") or []],
                     "per_ring": [
@@ -10868,8 +10872,9 @@ async def estimate_phase_fractions(
                                       "then each phase's per-ring k_v to show whether its rings "
                                       "agree, and its I1/I2 ring ratios against the random-powder "
                                       "ratio (1 = random). A textured phase's fraction from a still "
-                                      "frame is only as good as its modulation: say so. Point to "
-                                      "each file's azimuthal_profiles figure (I vs eta per ring)."})
+                                      "frame is only as good as its modulation: say so. Compare "
+                                      "each phase's ring_comparison (main/medium/faint ring "
+                                      "fractions) and give the report path."})
     except Exception as e:
         return format_result({"tool": "estimate_phase_fractions", "status": "error",
                               "error": f"{type(e).__name__}: {e}"})

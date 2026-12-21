@@ -146,3 +146,17 @@ def test_fit_figure_csv_and_html_report(tmp_path):
     page = F.write_html_report([res], str(tmp_path))
     text = open(page).read()
     assert "data:image/png;base64," in text and "Ni" in text and "TiN" in text
+
+
+def test_main_medium_and_faint_rings_give_the_same_fraction_for_a_random_powder(tmp_path):
+    img, R, eta = _frame(NI + ";" + TIN, [0.9, 0.1])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=F.parse_phases(NI + ";" + TIN))
+    tin = next(p for p in res["phases"] if p["name"] == "TiN")
+    cmp_ = tin["ring_comparison"]
+    assert [c["role"] for c in cmp_][0] == "main" and len(cmp_) >= 2
+    for c in cmp_:
+        assert c["fraction_from_this_ring"] == pytest.approx(0.1, abs=0.02)
+    assert not any("depends on the ring" in f for f in res["findings"])
+    out = F.write_ring_comparison(res, str(tmp_path), "s")
+    assert "figure_error" not in out and (tmp_path / "ring_comparison.png").stat().st_size > 0

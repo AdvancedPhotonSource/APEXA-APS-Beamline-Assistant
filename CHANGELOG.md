@@ -53,6 +53,10 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 - One HTML report per batch (`phase_fractions_report.html`, offline): a table of phase IDs, fractions,
   texture index, class and I1/I2, plus for each file the whole-pattern fit figure
   (`radial_fit.*` + CSV) and the I-vs-azimuth figure, now readable.
+- Main / medium / faint ring per phase: the fraction each ring gives on its own (other phases held
+  at their whole-pattern amounts, other phases' share of a shared ring removed), with the ring's
+  I vs azimuth (`ring_comparison.*` + CSV, and a table in the report). A phase whose fraction
+  depends on the ring used is flagged.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

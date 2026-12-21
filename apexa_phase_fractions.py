@@ -682,11 +682,19 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         per_ring = []
         for m in own:
             Rg = sum(xx["R"] for xx in m["members"] if xx["phase"] == s["name"])
-            per_ring.append({"hkl": [xx["hkl"] for xx in m["members"]],
-                             "two_theta_deg": m["two_theta_deg"], "power": m["power"],
-                             "sigma": m["sigma"], "R": Rg, "k_v": m["power"] / Rg,
+            # other phases' share of a shared ring, from the whole-pattern amounts
+            others = sum(x[names.index(xx["phase"])] * xx["R"] for xx in m["members"]
+                         if xx["phase"] != s["name"])
+            own_power = m["power"] - others
+            per_ring.append({"hkl": [xx["hkl"] for xx in m["members"] if xx["phase"] == s["name"]],
+                             "label": _ring_label(m),
+                             "two_theta_deg": m["two_theta_deg"], "power": own_power,
+                             "power_total": m["power"], "power_other_phases": others,
+                             "sigma": m["sigma"], "R": Rg, "k_v": own_power / Rg,
                              "k_v_sigma": m["sigma"] / Rg,
-                             "significance": m["power"] / m["sigma"],
+                             "significance": own_power / m["sigma"],
+                             "texture_index": (m.get("texture") or {}).get("smooth_max_over_min"),
+                             "_ring": m,
                              "texture_class": (m.get("texture") or {}).get("texture_class"),
                              "texture_strength": (m.get("texture") or {}).get("texture_strength"),
                              "friedel_corr": (m.get("texture") or {}).get("friedel_corr"),
@@ -703,6 +711,7 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                  "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"],
                  "radius_scale": s["radius_scale"]}
         entry["ring_ratios"] = ring_ratios(per_ring)
+        entry["ring_comparison"] = ring_comparison(per_ring, x, i, sx)
         entry["texture"] = _phase_texture([m for m in own if m["power"] > 3 * m["sigma"]], s["name"])
         entry["phase_id"] = (phase_order.index(s["name"]) + 1) if detected else None
         trial = (wp.get("trial") or {}).get(i, 0.0)
@@ -737,6 +746,18 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         elif p["detected"] and t["summary"].startswith("grainy"):
             findings.append(f"{p['name']}: grainy rings ({t['detail']}); its error bar carries "
                             "the grain statistics, more frames or a bigger beam narrow it")
+    for p in phase_out:
+        rc_ = [c for c in p.get("ring_comparison") or [] if c["fraction_from_this_ring"] is not None]
+        if p["detected"] and len(rc_) >= 2:
+            fr = [c["fraction_from_this_ring"] for c in rc_]
+            sg = max(math.hypot(a["fraction_sigma"] or 0, b["fraction_sigma"] or 0)
+                     for a in rc_ for b in rc_ if a is not b) or 1e-12
+            if (max(fr) - min(fr)) > 3 * sg:
+                findings.append(f"{p['name']}: the fraction depends on the ring used ("
+                                + ", ".join(f"{c['role']} {c['ring']}: {100 * c['fraction_from_this_ring']:.2f}%"
+                                            for c in rc_)
+                                + "); a main ring low against faint ones suggests extinction or "
+                                  "texture, a faint ring high an overlap or a wrong structure")
     for pr in pairs:
         if not pr["same_phase"] and pr["corr"] >= 0.8:
             findings.append(f"rings {pr['ring_a']} and {pr['ring_b']} share the same texture "
@@ -800,6 +821,113 @@ def ring_ratios(per_ring: Sequence[Dict[str, Any]], max_pairs: int = 6) -> List[
                     "measured": meas, "measured_sigma": meas * rel, "random_powder": exp,
                     "measured_over_random": meas / exp,
                     "measured_over_random_sigma": meas / exp * rel})
+    return out
+
+
+def ring_comparison(per_ring, x, i, sx) -> List[Dict[str, Any]]:
+    """The phase's fraction as its main, a medium and its faintest significant ring
+    each give it, the other phases held at their whole-pattern amounts. Agreement
+    means the fraction does not depend on which ring is used; a main ring reading
+    low against faint ones suggests extinction or texture, a faint ring reading
+    high an overlap or a wrong structure. The I-vs-azimuth of the same rings shows
+    which."""
+    sig = sorted([p for p in per_ring if p["significance"] >= 3 and p["R"] > 0],
+                 key=lambda p: -p["power"])
+    if not sig:
+        return []
+    picks = [("main", sig[0])]
+    if len(sig) >= 3:
+        picks.append(("medium", sig[len(sig) // 2]))
+    if len(sig) >= 2:
+        picks.append(("faint", sig[-1]))
+    rest = float(np.sum(x)) - float(x[i])
+    out = []
+    for role, p in picks:
+        kv, ks = p["k_v"], p["k_v_sigma"]
+        f = kv / (kv + rest) if kv + rest > 0 else None
+        fs = (ks * rest / (kv + rest) ** 2) if f is not None else None
+        out.append({"role": role, "ring": p["label"], "two_theta_deg": round(p["two_theta_deg"], 3),
+                    "significance": round(p["significance"], 1),
+                    "fraction_from_this_ring": f, "fraction_sigma": fs,
+                    "texture_index": p.get("texture_index"), "texture_class": p.get("texture_class"),
+                    "_ring": p.get("_ring")})
+    return out
+
+
+def write_ring_comparison(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[str, Any]:
+    """Figure: one row per detected phase, its main / medium / faint ring across,
+    each panel the ring's I vs azimuth titled with the fraction that ring gives.
+    PDF, PNG, SVG, and the numbers as ring_comparison.csv."""
+    import csv
+    import os
+    rows = [(p, c) for p in res.get("phases", []) if p.get("detected")
+            for c in p.get("ring_comparison") or []]
+    if not rows:
+        return {}
+    os.makedirs(fdir, exist_ok=True)
+    csv_path = os.path.join(fdir, "ring_comparison.csv")
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["phase", "role", "ring", "two_theta_deg", "significance",
+                    "fraction_from_this_ring", "fraction_sigma", "whole_pattern_fraction",
+                    "texture_index", "texture_class"])
+        for p, c in rows:
+            w.writerow([p["name"], c["role"], c["ring"], c["two_theta_deg"], c["significance"],
+                        c["fraction_from_this_ring"], c["fraction_sigma"], p.get("volume_fraction"),
+                        c["texture_index"], c["texture_class"]])
+    out = {"csv": csv_path}
+    try:
+        import logging
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
+        import matplotlib
+        matplotlib.use("Agg")
+        matplotlib.rcParams["svg.fonttype"] = "none"
+        matplotlib.rcParams["pdf.fonttype"] = 42
+        import matplotlib.pyplot as plt
+        phases = [p for p in res.get("phases", []) if p.get("detected") and p.get("ring_comparison")]
+        phases = sorted(phases, key=lambda p: p.get("phase_id") or 99)[:5]
+        roles = ["main", "medium", "faint"]
+        fig, axes = plt.subplots(len(phases), 3, figsize=(11.0, 2.4 * len(phases) + 0.6),
+                                 sharex=True, squeeze=False)
+        centres = [-180.0 + (k + 0.5) * 360.0 / TEX_BINS for k in range(TEX_BINS)]
+        for r, p in enumerate(phases):
+            byrole = {c["role"]: c for c in p["ring_comparison"]}
+            for col, role in enumerate(roles):
+                ax = axes[r, col]
+                c = byrole.get(role)
+                t = ((c or {}).get("_ring") or {}).get("texture") or {}
+                if not c or not t.get("profile"):
+                    ax.text(0.5, 0.5, "no such ring" if not c else "azimuth not measurable",
+                            ha="center", va="center", transform=ax.transAxes, fontsize=8, color="0.4")
+                    ax.set_yticks([])
+                else:
+                    y = [float("nan") if v is None else v for v in t["profile"]]
+                    ax.plot(centres, y, lw=0.8, color="0.2")
+                    ax.plot(centres, t["smooth_profile"], lw=1.0, color="#c0392b")
+                    ax.axhline(1.0, color="0.6", lw=0.5)
+                    f, fs = c["fraction_from_this_ring"], c["fraction_sigma"]
+                    ftxt = "—" if f is None else f"{100 * f:.2f} ± {100 * (fs or 0):.2f}%"
+                    ti = c.get("texture_index")
+                    ax.set_title(f"{role}: {c['ring']}\nfrom this ring {ftxt} · "
+                                 f"tex. index {'—' if ti is None else f'{ti:.2f}'}", fontsize=7.5, loc="left")
+                if col == 0:
+                    wp = p.get("volume_fraction")
+                    ax.set_ylabel(f"{p['name']} (ID {p.get('phase_id')})\nwhole pattern "
+                                  f"{'—' if wp is None else f'{100 * wp:.2f}%'}\nI / ring mean", fontsize=8)
+        for ax in axes[-1]:
+            ax.set_xlabel("azimuth η (deg)")
+            ax.set_xlim(-180, 180)
+            ax.set_xticks(range(-180, 181, 90))
+        if title:
+            fig.suptitle(title, fontsize=9, x=0.01, ha="left")
+        fig.tight_layout()
+        base = os.path.join(fdir, "ring_comparison")
+        for ext, kw in (("pdf", {}), ("png", {"dpi": 300}), ("svg", {"format": "svg"})):
+            fig.savefig(f"{base}.{ext}", bbox_inches="tight", **kw)
+        plt.close(fig)
+        out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
+    except Exception as exc:
+        out["figure_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -996,7 +1124,21 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optio
                             "—" if ti is None else f"{ti:.2f}",
                             html.escape((p.get("texture") or {}).get("summary") or "—"), rr))
         figs = []
+        cmp_rows = "".join(
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td><td class='num'>%s</td>"
+            "<td class='num'>%s</td><td>%s</td></tr>" % (
+                html.escape(p["name"]), c["role"], html.escape(c["ring"]), c["significance"],
+                "—" if c["fraction_from_this_ring"] is None else
+                f"{100 * c['fraction_from_this_ring']:.2f} ± {100 * (c['fraction_sigma'] or 0):.2f}",
+                pct(p.get("volume_fraction")),
+                html.escape(c.get("texture_class") or "—"))
+            for p in phases if p.get("detected") for c in p.get("ring_comparison") or [])
+        cmp_table = ("<div class='wrap'><table><thead><tr><th>phase</th><th>ring</th><th>hkl</th>"
+                     "<th>σ</th><th>% from this ring</th><th>% whole pattern</th><th>class</th>"
+                     f"</tr></thead><tbody>{cmp_rows}</tbody></table></div>") if cmp_rows else ""
         for key, cap in (("fit_outputs", "Whole-pattern fit (full 360° integration)"),
+                         ("ring_comparison_outputs", "Main, medium and faint ring of each phase: "
+                          "I vs azimuth and the fraction each ring gives"),
                          ("azimuthal_outputs", "Intensity vs azimuth, strongest rings of each phase")):
             src = img(((r.get(key) or {}).get("figure_png")) or "")
             if src:
@@ -1008,7 +1150,8 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optio
             f"<p class='meta'>dark: {html.escape(str(r.get('dark')))} · geometry: "
             f"{html.escape(str(r.get('geometry', ''))[:160])} · phase IDs: "
             f"{html.escape(', '.join(r.get('phase_ids') or []) or 'none')}</p>"
-            + "".join(figs) + (f"<ul class='finds'>{finds}</ul>" if finds else "") + "</section>")
+            + "".join(figs) + cmp_table
+            + (f"<ul class='finds'>{finds}</ul>" if finds else "") + "</section>")
     assumptions = (per_file[0].get("assumptions") if per_file else None) or []
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1103,9 +1246,13 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             PC.cleanup_frame(fr, fdir)
             res["azimuthal_outputs"] = write_azimuthal_outputs(res, fdir, title=os.path.basename(f))
             res["fit_outputs"] = write_fit_outputs(res, fdir, title=os.path.basename(f))
+            res["ring_comparison_outputs"] = write_ring_comparison(res, fdir, title=os.path.basename(f))
         except Exception as exc:
             res = {"image_file": f, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
         res.pop("_profile", None)
+        for p in res.get("phases", []):
+            for q in p.get("per_ring", []) + p.get("ring_comparison", []):
+                q.pop("_ring", None)
         with open(os.path.join(fdir if os.path.isdir(fdir) else out_dir,
                                "phase_fractions.json"), "w") as fh:
             json.dump(res, fh, indent=2, default=float)
