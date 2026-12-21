@@ -163,15 +163,10 @@ def ring_strengths(ph: Dict[str, Any], wavelength_A: float, two_theta_max_deg: f
 
 # ── measurement ────────────────────────────────────────────────────────────
 
-def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
-               pixel_sigma: float = float("nan")) -> Dict[str, Any]:
-    """Integrated intensity of the annulus r0 +/- half_w above a background that is
-    interpolated, sector by sector, between flanking annuli (a sloping amorphous or
-    air background is followed, not taken as flat). The ring is split into
-    N_SECTORS azimuthal sectors: the total is their mean x N_SECTORS (a ring part
-    off the detector is filled by the others), and its uncertainty is their scatter
-    / sqrt(n), which carries graininess and texture as well as counting noise.
-    ``exclude``: (radius, half width) of other rings, kept out of the flanks."""
+def _sector_powers(img, R, eta, valid, r0: float, half_w: float, exclude, n_sectors: int):
+    """Background-subtracted power in each of ``n_sectors`` azimuthal sectors of the
+    annulus r0 +/- half_w (None where a sector is off the detector or has no
+    background on either side), and one sector's full pixel count."""
     w_out = half_w + 2
     reach = 2 * half_w + 3
     sel = valid & (np.abs(R - r0) <= reach + 1)
@@ -185,13 +180,13 @@ def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
             far = np.abs(r - rk) > wk + 1
             inner &= far
             outer &= far
-    sec = np.floor(((e + 180.0) % 360.0) / (360.0 / N_SECTORS)).astype(int).clip(0, N_SECTORS - 1)
-    n_ring = np.bincount(sec[ring], minlength=N_SECTORS)
+    sec = np.floor(((e + 180.0) % 360.0) / (360.0 / n_sectors)).astype(int).clip(0, n_sectors - 1)
+    n_ring = np.bincount(sec[ring], minlength=n_sectors)
     # A whole sector's pixel count from the annulus area (R is in pixels): a ring
     # running off the detector edge has no fully covered sector to take it from.
-    full = 2 * math.pi * r0 * (2 * half_w) / N_SECTORS
-    powers, used = [], []
-    for s in range(N_SECTORS):
+    full = 2 * math.pi * r0 * (2 * half_w) / n_sectors
+    powers: List[Optional[float]] = [None] * n_sectors
+    for s in range(n_sectors):
         if n_ring[s] < 0.7 * full or full == 0:
             continue
         mi, mo = inner & (sec == s), outer & (sec == s)
@@ -204,12 +199,25 @@ def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
         else:
             bg = float(np.median(v[mi if mi.sum() >= 5 else mo]))
         # scaled to the sector's full pixel count, so a partly masked sector counts whole
-        powers.append(float(np.sum(v[ring & (sec == s)] - bg)) * full / n_ring[s])
-        used.append(s)
-    out: Dict[str, Any] = {"r_px": r0, "half_width_px": half_w, "sectors_used": len(used),
-                           "coverage": len(used) / N_SECTORS}
-    if len(used) < MIN_SECTORS:
-        out.update(power=None, sigma=None, reason=f"only {len(used)} of {N_SECTORS} sectors on "
+        powers[s] = float(np.sum(v[ring & (sec == s)] - bg)) * full / n_ring[s]
+    return powers, full
+
+
+def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
+               pixel_sigma: float = float("nan")) -> Dict[str, Any]:
+    """Integrated intensity of the annulus r0 +/- half_w above a background that is
+    interpolated, sector by sector, between flanking annuli (a sloping amorphous or
+    air background is followed, not taken as flat). The ring is split into
+    N_SECTORS azimuthal sectors: the total is their mean x N_SECTORS (a ring part
+    off the detector is filled by the others), and its uncertainty is their scatter
+    / sqrt(n), which carries graininess and texture as well as counting noise.
+    ``exclude``: (radius, half width) of other rings, kept out of the flanks."""
+    sp, full = _sector_powers(img, R, eta, valid, r0, half_w, exclude, N_SECTORS)
+    powers = [x for x in sp if x is not None]
+    out: Dict[str, Any] = {"r_px": r0, "half_width_px": half_w, "sectors_used": len(powers),
+                           "coverage": len(powers) / N_SECTORS}
+    if len(powers) < MIN_SECTORS:
+        out.update(power=None, sigma=None, reason=f"only {len(powers)} of {N_SECTORS} sectors on "
                                                   "the detector with background on both sides")
         return out
     p = np.array(powers)
@@ -222,6 +230,115 @@ def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
                sigma_counting=floor,
                sector_cv=float(p.std(ddof=1) / abs(p.mean())) if p.mean() != 0 else None)
     return out
+
+
+# ── texture around each ring ───────────────────────────────────────────────
+
+TEX_BINS = 72            # 5 degree azimuthal bins
+TEX_HARMONICS = 6        # smooth part: features of 30 degrees and wider
+TEX_MIN_COVERAGE = 0.75
+TEX_MIN_STRENGTH = 0.10  # smooth modulation (fraction of the mean) called texture
+TEX_MIN_FRIEDEL = 0.4    # eta / eta+180 correlation called texture
+GRAINY_NOISE_X = 3.0     # bin scatter above counting noise by this factor = grainy
+GRAINY_MIN_REL = 0.15
+
+
+def ring_texture(img, R, eta, valid, r0: float, half_w: float, exclude=(),
+                 pixel_sigma: float = float("nan")) -> Dict[str, Any]:
+    """How the intensity of one ring varies with azimuth eta, and why.
+
+    A random powder gives a flat ring. Texture (preferred orientation) gives broad,
+    smooth maxima, and because |F(h)| = |F(-h)| and 2theta is small, the same
+    intensity at eta and eta+180. Coarse grains give narrow spots at random eta with
+    no partner at eta+180. So the profile in 5 degree bins is split into a smooth
+    part (the lowest harmonics) and the rest:
+      texture_strength  smooth modulation as a fraction of the mean, after removing
+                        what the spots alone would leak into those harmonics;
+      friedel_corr      correlation of the profile at eta with eta+180;
+      grain_scatter     bin-to-bin scatter left after the smooth part, against the
+                        counting noise expected from the pixel noise.
+    """
+    sp, full = _sector_powers(img, R, eta, valid, r0, half_w, exclude, TEX_BINS)
+    got = np.array([x is not None for x in sp])
+    cov = float(got.mean())
+    out: Dict[str, Any] = {"coverage": cov}
+    vals = np.array([x if x is not None else np.nan for x in sp], dtype=float)
+    mean = float(np.nanmean(vals)) if got.any() else float("nan")
+    if cov < TEX_MIN_COVERAGE or not math.isfinite(mean) or mean <= 0:
+        out.update(texture_class="not measurable",
+                   reason=(f"only {100 * cov:.0f}% of the ring's azimuth on the detector"
+                           if cov < TEX_MIN_COVERAGE else "no net ring intensity"))
+        return out
+    prof = vals / mean
+    idx = np.arange(TEX_BINS)
+    filled = np.interp(idx, idx[got], prof[got], period=TEX_BINS)
+    f = np.fft.rfft(filled)
+    low = f.copy()
+    low[TEX_HARMONICS + 1:] = 0
+    smooth = np.fft.irfft(low, TEX_BINS)
+    rest = filled - smooth
+    n_low = 2 * TEX_HARMONICS                       # degrees of freedom kept (minus the mean)
+    n_high = TEX_BINS - 1 - n_low
+    var_rest = float(np.var(rest[got])) * TEX_BINS / max(n_high, 1)
+    var_smooth = float(np.mean((smooth - 1.0) ** 2))
+    # spots spread their variance evenly over harmonics; remove that share
+    strength = math.sqrt(max(var_smooth - var_rest * n_low / TEX_BINS, 0.0))
+    half = TEX_BINS // 2
+    a, b = prof[:half], prof[half:]
+    both = np.isfinite(a) & np.isfinite(b)
+    friedel = (float(np.corrcoef(a[both], b[both])[0, 1])
+               if both.sum() >= 8 and np.std(a[both]) > 0 and np.std(b[both]) > 0 else float("nan"))
+    noise = (pixel_sigma * math.sqrt(full) / mean) if math.isfinite(pixel_sigma) else float("nan")
+    grain = math.sqrt(var_rest)
+    peaks_eta = []
+    for i in range(TEX_BINS):
+        if smooth[i] >= smooth[i - 1] and smooth[i] > smooth[(i + 1) % TEX_BINS] and smooth[i] > 1.0:
+            peaks_eta.append(round(-180.0 + (i + 0.5) * 360.0 / TEX_BINS, 1))
+    grainy = grain > GRAINY_MIN_REL and (not math.isfinite(noise) or grain > GRAINY_NOISE_X * noise)
+    textured = strength >= TEX_MIN_STRENGTH and (not math.isfinite(friedel) or friedel >= TEX_MIN_FRIEDEL)
+    if textured and grainy:
+        cls = "textured and grainy"
+    elif textured:
+        cls = "textured"
+    elif grainy:
+        cls = "grainy (spotty), no clear texture"
+    else:
+        cls = "uniform (random powder)"
+    out.update(texture_class=cls, texture_strength=strength,
+               smooth_max_over_min=float(smooth.max() / smooth.min()) if smooth.min() > 0 else None,
+               friedel_corr=friedel, grain_scatter=grain, counting_noise=noise,
+               maxima_eta_deg=peaks_eta[:6],
+               profile=[None if not g else round(float(v), 4) for g, v in zip(got, prof)],
+               smooth_profile=[round(float(v), 4) for v in smooth])
+    return out
+
+
+def texture_correlations(rings: Sequence[Dict[str, Any]], min_strength: float = TEX_MIN_STRENGTH):
+    """Correlation of the smooth azimuthal pattern between every pair of textured
+    rings. Rings of one phase come from the same grains, so their patterns tend to
+    move together; a high correlation across two phases is a hint that a ring is
+    assigned to the wrong phase. Evidence, not a rule: different hkl of one phase
+    can peak at different eta."""
+    tex = [m for m in rings if (m.get("texture") or {}).get("texture_strength", 0) >= min_strength
+           and (m.get("texture") or {}).get("smooth_profile")]
+    pairs = []
+    for i in range(len(tex)):
+        for j in range(i + 1, len(tex)):
+            a = np.array(tex[i]["texture"]["smooth_profile"])
+            b = np.array(tex[j]["texture"]["smooth_profile"])
+            if np.std(a) == 0 or np.std(b) == 0:
+                continue
+            c = float(np.corrcoef(a, b)[0, 1])
+            pairs.append({"ring_a": _ring_label(tex[i]), "ring_b": _ring_label(tex[j]),
+                          "phases_a": tex[i]["phases"], "phases_b": tex[j]["phases"],
+                          "same_phase": bool(set(tex[i]["phases"]) & set(tex[j]["phases"])),
+                          "corr": round(c, 3)})
+    return pairs
+
+
+def _ring_label(m: Dict[str, Any]) -> str:
+    return " + ".join(f"{x['phase']} {''.join(str(i) for i in x['hkl'])}" for x in m["members"]) + \
+        f" ({m['two_theta_deg']:.2f} deg)"
 
 
 def _ring_width(r_px: float, peaks: Sequence[Dict[str, Any]], default_fwhm: float) -> float:
@@ -328,6 +445,8 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         r0, hw = centres[gi]
         others = [c for j, c in enumerate(centres) if j != gi]
         m = ring_power(img, R, eta, valid, r0, hw, exclude=others, pixel_sigma=sigma_px)
+        m["texture"] = ring_texture(img, R, eta, valid, r0, hw, exclude=others,
+                                    pixel_sigma=sigma_px)
         m["members"] = [{"phase": x["phase"], "hkl": x["hkl"], "R": x["R"],
                          "two_theta_deg": x["two_theta_deg"], "multiplicity": x["multiplicity"]}
                         for x in g]
@@ -365,7 +484,11 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                              "two_theta_deg": m["two_theta_deg"], "power": m["power"],
                              "sigma": m["sigma"], "R": Rg, "k_v": m["power"] / Rg,
                              "k_v_sigma": m["sigma"] / Rg,
-                             "significance": m["power"] / m["sigma"]})
+                             "significance": m["power"] / m["sigma"],
+                             "texture_class": (m.get("texture") or {}).get("texture_class"),
+                             "texture_strength": (m.get("texture") or {}).get("texture_strength"),
+                             "friedel_corr": (m.get("texture") or {}).get("friedel_corr"),
+                             "maxima_eta_deg": (m.get("texture") or {}).get("maxima_eta_deg")})
         detected = bool(x[i] > 2 * sx[i]) if math.isfinite(sx[i]) else bool(x[i] > 0)
         frac = x[i] / total if total > 0 else None
         frac_sig = sx[i] / total if total > 0 and math.isfinite(sx[i]) else None
@@ -376,6 +499,8 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                  "per_ring": per_ring, "density_g_cm3": s["density_g_cm3"],
                  "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"],
                  "radius_scale": s["radius_scale"]}
+        entry["texture"] = _phase_texture([m for m in use if s["name"] in m["phases"]
+                                           and m["power"] > 3 * m["sigma"]], s["name"])
         if not detected and total > 0 and math.isfinite(sx[i]):
             entry["volume_fraction_upper_3sigma"] = float((x[i] + 3 * sx[i]) / (total + 3 * sx[i]))
         if len(per_ring) >= 2:
@@ -392,6 +517,22 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         p["weight_fraction"] = rv / sum(rho_v) if sum(rho_v) > 0 else None
 
     findings = []
+    pairs = texture_correlations([m for m in use if m["power"] > 3 * m["sigma"]])
+    for p in phase_out:
+        t = p["texture"]
+        if p["detected"] and t["summary"] in ("textured", "textured and grainy"):
+            findings.append(
+                f"{p['name']}: textured ({t['detail']}). A still frame sees one section of the "
+                "pole figure, so this phase's fraction can be off by about the modulation; rotate "
+                "the sample (or sum frames over rotation) before trusting it")
+        elif p["detected"] and t["summary"].startswith("grainy"):
+            findings.append(f"{p['name']}: grainy rings ({t['detail']}); its error bar carries "
+                            "the grain statistics, more frames or a bigger beam narrow it")
+    for pr in pairs:
+        if not pr["same_phase"] and pr["corr"] >= 0.8:
+            findings.append(f"rings {pr['ring_a']} and {pr['ring_b']} share the same texture "
+                            f"pattern (corr {pr['corr']:.2f}) but are assigned to different "
+                            "phases: check the assignment")
     for p in phase_out:
         if p.get("ring_agreement_chi2_reduced", 0) > 4:
             findings.append(f"{p['name']}: its rings disagree (reduced chi^2 "
@@ -406,15 +547,43 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             findings.append(f"{p['name']}: not detected" + (f" (volume fraction < {100 * ub:.2g}% at 3 sigma)"
                                                              if ub is not None else ""))
     return {"phases": phase_out, "rings": measured, "fit_chi2_reduced": chi2r,
+            "texture_correlations": pairs,
             "pixel_noise": sigma_px, "two_theta_max_deg": tth_max,
             "assumptions": [
                 "kinematic powder intensities in transmission; absorption common to all rings "
                 "(high energy, small angles)",
                 "no texture, graininess or microabsorption correction: they show as ring-to-ring "
-                "disagreement and as the sector scatter in each ring's error bar",
+                "disagreement and as the sector scatter in each ring's error bar; texture and "
+                "graininess are measured and reported per ring (5 degree azimuthal profile)",
                 "background interpolated per sector between flanking annuli",
                 "overlapping rings of different phases fitted jointly, not split"],
             "findings": findings}
+
+
+def _phase_texture(rings: Sequence[Dict[str, Any]], name: str) -> Dict[str, Any]:
+    """One phase's texture from its significant rings (shared rings included)."""
+    tx = [(m, m.get("texture") or {}) for m in rings]
+    meas = [(m, t) for m, t in tx if t.get("texture_class") not in (None, "not measurable")]
+    if not meas:
+        return {"summary": "not measurable", "detail": "no ring of this phase with a measurable "
+                "azimuthal profile", "rings": []}
+    classes = [t["texture_class"] for _, t in meas]
+    order = ["textured and grainy", "textured", "grainy (spotty), no clear texture",
+             "uniform (random powder)"]
+    summary = min(classes, key=order.index)
+    strongest = max(meas, key=lambda mt: mt[1].get("texture_strength", 0))
+    st = strongest[1]
+    detail = (f"strongest on {_ring_label(strongest[0])}: modulation "
+              f"{100 * st.get('texture_strength', 0):.0f}%, max/min "
+              f"{st.get('smooth_max_over_min') or float('nan'):.2f}, eta/eta+180 corr "
+              f"{st.get('friedel_corr', float('nan')):.2f}, maxima at eta "
+              f"{st.get('maxima_eta_deg')}; {sum(c.startswith('textured') for c in classes)} of "
+              f"{len(classes)} rings textured, {sum('grainy' in c for c in classes)} grainy")
+    return {"summary": summary, "detail": detail,
+            "rings": [{"ring": _ring_label(m), "class": t["texture_class"],
+                       "strength": t.get("texture_strength"), "friedel_corr": t.get("friedel_corr"),
+                       "grain_scatter": t.get("grain_scatter"),
+                       "maxima_eta_deg": t.get("maxima_eta_deg")} for m, t in meas]}
 
 
 def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, phases: str,
@@ -454,7 +623,9 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                          "weight_fraction": p["weight_fraction"], "detected": p["detected"],
                          "upper_3sigma": p.get("volume_fraction_upper_3sigma"),
                          "rings_alone": p["rings_measured_alone"],
-                         "ring_chi2_reduced": p.get("ring_agreement_chi2_reduced")})
+                         "ring_chi2_reduced": p.get("ring_agreement_chi2_reduced"),
+                         "texture": (p.get("texture") or {}).get("summary"),
+                         "texture_detail": (p.get("texture") or {}).get("detail")})
     table = os.path.join(out_dir, "phase_fractions.csv")
     if rows:
         with open(table, "w", newline="") as fh:

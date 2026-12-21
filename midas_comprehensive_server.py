@@ -10666,7 +10666,11 @@ async def estimate_phase_fractions(
     different phases are fitted jointly. Each ring gets its own estimate, so the
     output shows whether a phase's rings agree. A ring's error bar comes from its
     intensity scatter around the ring (16 sectors), so graininess and texture widen
-    it; a phase whose rings disagree beyond that is flagged. A phase not detected
+    it; a phase whose rings disagree beyond that is flagged. TEXTURE is measured on
+    every ring from its 5-degree azimuthal profile: texture (broad maxima, equal at
+    eta and eta+180) is told apart from graininess (random narrow spots); each phase
+    gets a texture class and the eta of its maxima, and rings of different phases
+    with the same texture pattern are flagged as a possible misassignment. A phase not detected
     gets a 3-sigma upper limit on its volume fraction. Weight fractions from the
     densities. Not corrected: texture, microabsorption, extinction (stated).
 
@@ -10730,14 +10734,22 @@ async def estimate_phase_fractions(
             out_files.append({
                 "file": r["image_file"], "geometry": r.get("geometry"),
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
+                "texture_pattern_matches_across_phases": [
+                    pr for pr in (r.get("texture_correlations") or [])
+                    if not pr["same_phase"] and pr["corr"] >= 0.8],
                 "phases": [{k: p.get(k) for k in (
                     "name", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
                     "detected", "volume_fraction_upper_3sigma", "rings_measured_alone",
                     "rings_shared", "ring_agreement_chi2_reduced", "ring_spread_relative",
-                    "debye_waller")} | {"per_ring": [
+                    "debye_waller")} | {
+                    "texture": (p.get("texture") or {}).get("summary"),
+                    "texture_detail": (p.get("texture") or {}).get("detail"),
+                    "per_ring": [
                         {"hkl": x["hkl"], "two_theta_deg": round(x["two_theta_deg"], 3),
                          "k_v": x["k_v"], "k_v_sigma": x["k_v_sigma"],
-                         "significance": round(x["significance"], 1)} for x in p["per_ring"]]}
+                         "significance": round(x["significance"], 1),
+                         "texture": x.get("texture_class"),
+                         "maxima_eta_deg": x.get("maxima_eta_deg")} for x in p["per_ring"]]}
                     for p in r.get("phases", [])]})
         n_err = sum(1 for f in out_files if f.get("status") == "error")
         return format_result({"tool": "estimate_phase_fractions",
@@ -10745,8 +10757,10 @@ async def estimate_phase_fractions(
                               "files": out_files, "table": res.get("table"),
                               "assumptions": (res["files"][0].get("assumptions") if res["files"] else None),
                               "note": "Present one table: file x phase (volume fraction +/- sigma, or "
-                                      "the upper limit when not detected), then each phase's per-ring "
-                                      "k_v to show whether its rings agree."})
+                                      "the upper limit when not detected) and its texture class, "
+                                      "then each phase's per-ring k_v to show whether its rings "
+                                      "agree. A textured phase's fraction from a still frame is "
+                                      "only as good as its modulation: say so."})
     except Exception as e:
         return format_result({"tool": "estimate_phase_fractions", "status": "error",
                               "error": f"{type(e).__name__}: {e}"})

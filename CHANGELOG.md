@@ -18,6 +18,12 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   ring also gives its own estimate, and a phase whose rings disagree is flagged. A phase that
   isn't detected gets a 3σ upper limit. Weight fractions come from the densities.
 - `apexa_pattern_classify.load_frame` now loads a calibrated frame for both tools.
+- Texture per ring and per phase: each ring's 5° azimuthal profile is split into a smooth part
+  (the lowest harmonics) and the rest. Texture shows as broad maxima that are equal at η and
+  η+180°; graininess shows as random narrow spots with no partner. Each phase gets a texture class,
+  its modulation and the η of its maxima. A textured phase is warned that a still frame sees only
+  one section of the pole figure. Rings of different phases with the same pattern are flagged as a
+  possible wrong assignment.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

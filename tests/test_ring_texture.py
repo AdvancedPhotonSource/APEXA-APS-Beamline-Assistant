@@ -1,0 +1,72 @@
+"""Texture vs graininess around one Debye ring (apexa_phase_fractions.ring_texture)."""
+import math
+
+import numpy as np
+
+import apexa_phase_fractions as PF
+
+N = 800
+R0, HW = 300.0, 3.0
+
+
+def _grid():
+    y, x = np.mgrid[0:N, 0:N].astype(float)
+    dx, dy = x - N / 2, y - N / 2
+    return np.hypot(dx, dy), np.degrees(np.arctan2(dy, dx))
+
+
+def _ring(azimuthal, seed=0, noise=1.0):
+    R, eta = _grid()
+    rng = np.random.default_rng(seed)
+    prof = np.exp(-0.5 * ((R - R0) / 1.2) ** 2)
+    img = 100.0 + 50.0 * prof * azimuthal(eta) + rng.normal(0, noise, R.shape)
+    return img, R, eta, np.ones_like(img, bool)
+
+
+def _tex(img, R, eta, valid):
+    return PF.ring_texture(img, R, eta, valid, R0, HW, pixel_sigma=1.0)
+
+
+def test_uniform_ring_is_random_powder():
+    t = _tex(*_ring(lambda e: np.ones_like(e)))
+    assert t["texture_class"] == "uniform (random powder)"
+    assert t["texture_strength"] < 0.05
+
+
+def test_two_fold_texture_is_textured_with_maxima_at_eta_and_eta_plus_180():
+    t = _tex(*_ring(lambda e: 1 + 0.5 * np.cos(np.radians(2 * e))))
+    assert t["texture_class"] == "textured"
+    assert t["friedel_corr"] > 0.9
+    assert 0.3 < t["texture_strength"] < 0.45
+    assert any(abs(m) < 10 for m in t["maxima_eta_deg"])
+    assert any(abs(abs(m) - 180) < 10 for m in t["maxima_eta_deg"])
+
+
+def test_random_spots_are_grainy_not_textured():
+    rng = np.random.default_rng(3)
+    centres = rng.uniform(-180, 180, 25)
+
+    def spots(e):
+        out = np.full_like(e, 0.05)
+        for c in centres:
+            d = (e - c + 180) % 360 - 180
+            out += 8.0 * np.exp(-0.5 * (d / 0.8) ** 2)
+        return out
+    t = _tex(*_ring(spots))
+    assert t["texture_class"].startswith("grainy")
+    assert abs(t["friedel_corr"]) < 0.4
+
+
+def test_ring_mostly_off_the_detector_is_not_measurable():
+    img, R, eta, valid = _ring(lambda e: np.ones_like(e))
+    valid &= eta > 0                                   # half the ring gone
+    assert _tex(img, R, eta, valid)["texture_class"] == "not measurable"
+
+
+def test_same_pattern_on_rings_of_two_phases_is_flagged():
+    prof = [round(1 + 0.4 * math.cos(math.radians(2 * (-180 + (i + .5) * 5))), 4) for i in range(72)]
+    mk = lambda ph, hkl, tth: {"phases": [ph], "two_theta_deg": tth,
+                               "members": [{"phase": ph, "hkl": hkl}],
+                               "texture": {"texture_strength": 0.3, "smooth_profile": prof}}
+    pairs = PF.texture_correlations([mk("Fe", (1, 1, 0), 5.7), mk("NbC", (1, 1, 1), 4.6)])
+    assert pairs and pairs[0]["corr"] > 0.99 and not pairs[0]["same_phase"]
