@@ -678,10 +678,39 @@ def _phase_texture(rings: Sequence[Dict[str, Any]], name: str) -> Dict[str, Any]
                        "maxima_eta_deg": t.get("maxima_eta_deg")} for m, t in meas]}
 
 
+EMBEDDED_DARK_LOCATIONS = ("exchange/data_dark", "exchange/dark")
+
+
+def embedded_dark(image_file: str, dark_location: str = "auto") -> str:
+    """The dataset holding this file's own dark: ``dark_location`` as given, or with
+    "auto" the first of EMBEDDED_DARK_LOCATIONS present in an HDF5 file; "" if none
+    or "none"."""
+    loc = (dark_location or "").strip()
+    if loc.lower() in ("", "none", "off", "0"):
+        return ""
+    low = str(image_file).lower()
+    if not low.endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+        return "" if loc.lower() == "auto" else loc
+    try:
+        import h5py
+        with h5py.File(image_file, "r") as fh:
+            if loc.lower() != "auto":
+                return loc if loc in fh else ""
+            for cand in EMBEDDED_DARK_LOCATIONS:
+                if cand in fh and getattr(fh[cand], "size", 0):
+                    return cand
+    except Exception:
+        return ""
+    return ""
+
+
 def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, phases: str,
                  dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
-                 data_loc: str = "exchange/data", geometry_runner=None) -> Dict[str, Any]:
-    """Fractions for each frame file, one JSON per file and one CSV table for all."""
+                 data_loc: str = "exchange/data", geometry_runner=None,
+                 dark_location: str = "auto") -> Dict[str, Any]:
+    """Fractions for each frame file, one JSON per file and one CSV table for all.
+    ``dark_location``: the dark is this dataset inside each image file
+    (Varex: exchange/data_dark), so every file uses its own."""
     import csv
     import json
     import os
@@ -692,13 +721,16 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
         stem = os.path.basename(f).split(".")[0]
         fdir = os.path.join(out_dir, stem)
         try:
+            dloc = embedded_dark(f, dark_location) if not dark_file else ""
             fr = PC.load_frame(f, param_file, fdir, dark_file=dark_file, skip_frame=skip_frame,
                                frame_count=frame_count, data_loc=data_loc,
-                               geometry_runner=geometry_runner)
+                               geometry_runner=geometry_runner, dark_location=dloc)
             res = fractions_from_frame(fr["img"], fr["R"], fr["eta"], fr["valid"],
                                        wavelength_A=fr["wavelength_A"], lsd_um=fr["lsd_um"],
                                        px_um=fr["px_um"], phases=ph)
             res.update(image_file=f, param_file=param_file, geometry=fr["geometry"],
+                       dark=(dark_file or (f"{dloc} inside the image file" if dloc
+                                           else "none (no dark file, none inside the image)")),
                        frames={"skip": skip_frame, "count": frame_count or "all"},
                        wavelength_A=fr["wavelength_A"])
             PC.cleanup_frame(fr, fdir)

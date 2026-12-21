@@ -825,9 +825,42 @@ def _read_frames_basic(path, skip, count):
     return data.astype(float).mean(axis=0)
 
 
+def calibration_transform(param_file: str) -> List[str]:
+    """ImTransOpt for a calibration parameter file: its own line, else the transform
+    the calibration manifest beside it recorded (APEXA_calibration.json
+    ``im_trans_applied``) -- older refined files did not carry it, and reading
+    the frame untransformed puts it in a different orientation from the fit."""
+    import json
+    import os
+    params = _read_params(param_file)
+    if params.get("ImTransOpt"):
+        return params["ImTransOpt"][0].split()
+    man = os.path.join(os.path.dirname(os.path.abspath(param_file)), "APEXA_calibration.json")
+    try:
+        with open(man) as fh:
+            d = json.load(fh)
+        names = {os.path.basename(str(d.get(k) or "")) for k in
+                 ("refined_param_file", "calibrated_parameters_file")}
+        if os.path.basename(param_file) in names:
+            return [str(int(c)) for c in (d.get("im_trans_applied") or [])]
+    except Exception:
+        pass
+    return []
+
+
+def _read_dataset_mean(path: str, loc: str, skip: int, count: int):
+    import h5py
+    with h5py.File(path, "r") as f:
+        d = f[loc]
+        if d.ndim == 2:
+            return np.asarray(d[...], dtype=float)
+        end = d.shape[0] if not count else min(d.shape[0], skip + count)
+        return np.asarray(d[skip:end], dtype=float).mean(axis=0)
+
+
 def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str = "",
                skip_frame: int = 0, frame_count: int = 1, data_loc: str = "exchange/data",
-               geometry_runner=None) -> Dict[str, Any]:
+               geometry_runner=None, dark_location: str = "") -> Dict[str, Any]:
     """One calibrated frame: image (dark-subtracted, frames averaged), per-pixel R (px)
     and eta (deg) from MIDAS's forward geometry, valid mask, wavelength, Lsd, px.
     Falls back to beam centre + distance geometry without MIDAS, and says so in
@@ -838,11 +871,12 @@ def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str
     image = _decompress(image_file, os.path.join(out_dir, "_input"),
                         _needed_bytes(image_file, skip_frame, frame_count))
     dark = _decompress(dark_file, os.path.join(out_dir, "_input")) if dark_file else ""
-    im_trans = (params.get("ImTransOpt") or ["0"])[0]
+    im_trans = calibration_transform(param_file) or ["0"]
     geo = None
     if geometry_runner is not None:
         geo = geometry_runner({
             "refined_param_file": param_file, "image_file": image, "dark_file": dark,
+            "dark_location": dark_location if (dark_location and not dark) else None,
             "frame_selection": {"data_loc": data_loc, "skip_frame": skip_frame,
                                 "frame_count_requested": frame_count, "frame_reduce": "mean"},
             "im_trans_applied": im_trans}, os.path.join(out_dir, "_geometry"))
@@ -858,6 +892,8 @@ def load_frame(image_file: str, param_file: str, out_dir: str, *, dark_file: str
         img = _read_frames_basic(image, skip_frame, frame_count)
         if dark:
             img = img - _read_frames_basic(dark, skip_frame, 0)
+        elif dark_location:
+            img = img - _read_dataset_mean(image, dark_location, skip_frame, frame_count)
         R, eta = _approx_geometry(params, img.shape)
         mask = np.zeros(img.shape, bool)
         wl = float(params["Wavelength"][0].split()[0])

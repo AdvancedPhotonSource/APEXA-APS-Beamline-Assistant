@@ -10663,7 +10663,11 @@ async def classify_diffraction_pattern(
             pattern_classification.json/.npz. Run generate_run_report on it for figures.
         phases: candidate phases 'name:spacegroup:lattice', ';'-separated, e.g.
             'Ni:225:3.524' or 'Ti:194:2.95,4.686'. Empty: d-spacings only.
-        dark_file: dark frames to subtract.
+        dark_file: one separate dark file to subtract from every image.
+        dark_location: dark stored INSIDE each image file (HDF5 dataset, e.g.
+            exchange/data_dark on Varex), so every file uses its own. "auto"
+            (default) uses exchange/data_dark or exchange/dark when present;
+            "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames to average (default one frame; 0 = all
             after skip). Averaging frames of a rotation series smooths grain spots
             into rings and biases the call toward 'smooth': for a rotation series
@@ -10737,6 +10741,7 @@ async def estimate_phase_fractions(
     dark_file: str = "",
     skip_frame: int = 0,
     frame_count: int = 1,
+    dark_location: str = "auto",
 ) -> str:
     """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
     one or many calibrated frames (each sample's frame) in ONE call.
@@ -10809,7 +10814,8 @@ async def estimate_phase_fractions(
                                            "(structure factors); install it with uv"})
         res = await asyncio.to_thread(
             PF.run_on_files, files, str(Path(param_file).expanduser()), str(od),
-            phases=phases, dark_file=dark_file, skip_frame=int(skip_frame),
+            phases=phases, dark_file=dark_file, dark_location=dark_location or "auto",
+            skip_frame=int(skip_frame),
             frame_count=int(frame_count), geometry_runner=run_geometry)
         out_files = []
         for r in res["files"]:
@@ -10817,7 +10823,7 @@ async def estimate_phase_fractions(
                 out_files.append({"file": r["image_file"], "status": "error", "error": r["error"]})
                 continue
             out_files.append({
-                "file": r["image_file"], "geometry": r.get("geometry"),
+                "file": r["image_file"], "geometry": r.get("geometry"), "dark": r.get("dark"),
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "texture_pattern_matches_across_phases": [

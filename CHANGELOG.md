@@ -37,6 +37,9 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   lacks it, instead of sending -1, which made the C integrator exit with "TransformationOptions can
   only be 0, 1, 2" while returning 0. A fatal line in the integrator's own log is now reported as
   the error, not guessed at.
+- `estimate_phase_fractions` takes the dark stored inside each image file (`dark_location`, default
+  `auto` = exchange/data_dark or exchange/dark when present) and reports which dark it used. Frame
+  loading takes ImTransOpt from the calibration manifest when the parameter file lacks it.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

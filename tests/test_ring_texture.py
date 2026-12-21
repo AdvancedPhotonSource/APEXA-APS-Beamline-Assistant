@@ -94,3 +94,25 @@ def test_azimuthal_outputs_write_csv_and_three_figure_formats(tmp_path):
         assert (tmp_path / f"azimuthal_profiles.{ext}").stat().st_size > 0
     assert "<text" in (tmp_path / "azimuthal_profiles.svg").read_text()
     assert "figure_error" not in out
+
+
+def test_embedded_dark_is_found_in_each_file(tmp_path):
+    h5py = __import__("pytest").importorskip("h5py")
+    f = tmp_path / "s.vrx.h5"
+    with h5py.File(f, "w") as fh:
+        fh["exchange/data"] = np.ones((2, 4, 4))
+        fh["exchange/data_dark"] = np.zeros((2, 4, 4))
+    assert PF.embedded_dark(str(f)) == "exchange/data_dark"
+    assert PF.embedded_dark(str(f), "none") == ""
+    assert PF.embedded_dark(str(f), "exchange/missing") == ""
+    assert PF.embedded_dark(str(tmp_path / "x.tif")) == ""
+
+
+def test_transform_comes_from_the_calibration_manifest(tmp_path):
+    import json
+    import apexa_pattern_classify as PC
+    p = tmp_path / "refined_MIDAS_params_v2.txt"
+    p.write_text("Lsd 1\nBC 1 1\nWavelength 0.2\npx 150\n")
+    (tmp_path / "APEXA_calibration.json").write_text(json.dumps(
+        {"refined_param_file": str(p), "im_trans_applied": [2]}))
+    assert PC.calibration_transform(str(p)) == ["2"]
