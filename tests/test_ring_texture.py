@@ -89,7 +89,7 @@ def test_azimuthal_outputs_write_csv_and_three_figure_formats(tmp_path):
            "rings": [{"power": 1e4, "sigma": 10.0, "phases": ["Fe"], "two_theta_deg": 5.7,
                       "members": [{"phase": "Fe", "hkl": (1, 1, 0)}], "texture": t}]}
     out = PF.write_azimuthal_outputs(res, str(tmp_path), "test")
-    assert (tmp_path / "azimuthal_profiles.csv").read_text().count("\n") == 73
+    assert (tmp_path / "azimuthal_profiles.csv").read_text().count("\n") == 361
     for ext in ("pdf", "png", "svg"):
         assert (tmp_path / f"azimuthal_profiles.{ext}").stat().st_size > 0
     assert "<text" in (tmp_path / "azimuthal_profiles.svg").read_text()
@@ -116,3 +116,27 @@ def test_transform_comes_from_the_calibration_manifest(tmp_path):
     (tmp_path / "APEXA_calibration.json").write_text(json.dumps(
         {"refined_param_file": str(p), "im_trans_applied": [2]}))
     assert PC.calibration_transform(str(p)) == ["2"]
+
+
+def test_nearby_rings_pick_the_strongest_and_number_the_others(tmp_path):
+    img, R, eta, valid = _ring(lambda e: 1.0 + 0.6 * np.cos(np.radians(2 * e)))
+    tex = _tex(img, R, eta, valid)
+
+    def ring(tt, power, phase, hkl):
+        return {"two_theta_deg": tt, "power": power, "sigma": 1.0, "texture": tex,
+                "members": [{"phase": phase, "hkl": hkl}], "contributions": {phase: 1.0}}
+
+    rings = [ring(3.00, 100.0, "Fe", (1, 1, 0)), ring(3.20, 20.0, "TiC", (2, 0, 0)),
+             ring(5.00, 50.0, "TiC", (1, 1, 1)), ring(3.10, 2.0, "M23C6", (5, 1, 1))]
+    cl = PF.ring_clusters(rings)
+    # 3.00 and 3.20 are 0.2 deg apart, one neighbourhood; the 3.10 ring is below 3 sigma
+    assert [c["strongest"]["two_theta_deg"] for c in cl] == [3.0, 5.0]
+    near = cl[0]["others"]
+    assert len(near) == 1 and near[0]["ring"].startswith("TiC 200")
+    assert abs(near[0]["relative_to_strongest"] - 0.2) < 1e-9
+    assert cl[0]["strongest"]["texture_index"] > 1.5
+    out = PF.write_ring_clusters({"ring_clusters": cl}, str(tmp_path), title="t")
+    assert "figure_error" not in out
+    for k in ("csv", "figure_png", "figure_pdf", "figure_svg"):
+        assert (tmp_path / out[k].split("/")[-1]).exists()
+    assert len((tmp_path / "ring_clusters.csv").read_text().strip().splitlines()) == 4

@@ -200,21 +200,39 @@ def _sector_powers(img, R, eta, valid, r0: float, half_w: float, exclude, n_sect
     # A whole sector's pixel count from the annulus area (R is in pixels): a ring
     # running off the detector edge has no fully covered sector to take it from.
     full = 2 * math.pi * r0 * (2 * half_w) / n_sectors
+    sv = np.bincount(sec[ring], weights=v[ring], minlength=n_sectors)
+    sr = np.bincount(sec[ring], weights=r[ring], minlength=n_sectors)
+
+    def per_sector(mask):
+        """(median value, mean radius, count) of the masked pixels in each sector."""
+        ss, vv, rr_ = sec[mask], v[mask], r[mask]
+        cnt = np.bincount(ss, minlength=n_sectors)
+        rmean = np.bincount(ss, weights=rr_, minlength=n_sectors) / np.maximum(cnt, 1)
+        med = np.full(n_sectors, np.nan)
+        if ss.size:
+            o = np.lexsort((vv, ss))
+            ss, vv = ss[o], vv[o]
+            starts = np.searchsorted(ss, np.arange(n_sectors))
+            for k in np.nonzero(cnt)[0]:
+                c = cnt[k]
+                a = starts[k]
+                med[k] = 0.5 * (vv[a + (c - 1) // 2] + vv[a + c // 2])
+        return med, rmean, cnt
+
+    bi, ri, ni = per_sector(inner)
+    bo, ro, no = per_sector(outer)
     powers: List[Optional[float]] = [None] * n_sectors
-    for s in range(n_sectors):
-        if n_ring[s] < 0.7 * full or full == 0:
+    for k in range(n_sectors):
+        n = n_ring[k]
+        if full == 0 or n < 0.7 * full or (ni[k] < 5 and no[k] < 5):
             continue
-        mi, mo = inner & (sec == s), outer & (sec == s)
-        if mi.sum() < 5 and mo.sum() < 5:
-            continue
-        if mi.sum() >= 5 and mo.sum() >= 5:
-            ri, bi = float(np.mean(r[mi])), float(np.median(v[mi]))
-            ro, bo = float(np.mean(r[mo])), float(np.median(v[mo]))
-            bg = bi + (r[ring & (sec == s)] - ri) * (bo - bi) / max(ro - ri, 1e-6)
+        if ni[k] >= 5 and no[k] >= 5:
+            slope = (bo[k] - bi[k]) / max(ro[k] - ri[k], 1e-6)
+            bg_sum = n * bi[k] + slope * (sr[k] - n * ri[k])
         else:
-            bg = float(np.median(v[mi if mi.sum() >= 5 else mo]))
+            bg_sum = n * (bi[k] if ni[k] >= 5 else bo[k])
         # scaled to the sector's full pixel count, so a partly masked sector counts whole
-        powers[s] = float(np.sum(v[ring & (sec == s)] - bg)) * full / n_ring[s]
+        powers[k] = float(sv[k] - bg_sum) * full / n
     return powers, full
 
 
@@ -249,7 +267,7 @@ def ring_power(img, R, eta, valid, r0: float, half_w: float, exclude=(),
 
 # ── texture around each ring ───────────────────────────────────────────────
 
-TEX_BINS = 72            # 5 degree azimuthal bins
+TEX_BINS = 360           # 1 degree azimuthal bins (J. Almer: integrate eta in 1 deg)
 TEX_HARMONICS = 6        # smooth part: features of 30 degrees and wider
 TEX_MIN_COVERAGE = 0.75
 TEX_MIN_STRENGTH = 0.10  # smooth modulation (fraction of the mean) called texture
@@ -776,7 +794,9 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             ub = p.get("volume_fraction_upper_3sigma")
             findings.append(f"{p['name']}: not detected" + (f" (volume fraction < {100 * ub:.2g}% at 3 sigma)"
                                                              if ub is not None else ""))
+    clusters = ring_clusters(measured)
     return {"phases": phase_out, "rings": measured, "fit_chi2_reduced": chi2r,
+            "ring_clusters": clusters,
             "method": "whole-pattern fit of the radial profile (one amplitude per phase, "
                       "ring powers fixed by the structure); error bar from 16 sector fits",
             "peak_width_factor": width_factor,
@@ -851,6 +871,123 @@ def ring_comparison(per_ring, x, i, sx) -> List[Dict[str, Any]]:
                     "fraction_from_this_ring": f, "fraction_sigma": fs,
                     "texture_index": p.get("texture_index"), "texture_class": p.get("texture_class"),
                     "_ring": p.get("_ring")})
+    return out
+
+
+NEAR_DEG = 0.3          # rings within this 2theta of each other form one neighbourhood
+MAX_CLUSTER_PANELS = 9
+
+
+def ring_clusters(rings: Sequence[Dict[str, Any]], near_deg: float = NEAR_DEG) -> List[Dict[str, Any]]:
+    """Neighbourhoods of nearby rings (J. Almer): in each, the strongest ring is
+    picked for its I(eta) plot and texture index I2/I1; the others are given as
+    numbers. Only rings above 3 sigma count."""
+    sig = sorted([m for m in rings if m.get("power") is not None and m.get("sigma")
+                  and m["power"] > 3 * m["sigma"]], key=lambda m: m["two_theta_deg"])
+    groups: List[List[Dict[str, Any]]] = []
+    for m in sig:
+        if groups and m["two_theta_deg"] - groups[-1][-1]["two_theta_deg"] <= near_deg:
+            groups[-1].append(m)
+        else:
+            groups.append([m])
+    out = []
+    for g in groups:
+        pick = max(g, key=lambda m: m["power"])
+
+        def num(m):
+            t = m.get("texture") or {}
+            return {"ring": _ring_label(m), "two_theta_deg": round(m["two_theta_deg"], 3),
+                    "intensity": m["power"], "relative_to_strongest": m["power"] / pick["power"],
+                    "significance": round(m["power"] / m["sigma"], 1),
+                    "phase_shares": {k: (round(v, 3) if v is not None else None)
+                                     for k, v in (m.get("contributions") or {}).items()},
+                    "texture_index": t.get("smooth_max_over_min"),
+                    "texture_class": t.get("texture_class")}
+        out.append({"strongest": num(pick), "others": [num(m) for m in g if m is not pick],
+                    "_pick": pick})
+    return sorted(out, key=lambda c: -c["strongest"]["intensity"])
+
+
+def write_ring_clusters(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[str, Any]:
+    """Figure: one panel per neighbourhood (strongest first), the strongest ring's
+    I vs azimuth in 1 degree bins with I1 (min) and I2 (max) of the smoothed curve
+    marked and TI = I2/I1, the neighbours listed underneath with their numbers.
+    CSV of every ring in every neighbourhood."""
+    import csv
+    import os
+    cl = res.get("ring_clusters") or []
+    if not cl:
+        return {}
+    os.makedirs(fdir, exist_ok=True)
+    csv_path = os.path.join(fdir, "ring_clusters.csv")
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["cluster", "role", "ring", "two_theta_deg", "intensity", "relative_to_strongest",
+                    "significance", "texture_index", "texture_class", "phase_shares"])
+        for k, c in enumerate(cl, 1):
+            for role, q in [("strongest", c["strongest"])] + [("nearby", o) for o in c["others"]]:
+                w.writerow([k, role, q["ring"], q["two_theta_deg"], q["intensity"],
+                            round(q["relative_to_strongest"], 4), q["significance"],
+                            q["texture_index"], q["texture_class"],
+                            "; ".join(f"{a} {b}" for a, b in q["phase_shares"].items())])
+    out = {"csv": csv_path}
+    try:
+        import logging
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
+        import matplotlib
+        matplotlib.use("Agg")
+        matplotlib.rcParams["svg.fonttype"] = "none"
+        matplotlib.rcParams["pdf.fonttype"] = 42
+        import matplotlib.pyplot as plt
+        show = [c for c in cl if ((c.get("_pick") or {}).get("texture") or {}).get("profile")]
+        show = show[:MAX_CLUSTER_PANELS]
+        if not show:
+            return out
+        ncol = 3
+        nrow = -(-len(show) // ncol)
+        fig, axes = plt.subplots(nrow, ncol, figsize=(12.0, 3.4 * nrow), squeeze=False)
+        centres = np.array([-180.0 + (k + 0.5) * 360.0 / TEX_BINS for k in range(TEX_BINS)])
+        for ax in axes.flat[len(show):]:
+            ax.axis("off")
+        for ax, c in zip(axes.flat, show):
+            t = c["_pick"]["texture"]
+            y = np.array([np.nan if v is None else v for v in t["profile"]]) * t.get("mean_bin_power", 1.0)
+            sm = np.array(t["smooth_profile"]) * t.get("mean_bin_power", 1.0)
+            ax.plot(centres, y, lw=0.5, color="0.45")
+            ax.plot(centres, sm, lw=1.2, color="#c0392b")
+            i2, i1 = int(np.argmax(sm)), int(np.argmin(sm))
+            ax.axhline(sm[i2], color="#c0392b", lw=0.6, ls="--")
+            ax.axhline(sm[i1], color="#2f6f8f", lw=0.6, ls="--")
+            ax.annotate("I2", (centres[i2], sm[i2]), fontsize=7, color="#c0392b",
+                        xytext=(3, 3), textcoords="offset points")
+            ax.annotate("I1", (centres[i1], sm[i1]), fontsize=7, color="#2f6f8f",
+                        xytext=(3, -9), textcoords="offset points")
+            ti = c["strongest"]["texture_index"]
+            ax.set_title(f"{c['strongest']['ring']}\nTI = I2/I1 = {'—' if ti is None else f'{ti:.2f}'}"
+                         f" · {c['strongest']['texture_class']}", fontsize=7.5, loc="left")
+            ax.set_xlim(-180, 180)
+            ax.set_xticks(range(-180, 181, 90))
+            ax.set_xlabel("azimuth η (deg)", fontsize=7.5)
+            ax.set_ylabel("net intensity per 1° bin", fontsize=7.5)
+            ax.tick_params(labelsize=7)
+            if c["others"]:
+                lines = [f"{o['ring']}: {100 * o['relative_to_strongest']:.1f}% of strongest, "
+                         f"TI {'—' if o['texture_index'] is None else f'{o['texture_index']:.2f}'}"
+                         for o in c["others"][:4]]
+                if len(c["others"]) > 4:
+                    lines.append(f"+{len(c['others']) - 4} more (see CSV)")
+                ax.text(0.0, -0.32, "nearby: " + "\n".join(lines), transform=ax.transAxes,
+                        fontsize=6.5, va="top", color="0.25")
+        if title:
+            fig.suptitle(title, fontsize=9, x=0.01, ha="left")
+        fig.tight_layout(h_pad=3.5)
+        base = os.path.join(fdir, "ring_clusters")
+        for ext, kw in (("pdf", {}), ("png", {"dpi": 300}), ("svg", {"format": "svg"})):
+            fig.savefig(f"{base}.{ext}", bbox_inches="tight", **kw)
+        plt.close(fig)
+        out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
+    except Exception as exc:
+        out["figure_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -1133,10 +1270,24 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optio
                 pct(p.get("volume_fraction")),
                 html.escape(c.get("texture_class") or "—"))
             for p in phases if p.get("detected") for c in p.get("ring_comparison") or [])
+        cl_rows = "".join(
+            "<tr%s><td>%s</td><td>%s</td><td class='num'>%s</td><td class='num'>%s</td>"
+            "<td class='num'>%s</td><td>%s</td></tr>" % (
+                " class='first'" if role == "strongest" else "", role, html.escape(q["ring"]),
+                q["two_theta_deg"], f"{100 * q['relative_to_strongest']:.1f}%",
+                "—" if q["texture_index"] is None else f"{q['texture_index']:.2f}",
+                html.escape(q.get("texture_class") or "—"))
+            for c in (r.get("ring_clusters") or [])[:12]
+            for role, q in [("strongest", c["strongest"])] + [("nearby", o) for o in c["others"]])
+        cl_table = ("<div class='wrap'><table><thead><tr><th></th><th>ring</th><th>2θ</th>"
+                    "<th>intensity vs strongest</th><th>TI</th><th>class</th></tr></thead>"
+                    f"<tbody>{cl_rows}</tbody></table></div>") if cl_rows else ""
         cmp_table = ("<div class='wrap'><table><thead><tr><th>phase</th><th>ring</th><th>hkl</th>"
                      "<th>σ</th><th>% from this ring</th><th>% whole pattern</th><th>class</th>"
                      f"</tr></thead><tbody>{cmp_rows}</tbody></table></div>") if cmp_rows else ""
         for key, cap in (("fit_outputs", "Whole-pattern fit (full 360° integration)"),
+                         ("ring_cluster_outputs", "Nearby rings: the strongest of each neighbourhood, "
+                          "I vs azimuth in 1° bins with I1, I2 and TI = I2/I1; neighbours as numbers"),
                          ("ring_comparison_outputs", "Main, medium and faint ring of each phase: "
                           "I vs azimuth and the fraction each ring gives"),
                          ("azimuthal_outputs", "Intensity vs azimuth, strongest rings of each phase")):
@@ -1150,7 +1301,7 @@ def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optio
             f"<p class='meta'>dark: {html.escape(str(r.get('dark')))} · geometry: "
             f"{html.escape(str(r.get('geometry', ''))[:160])} · phase IDs: "
             f"{html.escape(', '.join(r.get('phase_ids') or []) or 'none')}</p>"
-            + "".join(figs) + cmp_table
+            + "".join(figs) + cl_table + cmp_table
             + (f"<ul class='finds'>{finds}</ul>" if finds else "") + "</section>")
     assumptions = (per_file[0].get("assumptions") if per_file else None) or []
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1247,12 +1398,15 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             res["azimuthal_outputs"] = write_azimuthal_outputs(res, fdir, title=os.path.basename(f))
             res["fit_outputs"] = write_fit_outputs(res, fdir, title=os.path.basename(f))
             res["ring_comparison_outputs"] = write_ring_comparison(res, fdir, title=os.path.basename(f))
+            res["ring_cluster_outputs"] = write_ring_clusters(res, fdir, title=os.path.basename(f))
         except Exception as exc:
             res = {"image_file": f, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
         res.pop("_profile", None)
         for p in res.get("phases", []):
             for q in p.get("per_ring", []) + p.get("ring_comparison", []):
                 q.pop("_ring", None)
+        for c in res.get("ring_clusters", []):
+            c.pop("_pick", None)
         with open(os.path.join(fdir if os.path.isdir(fdir) else out_dir,
                                "phase_fractions.json"), "w") as fh:
             json.dump(res, fh, indent=2, default=float)

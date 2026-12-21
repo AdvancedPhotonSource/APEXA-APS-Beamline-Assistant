@@ -8,6 +8,14 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 ## [Unreleased]
 
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
+
+- **Nearby rings (J. Almer's way).** Rings above 3σ within 0.3° 2θ of each other form one
+  neighbourhood. The strongest ring in each is plotted as I vs azimuth in **1° bins**
+  (was 5°), with I1 (min) and I2 (max) of the smooth curve marked and TI = I2/I1. The other
+  rings are given as numbers: % of the strongest, TI, texture class and phase shares.
+  Output: `ring_clusters.{pdf,png,svg,csv}` per file, a table in the HTML report, and
+  `ring_clusters` in the tool output. The sector sums are vectorised so the 1° bins cost
+  nothing extra.
 - New MIDAS tool for each sample's frames in one call (file, list or glob). Every ring of every
   candidate phase is integrated at its predicted radius (background interpolated per sector
   between flanking annuli), so faint precipitate rings count even when the peak search misses
