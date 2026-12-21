@@ -18,17 +18,28 @@ trust a fit you cannot see into** — read the transparency block and the report
 the fractions.
 
 ### THE ORDER
-0. **`synth_ingest_xy`** (raw 6-BM `.xy` only) — needs the energy calibration p0/p1/p2,
-   the fixed 2θ and the furnace→sample T calibration from the user. 6-BM April 2026:
-   p0 0.1190806, p1 0.0264679, p2 −2.00334e-9, 2θ 2.338793°, T_cal [−2.5085, 0.97155,
-   −7.7603e-5]. Never guess these.
+0. **`synth_ingest_xy`** (raw 6-BM `.xy` → `processed_<name>.h5`; the importer every
+   other synth_* tool reads — call it by this name, do not hand-convert) — needs the
+   energy calibration p0/p1/p2, the fixed 2θ and the furnace→sample T calibration from
+   the user. 6-BM April 2026: p0 0.1190806, p1 0.0264679, p2 −2.00334e-9, 2θ 2.338793°;
+   Dec 2026: see "Position scans" below; T_cal [−2.5085, 0.97155, −7.7603e-5]. Never
+   guess these. Point it at the combined `<run>.xy` (the `-NNN.xy` split files have no
+   headers). **No temperature in the headers** (tiltx = 0, 6-BM since 18 Dec 2026): pass
+   `temperature_log` = a CSV with `epoch_s` + a `*temp*` column (a CI94 log, or a
+   schedule the user states — label it nominal). Scan numbering: the h5 index starts at
+   0; file `<run>-001.xy` is index 0. Say which convention you use.
 1. **`synth_inspect_series`** — scan count, T/d ranges, and the model-free quick look
    (Σ counts + peak count vs T). Counts falling with few peaks = amorphous/transforming;
    peak count rising = crystallisation. Choose the fit window (`begin`) here: fit only
    where the phases exist.
 2. **`synth_pca_map`** (optional) — where the pattern changes; kinks in PC1/PC2.
-3. **`synth_fit_series`** — global multiphase fit over the window. Read `transparency`:
-   per-scan Rp, worst scan, `params_at_bounds`, `constraint_frozen_phases`,
+3. **`synth_fit_series`** — global multiphase fit over the window. **Default recipe uses
+   the constraints file beside the CIFs**: a calibration folder (`~/.apexa/synth_cal/<n>/`)
+   holds the CIFs *and* `cooling.json`; pass both (`cif_dir=…`, `constraints=…/cooling.json`).
+   Dropping it is a deliberate choice you must state — without it Na2FeP2O7/NaFePO4
+   refine freely (6-BM sam01: NaFePO4 `b` drifted 11 % over 120 K). Read `notes` (names
+   an unused constraints file) and `transparency`: per-scan Rp, worst scan,
+   `params_at_bounds`, `constraint_frozen_phases`, `unused_constraints`,
    `phase_zero_scale_scans`.
 4. **`synth_fit_kinetics`** on a consumed phase's `weightN` column (fix `avrami_n` if the
    mechanism is known — a single ramp cannot separate Ea from n).
@@ -74,6 +85,16 @@ reference-card intensities (|F|²·m·LP, Cu Kα), not EDXRD intensities: match 
 | `abc_scale` units | Parts per **thousand**, not percent | `[5,10,-10]` = +0.5 %, +1 %, −1 % |
 | EDXRD axis | Data are on a d-spacing axis converted from energy; the λ in the file (1.54059) is a pseudo-CuKα used only for Lorentz-polarisation | Do not "correct" λ |
 | Unmodelled reflection | Sample16 low-T scans show a peak near 4.62 Å that none of the three phases produce | Check the residual plate before trusting fractions; consider a fourth phase |
+
+### LOOK finding → the first lever (try it before any other hypothesis)
+| report finding | most likely cause | first lever |
+|---|---|---|
+| Refined lattice changes too much to be thermal expansion | that phase's lattice was refined freely — usually because the constraints file was not passed | re-fit with `constraints=` (the report's action names the file); only if a constrained fit still drifts, suspect composition change or scan/temperature alignment |
+| Lattice constraints available but not used | constraints file beside the CIFs not passed | re-fit with it, or state why the lattices must refine |
+| Parameter pinned to its bound (`sigmaN`) | a broad phase absorbing background, amorphous signal or an unmodelled phase | check the residual plate; test the phase list (drop it / add the missing phase) — the fraction of a railed-width phase is not quantitative |
+| Poor fit in every scan (median Rp > 0.6) | wrong d-window or phase list | match the reference window (3.6–6.0 Å) |
+| Phase drops to zero inside the window | correlation between overlapping phases | re-fit without that phase and compare per-scan Rp |
+| Temperature axis is an estimate | no recorded temperature | re-ingest with the real log; fractions per scan do not change |
 
 ### Honesty contract
 - Report fractions as **modelled crystalline** fractions; amorphous content is invisible.

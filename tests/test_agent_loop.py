@@ -499,6 +499,30 @@ def test_search_ranks_relevant_tools_first():
     assert search(CATALOGUE, "move the sample stage")[0]["name"] == "move_motor_absolute"
 
 
+def _synth_catalogue():
+    import asyncio
+    import synthesis_server as S
+    return [{"type": "function", "function": {"name": t.name, "description": t.description or ""}}
+            for t in asyncio.run(S.mcp.list_tools())]
+
+
+def test_search_exact_tool_name_ranks_first():
+    """6-BM 20 Dec 2026: APEXA searched '+synth_ingest_xy' and got synth_fit_kinetics —
+    the "synth" domain hint flooded the query and '+' blocked the exact match."""
+    cat = _synth_catalogue()
+    assert search(cat, "+synth_ingest_xy", limit=1)[0]["name"] == "synth_ingest_xy"
+    names = [r["name"] for r in search(cat, "synth_ingest_xy synth_inspect_series", limit=2)]
+    assert set(names) == {"synth_ingest_xy", "synth_inspect_series"}
+    assert search(cat, "import raw xy edxrd files", limit=1)[0]["name"] == "synth_ingest_xy"
+
+
+def test_search_plus_word_requires_it_in_the_name():
+    cat = _synth_catalogue() + CATALOGUE
+    res = search(cat, "+synth refinement phase series fit", limit=5)
+    assert res and all("synth" in r["name"] for r in res)
+    assert res[0]["name"] == "synth_fit_series"
+
+
 def test_load_tools_expands_surface_within_turn():
     active = initial_surface(CATALOGUE)
     before = len(active)

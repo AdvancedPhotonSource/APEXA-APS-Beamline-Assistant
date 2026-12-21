@@ -338,3 +338,15 @@ def test_temperature_from_log_interpolates_and_refuses_gaps(tmp_path):
     assert r["n_unmatched"] == 3
     with pytest.raises(ValueError):
         R.temperature_from_log(str(log), [100], column="nope")
+
+
+def test_constraint_candidates_finds_the_calibration_json(tmp_path):
+    """A calibration folder ships CIFs + cooling.json; a fit that used the CIFs but not
+    the constraints must be told (6-BM sam01: NaFePO4 drifted 4-11 % without it)."""
+    (tmp_path / "cooling.json").write_text(json.dumps(
+        {"<T>, C": 279.2, "Phase-1": "Na2FeP2O7", "a1_0": 6.5, "Phase-2": "NaFePO4", "a2_0": 9.0}))
+    (tmp_path / "other.json").write_text(json.dumps({"Phase-1": "NFPP"}))      # no lattice keys
+    (tmp_path / "broken.json").write_text("{not json")
+    got = R.constraint_candidates(tmp_path, ["NFPP", "Na2FeP2O7", "NaFePO4"])
+    assert got == [{"file": str(tmp_path / "cooling.json"), "phases": ["Na2FeP2O7", "NaFePO4"]}]
+    assert R.constraint_candidates(tmp_path, ["NFPP"]) == []

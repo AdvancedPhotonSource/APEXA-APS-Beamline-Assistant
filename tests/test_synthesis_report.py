@@ -39,3 +39,38 @@ def test_relative_outputs_resolve_from_any_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)            # not the directory the fit ran in
     man = R._load(str(fit))
     assert man["outputs"]["arrays_npz"] == str((fit / "fit_arrays_x.npz").resolve())
+
+
+def _drift_man(tmp_path, constraints=None, record=None):
+    """A fit whose NaFePO4 b-axis drifts 5 % over 100 K, CIFs in a folder with cooling.json."""
+    import json
+    cal = tmp_path / "cal"
+    cal.mkdir()
+    (cal / "NaFePO4.cif").write_text("data_x")
+    (cal / "cooling.json").write_text(json.dumps({"Phase-1": "NaFePO4", "a1_0": 9.0}))
+    fit = tmp_path / "fit"
+    fit.mkdir()
+    rows = ["TC,weight1,a1,b1,c1"] + [f"{500 + 10*i},1,9.0,{6.9 * (1 + 0.005*i)},5.05" for i in range(11)]
+    (fit / "table.csv").write_text("\n".join(rows))
+    tr = {"per_scan_Rp": [0.3] * 11, "constraint_frozen_phases": []}
+    if record is not None:
+        tr["unused_constraints"] = record
+    return {"_dir": str(fit), "scans": list(range(11)), "TC": [500 + 10*i for i in range(11)],
+            "recipe": {"phases": ["NaFePO4"], "constraints": constraints,
+                       "cif_files": {"NaFePO4": str(cal / "NaFePO4.cif")}},
+            "transparency": tr, "outputs": {"table_csv": str(fit / "table.csv")}}
+
+
+def test_lattice_drift_names_the_unused_constraints_file(tmp_path):
+    man = _drift_man(tmp_path)
+    verdict, note, F, A = R.findings(man)
+    assert verdict == "look"
+    assert A[0].label == "Re-fit with the lattice constraints in cooling.json"
+    assert str(tmp_path / "cal" / "cooling.json") in A[0].instruction
+
+
+def test_constrained_fit_gets_no_constraints_lever(tmp_path):
+    man = _drift_man(tmp_path, constraints={"file": "x.json", "phases": ["NaFePO4"]})
+    _, _, F, A = R.findings(man)
+    assert not any("lattice constraints in" in a.label for a in A)
+    assert not any(f.title == "Lattice constraints available but not used" for f in F)

@@ -366,9 +366,11 @@ async def synth_fit_series(h5_path: str, phases: List[str],
         begin, end: scan window — fit only where the phases exist (use the quick look).
         d_min, d_max: d window in Å.
         cif_dir: directory holding the CIFs (default: the data directory).
-        constraints: optional thermal-lattice constraints JSON (path, or a base name in
-            cif_dir, e.g. "cooling") from a previous fit; matching phases' lattices are
-            renormalised to this <T> and frozen.
+        constraints: thermal-lattice constraints JSON (path, or a base name in cif_dir,
+            e.g. "cooling") from a previous fit; matching phases' lattices are
+            renormalised to this <T> and frozen. PASS IT when cif_dir ships one (the
+            calibration folders do): without it those lattices refine freely and can
+            drift far beyond thermal expansion. The result's `notes` name any unused one.
         sigma: initial Gaussian peak width in Å (bounded to [σ/10, 10σ]).
         d_dependent_width: add a quadratic-in-d width term (his `SD`).
         lattice_window: ± fractional window for p0 around the seeded cell.

@@ -813,6 +813,32 @@ def _import_gemmi_engine():
     return XRD_gemmi
 
 
+def constraint_candidates(cif_dir: Path, phases: Sequence[str]) -> List[Dict[str, Any]]:
+    """Constraints JSONs lying beside the CIFs that cover any of `phases`.
+
+    A constraints file is a fit_map_LM-style JSON: "Phase-N" names plus aN_0/aN_1/aN_2
+    lattice coefficients. The calibration folders ship one (cooling.json); a fit that
+    used the folder's CIFs but not its constraints refines those lattices freely, which
+    on 6-BM sam01 let the NaFePO4 cell drift 4–11 % over 120 K."""
+    out = []
+    try:
+        files = sorted(Path(cif_dir).glob("*.json"))
+    except OSError:
+        return out
+    for f in files:
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict):
+            continue
+        named = {k: v for k, v in d.items() if str(k).startswith("Phase-")}
+        cov = [v for k, v in named.items() if v in phases and f"a{k[6:]}_0" in d]
+        if cov:
+            out.append({"file": str(f), "phases": cov})
+    return out
+
+
 def cmd_fit(a) -> Dict[str, Any]:
     import copy
     import pandas as pd
@@ -914,6 +940,11 @@ def cmd_fit(a) -> Dict[str, Any]:
 
     weights = {ph: [q.get(f"weight{i+1}") for q in rt] for i, ph in enumerate(phases)}
     worst = int(b + np.argmax(rm["Rp"]))
+    unused = [] if a.constraints else constraint_candidates(cif_dir, phases)
+    notes = [f"NO lattice constraints passed, but {Path(u['file']).name} beside the CIFs "
+             f"constrains {', '.join(u['phases'])}: those lattices were refined freely. "
+             f"Re-fit with constraints='{u['file']}' unless refining them is deliberate."
+             for u in unused]
     manifest = {
         "status": "success", "tool": "synth_fit_series", "sample": s["name"],
         "h5": s["path"], "engine": "XRD_gemmi.Gemmi.fit_map_LM (I. A. Shkrob, unmodified)",
@@ -934,8 +965,10 @@ def cmd_fit(a) -> Dict[str, Any]:
             "per_scan_Rp": rm["Rp"], "per_scan_rms": rm["rms"], "worst_scan": worst,
             "params_at_bounds": at_bounds,
             "constraint_frozen_phases": frozen,
+            "unused_constraints": unused,
             "phase_zero_scale_scans": {k: v for k, v in absent.items() if v},
         },
+        "notes": notes,
         "outputs": {"table_csv": str(tab_csv), "global_json": str(js), "arrays_npz": str(npz)},
         "title": f"{s['name']} — phase fractions vs T (gemmi map fit)",
         "plotly": {"data": [{"type": "scatter", "mode": "lines+markers", "name": ph,

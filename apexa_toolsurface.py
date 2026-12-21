@@ -238,7 +238,9 @@ def meta_tool_schemas(n_hidden: int) -> List[Dict[str, Any]]:
                     "type": "object",
                     "properties": {
                         "query": {"type": "string",
-                                  "description": "What you are trying to do, in plain language."},
+                                  "description": "What you are trying to do, in plain language. "
+                                                 "An exact tool name ranks first; '+word' keeps "
+                                                 "only tools whose name contains that word."},
                         "limit": {"type": "integer",
                                   "description": "Max results (default 10)."},
                     },
@@ -310,16 +312,27 @@ def search(all_tools: Sequence[Dict[str, Any]], query: str,
            limit: int = 10,
            exclude: Iterable[str] = ()) -> List[Dict[str, str]]:
     """Rank tools against a plain-language query. Returns [{name, description}]."""
-    q = (query or "").lower()
+    raw = (query or "").lower()
+    # '+word' = the word must appear in the tool name (the convention models bring from
+    # other tool searches). It was read as plain text, so "+synth_ingest_xy" missed the
+    # exact-name match and ranked synth_fit_kinetics first.
+    required = [w[1:] for w in raw.split() if w.startswith("+") and len(w) > 1]
+    q = raw.replace("+", " ").strip()
     qt = _tokens(q)
     if not qt:
         return []
+    named = set(re.findall(r"[a-z0-9_]+", q))       # words that may be exact tool names
 
-    # Expand the query with domain hints whose trigger appears in it.
+    # Expand the query with domain hints whose trigger appears in it. Hint words count
+    # at a fraction of the user's own: "synth" in a tool name pulled in 14 hint words
+    # (kinetics, phase, temperature…) that outranked the very tool the query named.
+    hint_t: Set[str] = set()
     for trigger, hints in _DOMAIN_HINTS.items():
         if trigger in q:
             for h in hints:
-                qt |= _tokens(h)
+                hint_t |= _tokens(h)
+    hint_t -= qt
+    HINT_W = 0.3
 
     skip = set(exclude) | set(META_TOOLS) | _network_disabled()
     # A word in few tool names ("bcdi", "tomo") says more than one in many
@@ -339,17 +352,23 @@ def search(all_tools: Sequence[Dict[str, Any]], query: str,
         name = tool_name(t)
         if not name or name in skip:
             continue
+        if required and not all(r in name.lower() for r in required):
+            continue
         desc = tool_desc(t)
         nt = _tokens(name)
         dt = _tokens(desc)
 
         score = 0.0
-        # Whole-query substring in the name is the strongest signal.
+        # A tool named exactly in the query always ranks first.
+        if name.lower() in named:
+            score += 100.0
+        # Whole-query substring in the name is the strongest fuzzy signal.
         if q.replace(" ", "_") in name.lower():
             score += 10.0
         # Token overlap with the name matters far more than with the description.
         score += sum(3.0 * rare(tok) for tok in qt & nt)
         score += 1.0 * len(qt & dt)
+        score += HINT_W * (sum(3.0 * rare(tok) for tok in hint_t & nt) + len(hint_t & dt))
         # Partial-word name hits ("integrat" → "midas_integrate_series").
         for tok in qt:
             if len(tok) >= 5 and tok in name.lower():

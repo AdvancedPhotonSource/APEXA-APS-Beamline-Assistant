@@ -164,6 +164,35 @@ def _temperature_label(src: str) -> str:
     return "sample T, calibrated from the furnace reading"
 
 
+def _unused_constraints(man: Dict[str, Any]) -> list:
+    """Constraints JSONs beside the fit's CIFs that the fit did not use.
+
+    New manifests record them (`transparency.unused_constraints`); for older ones, scan
+    the folders the CIFs came from for a JSON naming "Phase-N" with lattice coefficients."""
+    tr = man.get("transparency") or {}
+    if "unused_constraints" in tr:
+        return tr.get("unused_constraints") or []
+    recipe = man.get("recipe") or {}
+    if recipe.get("constraints"):
+        return []
+    phases = recipe.get("phases") or []
+    dirs = {Path(p).parent for p in (recipe.get("cif_files") or {}).values() if p}
+    out = []
+    for d in sorted(dirs):
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                js = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(js, dict):
+                continue
+            cov = [v for k, v in js.items() if str(k).startswith("Phase-") and v in phases
+                   and f"a{str(k)[6:]}_0" in js]
+            if cov:
+                out.append({"file": str(f), "phases": cov})
+    return out
+
+
 def _interior_dropouts(scans, zero_scans):
     """Zero-scale scans strictly inside the window: a phase vanishing then returning,
     or vanishing mid-series, is a modelling signal; absent at an end is often physics."""
@@ -260,6 +289,24 @@ def findings(man: Dict[str, Any]):
     exp = lattice_expansion((man.get("outputs") or {}).get("table_csv", ""), phases,
                             frozen, scans)
     bad = [e for e in exp if e["exceeds"]]
+    unused = _unused_constraints(man)
+    # the constraints file that covers a drifting phase is the FIRST lever, before
+    # checking alignment or chemistry: on sam01 a fit without it drifted NaFePO4 4–11 %
+    fix = [u for u in unused if any(e["phase"] in u["phases"] for e in bad)]
+    if fix:
+        u = fix[0]
+        A.append(Action(f"Re-fit with the lattice constraints in {Path(u['file']).name}",
+                        f"This fit refined {', '.join(sorted({e['phase'] for e in bad}))} "
+                        f"freely although {u['file']} (beside the CIFs) constrains "
+                        f"{', '.join(u['phases'])}. Re-run synth_fit_series with "
+                        f"constraints='{u['file']}' and compare χ² and fractions.",
+                        "lattice drift with an unused constraints file: try this first"))
+    elif unused:
+        F.append(Finding("Lattice constraints available but not used",
+                         "; ".join(f"{Path(u['file']).name} constrains {', '.join(u['phases'])}"
+                                   for u in unused)
+                         + ". Those lattices were refined freely. Pass constraints= unless "
+                           "refining them is deliberate.", "warn", "constraints"))
     if bad:
         look.append("lattice moves faster than thermal expansion")
         F.append(Finding(
