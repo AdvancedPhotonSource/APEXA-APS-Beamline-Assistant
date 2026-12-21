@@ -1690,6 +1690,280 @@ def cmd_posmap(a) -> Dict[str, Any]:
     }
 
 
+# ── phase identification + single-reflection tracking ─────────────────────────
+def _mpl_house():
+    import matplotlib
+    matplotlib.use("Agg")
+    matplotlib.rcParams.update({"svg.fonttype": "none", "pdf.fonttype": 42,
+                                "font.family": "sans-serif",
+                                "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+                                "axes.spines.top": False, "axes.spines.right": False})
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def _save_fig(fig, base: Path) -> Dict[str, str]:
+    out = {}
+    for ext in ("pdf", "png", "svg"):
+        f = base.with_suffix(f".{ext}")
+        fig.savefig(f, dpi=300 if ext == "png" else None, bbox_inches="tight")
+        out[ext] = str(f)
+    return out
+
+
+def _noise_sigma(y: np.ndarray) -> float:
+    """Point-to-point noise of a spectrum or series: MAD of the first difference."""
+    dy = np.diff(np.asarray(y, float))
+    dy = dy[np.isfinite(dy)]
+    return float(1.4826 * np.median(np.abs(dy - np.median(dy))) / np.sqrt(2)) if dy.size else 0.0
+
+
+def _cif_list(items: Sequence[str]) -> List[Path]:
+    out: List[Path] = []
+    for it in items:
+        p = Path(it).expanduser()
+        if p.is_dir():
+            out += sorted(q for q in p.iterdir() if q.suffix.lower() == ".cif")
+        elif p.is_file():
+            out.append(p)
+        else:
+            raise FileNotFoundError(f"no CIF file or folder: {it}")
+    if not out:
+        raise ValueError("no .cif files found in --cifs")
+    return out
+
+
+def identify_score(d: np.ndarray, D: np.ndarray, refl: List[Dict[str, Any]],
+                   scales: np.ndarray, fwhm: float) -> tuple:
+    """Best correlation of a candidate's broadened stick pattern with signal D over a
+    grid of isotropic cell scales. Returns (cc, scale); cc = NaN if nothing in range."""
+    sig = fwhm / 2.355
+    best = (float("nan"), 1.0)
+    if D.std() == 0:
+        return best
+    for s in scales:
+        y = np.zeros_like(d)
+        for r in refl:
+            dd = r["d"] * s
+            if d[0] - 3 * fwhm < dd < d[-1] + 3 * fwhm:
+                y += r["I_rel"] * np.exp(-0.5 * ((d - dd) / sig) ** 2)
+        if y.std() == 0:
+            continue
+        cc = float(np.corrcoef(y, D)[0, 1])
+        if not np.isfinite(best[0]) or cc > best[0]:
+            best = (cc, float(s))
+    return best
+
+
+def cmd_identify(a) -> Dict[str, Any]:
+    """Rank candidate CIF phases against the diffraction signal of a scan window —
+    optionally only the signal that is NEW relative to a reference window."""
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import find_peaks
+    s = read_processed_h5(a.h5, a.d_min, a.d_max)
+    T = _temperature(s["table"])
+    d, X = s["d"], s["X"]
+    if d[0] > d[-1]:
+        d, X = d[::-1], X[:, ::-1]
+    b, e = _frames(len(T), a.begin, a.end)
+    raw = X[b:e].mean(0)
+    target = gaussian_filter1d(raw, 1.5)
+    ref = None
+    if a.ref_begin is not None or a.ref_end is not None:
+        rb, re_ = _frames(len(T), a.ref_begin, a.ref_end)
+        ref = gaussian_filter1d(X[rb:re_].mean(0), 1.5)
+        k = float(np.clip(np.linalg.lstsq(ref[:, None], target, rcond=None)[0][0], 0, 1))
+        D = np.clip(target - k * ref, 0, None)
+    else:
+        k, D = None, np.clip(target, 0, None)
+    sigma = _noise_sigma(raw)
+    pk, _ = find_peaks(D, prominence=a.min_sigma * max(sigma, 1e-12))
+    peaks = [{"d": round(float(d[i]), 4), "height": round(float(D[i]), 2)} for i in pk]
+    scales = np.arange(a.scale_min, a.scale_max + 1e-9, 0.0005)
+    ranked = []
+    for f in _cif_list(a.cifs):
+        try:
+            refl = cif_reflections(str(f), float(d[0]) - 0.1, float(d[-1]) + 0.2, top=400)
+        except Exception as ex:  # noqa: BLE001
+            ranked.append({"cif": str(f), "phase": f.stem, "error": f"{type(ex).__name__}: {ex}"})
+            continue
+        cc, sc = identify_score(d, D, refl, scales, a.fwhm)
+        inwin = [r for r in refl if d[0] <= r["d"] * sc <= d[-1]]
+        strong = sorted([r for r in inwin if r["I_rel"] >= 10], key=lambda r: -r["I_rel"])[:8]
+        lines = []
+        for r in sorted(strong, key=lambda r: -r["d"]):
+            dd = r["d"] * sc
+            near = min(peaks, key=lambda p: abs(p["d"] - dd)) if peaks else None
+            lines.append({"d_pred": round(dd, 4), "hkl": r["hkl"], "I_rel": r["I_rel"],
+                          "nearest_obs": near["d"] if near else None,
+                          "match": bool(near and abs(near["d"] - dd) <= a.tol)})
+        listed = [r["d"] * sc for r in inwin if r["I_rel"] >= 5]
+        tot = sum(p["height"] for p in peaks) or 1.0
+        cover = sum(p["height"] for p in peaks
+                    if listed and min(abs(p["d"] - x) for x in listed) <= a.tol) / tot
+        ranked.append({"cif": str(f), "phase": f.stem, "cc": None if not np.isfinite(cc) else round(cc, 3),
+                       "cell_scale": round(sc, 4),
+                       "strong_lines_matched": f"{sum(l['match'] for l in lines)}/{len(lines)}",
+                       "obs_peak_intensity_explained": round(cover, 3), "lines": lines})
+    ranked.sort(key=lambda r: -(r.get("cc") if r.get("cc") is not None else -9))
+    out_dir = _out_dir(a.output_dir, s, "identify")
+    tag = f"{s['name']}_scans{b}-{e - 1}"
+    js = out_dir / f"identify_{tag}.json"
+    res = {"status": "success", "tool": "synth_identify_phases", "sample": s["name"],
+           "h5": s["path"], "scans": [b, e - 1], "T_range_C": [round(float(np.nanmin(T[b:e])), 1),
+                                                                round(float(np.nanmax(T[b:e])), 1)],
+           "reference_scans": None if ref is None else [rb, re_ - 1],
+           "reference_scale": k, "d_window_A": [round(float(d[0]), 3), round(float(d[-1]), 3)],
+           "signal": "new signal (target − k·reference, positive part)" if ref is not None
+                     else "target-window mean pattern",
+           "noise_sigma": round(sigma, 3), "peaks": peaks, "ranking": ranked[:a.top],
+           "n_candidates": len(ranked), "output_json": str(js),
+           "note": "Positions are the evidence: candidate heights are reference-card "
+                   "intensities (|F|²·m·LP, Cu Kα), not EDXRD intensities, so cc ranks "
+                   "candidates but is not a fit quality. A phase is identified when its "
+                   "strong lines match observed peaks at ONE cell scale; check a "
+                   "phase-specific line with synth_track_reflection before claiming it."}
+    _atomic_json(js, res)
+    return res
+
+
+def track_line(d: np.ndarray, X: np.ndarray, d0: float, hw: float) -> tuple:
+    """Integrated, locally background-subtracted intensity and centroid of one line
+    per scan: peak band |d−d0| < hw, background 1.6–2.6·hw on both sides."""
+    from scipy.ndimage import gaussian_filter1d
+    pk = np.abs(d - d0) < hw
+    bg = (np.abs(d - d0) > 1.6 * hw) & (np.abs(d - d0) < 2.6 * hw)
+    if pk.sum() < 3 or (bg & (d < d0)).sum() < 2 or (bg & (d > d0)).sum() < 2:
+        raise ValueError(f"line {d0} Å ± {hw} is not inside the data's d range "
+                         f"{float(d.min()):.3f}–{float(d.max()):.3f} Å with room for background")
+    sig, cen = [], []
+    for y in X:
+        y = gaussian_filter1d(np.asarray(y, float), 1.0)
+        base = y[bg].mean()
+        q = np.clip(y[pk] - base, 0, None)
+        sig.append(float(y[pk].sum() - base * pk.sum()))
+        cen.append(float((d[pk] * q).sum() / q.sum()) if q.sum() > 0 else float("nan"))
+    return np.array(sig), np.array(cen)
+
+
+def onset_and_plateau(sig: np.ndarray, sigma: float, k: float, persist: int) -> Dict[str, Any]:
+    n = len(sig)
+    on = next((i for i in range(n - persist + 1) if np.all(sig[i:i + persist] > k * sigma)), None)
+    out: Dict[str, Any] = {"onset_index": on}
+    if on is None:
+        return out
+    roll = np.array([np.median(sig[max(i - 1, 0):i + 2]) for i in range(n)])
+    imax = int(on + np.argmax(roll[on:]))
+    pl = next(i for i in range(on, n) if roll[i] >= 0.9 * roll[imax])
+    out.update(max_index=imax, max_value=float(roll[imax]), plateau_index=int(pl),
+               declines_after_max=bool(roll[-1] < 0.8 * roll[imax]))
+    return out
+
+
+def cmd_track(a) -> Dict[str, Any]:
+    """Integrated intensity of one or more reflections vs temperature/time, with an
+    onset test per line — the model-free 'has phase X appeared / stopped growing'
+    signal. Independent of the multiphase fit and of the global baseline (each line
+    subtracts its own local background)."""
+    s = read_processed_h5(a.h5)
+    T = _temperature(s["table"])
+    tab = s["table"]
+    t_min = (tab["t"].to_numpy(float) / 60.0) if "t" in tab.columns else np.arange(len(T), dtype=float)
+    d, X = s["d"], s["X"]
+    b0, e0 = _frames(len(T), a.begin, a.end)
+    idx = np.arange(b0, e0)
+    T, t_min, X = T[b0:e0], t_min[b0:e0], X[b0:e0]
+    names = [n.strip() for n in a.names.split(",")] if a.names else []
+    if names and len(names) != len(a.d):
+        raise ValueError(f"{len(names)} names for {len(a.d)} lines")
+    sel = None
+    if a.noise_T:
+        lo, hi = a.noise_T
+        sel = (T >= lo) & (T <= hi)
+        if sel.sum() < 5:
+            raise ValueError(f"only {int(sel.sum())} scans in noise_T_range {lo}-{hi} °C; need >=5")
+    lines, series = [], {}
+    for k, d0 in enumerate(a.d):
+        nm = names[k] if names else f"{d0:.3f}A"
+        sig, cen = track_line(d, X, d0, a.half_width)
+        if sel is not None:
+            sigma = float(np.std(sig[sel]))
+            src = f"std of the line signal over {a.noise_T[0]:g}-{a.noise_T[1]:g} °C ({int(sel.sum())} scans)"
+        else:
+            sigma = _noise_sigma(sig)
+            src = "scan-to-scan noise of the line signal (MAD of first difference)"
+        if sigma <= 0:
+            raise ValueError(f"noise estimate for {nm} is zero; give noise_T_range over scans without the line")
+        ev = onset_and_plateau(sig, sigma, a.sigma, a.persist)
+        cen = np.where(sig > 3 * sigma, cen, np.nan)
+
+        def at(i):
+            return None if i is None else {"scan": int(idx[i]), "TC": round(float(T[i]), 1),
+                                           "t_min": round(float(t_min[i]), 2)}
+        after = cen[ev["onset_index"]:] if ev.get("onset_index") is not None else np.array([])
+        lines.append({"name": nm, "d_A": d0, "noise_sigma": round(sigma, 2), "noise_source": src,
+                      "onset": at(ev.get("onset_index")), "plateau": at(ev.get("plateau_index")),
+                      "max": at(ev.get("max_index")), "max_value": (round(ev["max_value"], 1)
+                                                                    if "max_value" in ev else None),
+                      "declines_after_max": ev.get("declines_after_max"),
+                      "last_value": round(float(sig[-1]), 1),
+                      "centroid_median_A": (round(float(np.nanmedian(after)), 4)
+                                            if after.size and np.isfinite(after).any() else None)})
+        series[nm] = sig
+    out_dir = _out_dir(a.output_dir, s, "track")
+    tag = a.name or "_".join(l["name"] for l in lines)
+    base = out_dir / f"track_{s['name']}_{tag}"
+    import csv
+    with open(base.with_suffix(".csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["scan", "TC", "t_min"] + [f"I_{n}" for n in series])
+        for i in range(len(T)):
+            w.writerow([int(idx[i]), T[i], round(float(t_min[i]), 3)] + [float(series[n][i]) for n in series])
+    x, xl = (t_min, "time (min)") if a.x_axis == "time" else (T, "temperature TC (°C)")
+    plt = _mpl_house()
+    fig, ax = plt.subplots(figsize=(6.8, 3.9))
+    cols = ["#0e7c86", "#b03a48", "#6c5aa8", "#d08a2c", "#4a7f3a"]
+    for k, l in enumerate(lines):
+        c = cols[k % len(cols)]
+        ax.plot(x, series[l["name"]], "o-", ms=2.5, lw=1, color=c, label=f"{l['name']} ({l['d_A']:g} Å)")
+        ax.axhline(a.sigma * l["noise_sigma"], ls="--", lw=0.6, color=c, alpha=0.6)
+        if l["onset"]:
+            ax.axvline(x[l["onset"]["scan"] - b0], ls=":", lw=0.8, color=c)
+    ax.axhline(0, lw=0.6, color="0.7")
+    ax.set_xlabel(xl)
+    ax.set_ylabel("integrated intensity (counts)")
+    ax.set_title(f"{s['name']}: reflection intensities (dashed: {a.sigma:g}σ; dotted: onset)", fontsize=9)
+    ax.legend(frameon=False, fontsize=8)
+    figs = _save_fig(fig, base)
+    plt.close(fig)
+    ratio = None
+    if len(lines) >= 2:
+        n0, n1 = lines[0]["name"], lines[1]["name"]
+        ok = (series[n1] > 3 * lines[1]["noise_sigma"]) & (series[n0] > 3 * lines[0]["noise_sigma"])
+        if ok.sum() >= 3:
+            r = series[n0][ok] / series[n1][ok]
+            ratio = {"lines": f"{n0}/{n1}", "first3_median": round(float(np.median(r[:3])), 3),
+                     "last3_median": round(float(np.median(r[-3:])), 3), "n_scans": int(ok.sum()),
+                     "note": "a drifting ratio of two lines of the SAME phase means another "
+                             "phase overlaps one of them (or texture is changing)"}
+    return {"status": "success", "tool": "synth_track_reflection", "sample": s["name"],
+            "h5": s["path"], "scans": [b0, e0 - 1], "half_width_A": a.half_width,
+            "threshold": f"> {a.sigma:g}σ for {a.persist} consecutive scans",
+            "lines": lines, "ratio": ratio,
+            "temperature_source": s["params"].get("temperature_source", ""),
+            "csv": str(base.with_suffix(".csv")), "figure": figs,
+            "title": f"{s['name']} — reflection intensities vs {'time' if a.x_axis == 'time' else 'T'}",
+            "plotly": {"data": [{"type": "scatter", "mode": "lines+markers", "name": n,
+                                 "x": x, "y": series[n]} for n in series],
+                       "layout": {"xaxis": {"title": xl},
+                                  "yaxis": {"title": "integrated intensity"}}},
+            "note": "Model-free: each line subtracts its own local background "
+                    "(1.6-2.6 x half_width each side), so it does not depend on the global "
+                    "baseline that the multiphase fit is sensitive to. A line is only "
+                    "phase-specific if no other phase present reflects within "
+                    "+/-2.6 x half_width. Scan indices start at 0 (file -001.xy = scan 0)."}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1802,6 +2076,35 @@ def main(argv=None) -> int:
     p.add_argument("--top", type=int, default=12)
     p.add_argument("--name", default="")
     p.add_argument("--output-dir", default="")
+    p = sp.add_parser("track")
+    p.add_argument("--h5", required=True)
+    p.add_argument("--d", type=lambda v: [float(x) for x in v.split(",")], required=True)
+    p.add_argument("--names", default="")
+    p.add_argument("--begin", type=int, default=None)
+    p.add_argument("--end", type=int, default=None)
+    p.add_argument("--half-width", type=float, default=0.02)
+    p.add_argument("--noise-T", type=lambda v: tuple(float(x) for x in v.split(",")), default=None)
+    p.add_argument("--sigma", type=float, default=5.0)
+    p.add_argument("--persist", type=int, default=3)
+    p.add_argument("--x-axis", choices=["T", "time"], default="T")
+    p.add_argument("--name", default="")
+    p.add_argument("--output-dir", default="")
+    p = sp.add_parser("identify")
+    p.add_argument("--h5", required=True)
+    p.add_argument("--begin", type=int, default=None)
+    p.add_argument("--end", type=int, default=None)
+    p.add_argument("--ref-begin", type=int, default=None)
+    p.add_argument("--ref-end", type=int, default=None)
+    p.add_argument("--cifs", nargs="+", required=True)
+    p.add_argument("--d-min", type=float, default=2.4)
+    p.add_argument("--d-max", type=float, default=6.0)
+    p.add_argument("--scale-min", type=float, default=0.985)
+    p.add_argument("--scale-max", type=float, default=1.025)
+    p.add_argument("--fwhm", type=float, default=0.03)
+    p.add_argument("--tol", type=float, default=0.012)
+    p.add_argument("--min-sigma", type=float, default=5.0)
+    p.add_argument("--top", type=int, default=10)
+    p.add_argument("--output-dir", default="")
     p = sp.add_parser("furnace")
     p.add_argument("--action", choices=["status", "cool"], required=True)
     p.add_argument("--prefix", required=True)
@@ -1822,7 +2125,8 @@ def main(argv=None) -> int:
                 raise ValueError("signal='fractions' needs --table")
         fn = {"ingest": cmd_ingest, "inspect": cmd_inspect, "pca": cmd_pca, "fit": cmd_fit,
               "recommend": cmd_recommend, "kinetics": cmd_kinetics, "live": cmd_live,
-              "furnace": cmd_furnace, "posmap": cmd_posmap}[a.cmd]
+              "furnace": cmd_furnace, "posmap": cmd_posmap,
+              "track": cmd_track, "identify": cmd_identify}[a.cmd]
         _output(fn(a))
         return 0
     except ImportError as e:

@@ -350,3 +350,43 @@ def test_constraint_candidates_finds_the_calibration_json(tmp_path):
     got = R.constraint_candidates(tmp_path, ["NFPP", "Na2FeP2O7", "NaFePO4"])
     assert got == [{"file": str(tmp_path / "cooling.json"), "phases": ["Na2FeP2O7", "NaFePO4"]}]
     assert R.constraint_candidates(tmp_path, ["NFPP"]) == []
+
+
+# ── reflection tracking + phase identification ───────────────────────────────
+def _gauss(d, c, h, s=0.006):
+    return h * np.exp(-0.5 * ((d - c) / s) ** 2)
+
+
+def test_track_line_finds_onset_and_plateau():
+    rng = np.random.default_rng(0)
+    d = np.linspace(5.4, 5.8, 400)
+    amp = np.r_[np.zeros(20), np.linspace(0, 40, 10), np.full(15, 40.0)]   # appears at 20
+    X = np.array([_gauss(d, 5.603, a) + 2.0 + rng.normal(0, 0.5, d.size) for a in amp])
+    sig, cen = R.track_line(d, X, 5.603, 0.02)
+    sigma = float(np.std(sig[:20]))
+    ev = R.onset_and_plateau(sig, sigma, 5.0, 3)
+    assert 20 <= ev["onset_index"] <= 23
+    assert 27 <= ev["plateau_index"] <= 31 and ev["declines_after_max"] is False
+    assert abs(np.nanmedian(cen[25:]) - 5.603) < 0.002
+    assert abs(sig[:20].mean()) < 5 * sigma            # flat background is removed locally
+
+
+def test_track_line_no_onset_on_noise_and_refuses_edge():
+    rng = np.random.default_rng(1)
+    d = np.linspace(5.4, 5.8, 400)
+    X = 3.0 + rng.normal(0, 0.5, (30, d.size))
+    sig, _ = R.track_line(d, X, 5.603, 0.02)
+    assert R.onset_and_plateau(sig, R._noise_sigma(sig), 5.0, 3) == {"onset_index": None}
+    with pytest.raises(ValueError):
+        R.track_line(d, X, 5.79, 0.02)                 # no room for the background band
+
+
+def test_identify_score_ranks_the_right_phase_and_scale():
+    d = np.linspace(3.6, 6.0, 2000)
+    true = [{"d": 4.50, "I_rel": 100}, {"d": 3.71, "I_rel": 60}, {"d": 5.09, "I_rel": 40}]
+    wrong = [{"d": 4.30, "I_rel": 100}, {"d": 5.50, "I_rel": 50}]
+    D = sum(_gauss(d, r["d"] * 1.01, r["I_rel"], 0.012) for r in true)
+    scales = np.arange(0.985, 1.025 + 1e-9, 0.0005)
+    cc_t, s_t = R.identify_score(d, D, true, scales, 0.03)
+    cc_w, _ = R.identify_score(d, D, wrong, scales, 0.03)
+    assert cc_t > 0.9 > cc_w and abs(s_t - 1.01) < 0.002

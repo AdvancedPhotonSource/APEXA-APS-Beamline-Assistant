@@ -203,3 +203,32 @@ def test_live_start_passes_objective_and_hold(tmp_path, monkeypatch):
     assert out["status"] == "submitted"
     args = launched[0]
     assert "--objective=NaFePO4:-0.5" in args and "--hold-T=440" in args and "--hold-band=5.0" in args
+
+
+def test_track_reflection_args_and_validation(captured):
+    out = _run(S.synth_track_reflection("/d/p.h5", [5.603, 5.34], names=["NFPP_011", "NFPP_534"],
+                                        begin=60, end=106, noise_T_range_C=[260, 400],
+                                        x_axis="time"))
+    assert out["tool"] == "synth_track_reflection"
+    sub, args, _, engine = captured[0]
+    assert sub == "track" and engine is False
+    assert args[args.index("--d") + 1] == "5.603,5.34"
+    assert args[args.index("--names") + 1] == "NFPP_011,NFPP_534"
+    assert "--noise-T=260,400" in args and args[args.index("--begin") + 1] == "60"
+    assert args[args.index("--x-axis") + 1] == "time"
+    assert _run(S.synth_track_reflection("/x", []))["status"] == "error"
+    assert _run(S.synth_track_reflection("/x", [5.6], names=["a", "b"]))["status"] == "error"
+    assert _run(S.synth_track_reflection("/x", [5.6], x_axis="scan"))["status"] == "error"
+    assert _run(S.synth_track_reflection("/x", [5.6], noise_T_range_C=[1]))["status"] == "error"
+    assert len(captured) == 1
+
+
+def test_identify_phases_args(captured):
+    out = _run(S.synth_identify_phases("/d/p.h5", ["/c/a.cif", "/c/dir"], begin=107, end=111,
+                                       reference_begin=97, reference_end=104))
+    assert out["tool"] == "synth_identify_phases"
+    sub, args, timeout, _ = captured[0]
+    assert sub == "identify"
+    assert args[args.index("--cifs") + 1:args.index("--cifs") + 3] == ["/c/a.cif", "/c/dir"]
+    assert args[args.index("--ref-begin") + 1] == "97" and args[args.index("--ref-end") + 1] == "104"
+    assert _run(S.synth_identify_phases("/x", []))["status"] == "error"

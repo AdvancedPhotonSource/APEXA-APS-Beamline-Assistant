@@ -76,6 +76,8 @@ SKILL_FOR_TOOL = {
     "synth_ingest_xy": "insitu-synthesis",
     "synth_position_map": "insitu-synthesis",
     "synth_inspect_series": "insitu-synthesis",
+    "synth_track_reflection": "insitu-synthesis",
+    "synth_identify_phases": "insitu-synthesis",
     "synth_pca_map": "insitu-synthesis",
     "synth_fit_series": "insitu-synthesis",
     "synth_recommend_step": "insitu-synthesis",

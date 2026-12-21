@@ -5,7 +5,7 @@ compatibility: Routes to its own Python 3.12 env via APEXA_SYNTH_PYTHON (gemmi, 
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: synth_ingest_xy, synth_inspect_series, synth_pca_map, synth_fit_series, synth_recommend_step, synth_fit_kinetics, synth_report
+  tools: synth_ingest_xy, synth_inspect_series, synth_track_reflection, synth_identify_phases, synth_pca_map, synth_fit_series, synth_recommend_step, synth_fit_kinetics, synth_report
   backend: gemmi + lmfit (I. A. Shkrob's XRD_gemmi engine)
 ---
 
@@ -57,6 +57,25 @@ calibration on the first ~25 min of 440 °C scans (`synth_fit_series`) and resta
 watcher: sam14 covers 463–701 °C on another sample. Unmodelled precursor lines keep early
 scans above the Rp gate (no fractions, no J) — correct, not a bug.
 
+### One line vs T or time: `synth_track_reflection` (model-free — use it first and live)
+Integrated intensity of each requested line with its OWN local background, so it does not
+depend on the global baseline that the fit's fractions are sensitive to (6-BM sam01: NFPP
+came out 17 %, ~25 % or ~40 % depending only on how much background was removed; the
+5.603 Å line onset did not move). One call, several lines: `d_A=[5.603, 5.34, 5.00]`,
+`names=["NFPP_011","NFPP_534","Na2FeP2O7_500"]`. **Restrict `begin`/`end` to the
+reaction range** — precursor peaks sit on 5.34/5.00 Å at low T and give a false onset at
+scan 0. `x_axis="time"` for isothermal holds. Read `onset`, `plateau`, `max`, and
+`ratio` (two lines of one phase: a drifting ratio = overlap; sam01 5.603/5.34 went
+0.69 → 0.54 as Na2FeP2O7 grew under 5.34). sam01: both NFPP lines onset at scan 80,
+Na2FeP2O7 5.00 Å at 86 — NFPP forms first.
+
+### New peaks → which phase: `synth_identify_phases`
+Ranks CIFs (files or folders, e.g. COD downloads) against a scan window, or — with
+`reference_begin/end` — against only the signal that is NEW relative to it. Positions are
+the evidence (heights are Cu Kα reference-card values). sam01 scans 107–110 vs 97–103:
+maricite NaFePO4 first (cc 0.62, 5/7 strong lines, 74 % of new peak intensity). Confirm a
+winner with one of its lines in `synth_track_reflection` before adding it to the fit.
+
 ### Position scans (z-profiles, crucible maps, alignment): `synth_position_map`
 Not a temperature series, so do NOT ingest/fit them. One call per scan folder: intensity
 vs the scanned motor vs d, a counts-vs-position profile (`signal_extent` = where the
@@ -84,6 +103,8 @@ reference-card intensities (|F|²·m·LP, Cu Kα), not EDXRD intensities: match 
 | Edge scan outlier | The first scan of a window can be a poor fit (Sample16 scan 28) | The default `shkrob` kinetics normalises by the first point (his choice); pass `normalize_points=3` (median of the first 3 — the `time` model's default) or a later `start_temperature` to keep the edge scan out of the reference |
 | `abc_scale` units | Parts per **thousand**, not percent | `[5,10,-10]` = +0.5 %, +1 %, −1 % |
 | EDXRD axis | Data are on a d-spacing axis converted from energy; the λ in the file (1.54059) is a pseudo-CuKα used only for Lorentz-polarisation | Do not "correct" λ |
+| Broad phase = leftover background | A phase with a width ≥2× the others and no sharp lines of its own takes up baseline: 6-BM sam01 NaFePO4 (width at its 0.1 bound) — with extra background removed, dropping it changed χ² 73.8 → 74.2 | Look at the smoothed obs-vs-fit plot; fit without that phase and compare χ²; quote line intensities (`synth_track_reflection`) for the amount trend |
+| Smoothing to "see" peaks | Fit on smoothed data: fractions move ≤0.013 but Rp/χ² drop artificially and widths broaden | Fit the raw data; smooth only for display |
 | Unmodelled reflection | Sample16 low-T scans show a peak near 4.62 Å that none of the three phases produce | Check the residual plate before trusting fractions; consider a fourth phase |
 
 ### LOOK finding → the first lever (try it before any other hypothesis)
@@ -91,7 +112,7 @@ reference-card intensities (|F|²·m·LP, Cu Kα), not EDXRD intensities: match 
 |---|---|---|
 | Refined lattice changes too much to be thermal expansion | that phase's lattice was refined freely — usually because the constraints file was not passed | re-fit with `constraints=` (the report's action names the file); only if a constrained fit still drifts, suspect composition change or scan/temperature alignment |
 | Lattice constraints available but not used | constraints file beside the CIFs not passed | re-fit with it, or state why the lattices must refine |
-| Parameter pinned to its bound (`sigmaN`) | a broad phase absorbing background, amorphous signal or an unmodelled phase | check the residual plate; test the phase list (drop it / add the missing phase) — the fraction of a railed-width phase is not quantitative |
+| Parameter pinned to its bound (`sigmaN`) | a broad phase absorbing background (baseline under-subtracted), amorphous signal or an unmodelled phase | check the residual plate; test the phase list (drop it / add the missing phase) — the fraction of a railed-width phase is not quantitative |
 | Poor fit in every scan (median Rp > 0.6) | wrong d-window or phase list | match the reference window (3.6–6.0 Å) |
 | Phase drops to zero inside the window | correlation between overlapping phases | re-fit without that phase and compare per-scan Rp |
 | Temperature axis is an estimate | no recorded temperature | re-ingest with the real log; fractions per scan do not change |

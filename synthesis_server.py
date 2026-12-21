@@ -335,6 +335,104 @@ async def synth_pca_map(h5_path: str, n_pcs: int = 3, d_min: float = 0.0,
 
 
 @mcp.tool()
+async def synth_track_reflection(h5_path: str, d_A: List[float], names: Optional[List[str]] = None,
+                                 half_width_A: float = 0.02, begin: Optional[int] = None,
+                                 end: Optional[int] = None,
+                                 noise_T_range_C: Optional[List[float]] = None,
+                                 sigma_threshold: float = 5.0, persist: int = 3,
+                                 x_axis: str = "T", name: str = "",
+                                 output_dir: str = "") -> str:
+    """Integrated intensity of one or more reflections vs temperature or time, with an
+    onset test per line. MODEL-FREE: no CIFs, no fit, and each line subtracts its own
+    local background, so it does not depend on the global baseline that phase fractions
+    from synth_fit_series are sensitive to. Use it to answer "has phase X appeared?",
+    "has it stopped growing?" (plateau), and for isothermal holds (x_axis="time").
+
+    Na-Fe-P-O lines that worked at 6-BM: NFPP (011) 5.603 Å (hot; clean — nothing else
+    within ±0.05 Å), NFPP 5.34 Å (overlaps a Na2FeP2O7 shoulder ~5.37–5.42), Na2FeP2O7
+    5.00 Å. With two lines of one phase, the returned `ratio` drifting means another
+    phase overlaps one of them.
+
+    Args:
+        h5_path: processed_<sample>.h5 (from synth_ingest_xy).
+        d_A: line centres in Å, e.g. [5.603, 5.34, 5.00].
+        names: labels, same length as d_A (e.g. ["NFPP_011","NFPP_534","Na2FeP2O7_500"]).
+        half_width_A: integration half-width; background from 1.6–2.6× it on both sides.
+        begin, end: scan window (0-based, end exclusive). RESTRICT it to the reaction
+            range — precursor peaks at low T sit on some lines and give a false onset.
+        noise_T_range_C: [lo, hi] scans known to have no line, for σ; default is the
+            scan-to-scan noise of the line itself.
+        sigma_threshold, persist: onset = first scan above kσ for `persist` scans in a row.
+        x_axis: "T" or "time" (minutes; use for holds).
+        name: tag for output files. output_dir: default <data>/apexa_synthesis/track.
+    """
+    if not d_A:
+        return format_result(_tag("synth_track_reflection",
+                                  {"status": "error", "error": "d_A needs at least one line (Å)."}))
+    if x_axis not in ("T", "time"):
+        return format_result(_tag("synth_track_reflection",
+                                  {"status": "error", "error": "x_axis must be 'T' or 'time'."}))
+    args = ["--h5", h5_path, "--d", ",".join(str(float(v)) for v in d_A),
+            "--half-width", str(half_width_A), "--sigma", str(sigma_threshold),
+            "--persist", str(persist), "--x-axis", x_axis]
+    if names:
+        if len(names) != len(d_A):
+            return format_result(_tag("synth_track_reflection",
+                                      {"status": "error", "error": "names must match d_A in length."}))
+        args += ["--names", ",".join(n.replace(",", "_") for n in names)]
+    if noise_T_range_C:
+        if len(noise_T_range_C) != 2:
+            return format_result(_tag("synth_track_reflection",
+                                      {"status": "error", "error": "noise_T_range_C needs [lo, hi]."}))
+        args += ["--noise-T=" + ",".join(str(v) for v in noise_T_range_C)]
+    if name:
+        args += ["--name", name]
+    out = await asyncio.to_thread(_run_runner, "track", _window(args, begin, end, output_dir), 300)
+    return format_result(_tag("synth_track_reflection", out))
+
+
+@mcp.tool()
+async def synth_identify_phases(h5_path: str, cif_paths: List[str],
+                                begin: Optional[int] = None, end: Optional[int] = None,
+                                reference_begin: Optional[int] = None,
+                                reference_end: Optional[int] = None,
+                                d_min: float = 2.4, d_max: float = 6.0,
+                                scale_min: float = 0.985, scale_max: float = 1.025,
+                                top: int = 10, output_dir: str = "") -> str:
+    """Rank candidate phases (CIF files) against the diffraction of a scan window — or,
+    with a reference window, against only the signal that is NEW relative to it (e.g.
+    peaks that appeared on cooling). Each candidate's stick pattern is broadened and
+    correlated with the signal over a grid of isotropic cell scales (thermal
+    expansion); the result lists cc, the best scale, how many of its strong lines match
+    observed peaks, and the share of observed peak intensity it explains.
+
+    Candidate heights are reference-card intensities (Cu Kα LP), not EDXRD ones, so cc
+    RANKS candidates; positions are the evidence. Confirm the winner with one of its
+    specific lines in synth_track_reflection before adding it to synth_fit_series.
+
+    Args:
+        h5_path: processed_<sample>.h5.
+        cif_paths: CIF files and/or folders of CIFs (e.g. COD downloads).
+        begin, end: target scans (0-based, end exclusive).
+        reference_begin, reference_end: optional "before" scans; their scaled pattern is
+            subtracted so only new peaks are scored.
+        d_min, d_max: window in Å. scale_min/max: cell-scale search range.
+        top: how many candidates to return. output_dir: default <data>/apexa_synthesis/identify.
+    """
+    if not cif_paths:
+        return format_result(_tag("synth_identify_phases",
+                                  {"status": "error", "error": "cif_paths is empty."}))
+    args = ["--h5", h5_path, "--cifs", *cif_paths, "--d-min", str(d_min), "--d-max", str(d_max),
+            "--scale-min", str(scale_min), "--scale-max", str(scale_max), "--top", str(top)]
+    if reference_begin is not None:
+        args += ["--ref-begin", str(reference_begin)]
+    if reference_end is not None:
+        args += ["--ref-end", str(reference_end)]
+    out = await asyncio.to_thread(_run_runner, "identify", _window(args, begin, end, output_dir), 600)
+    return format_result(_tag("synth_identify_phases", out))
+
+
+@mcp.tool()
 async def synth_fit_series(h5_path: str, phases: List[str],
                            abc_scale_permil: Optional[List[float]] = None,
                            begin: Optional[int] = None, end: Optional[int] = None,
