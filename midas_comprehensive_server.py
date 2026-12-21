@@ -10770,6 +10770,7 @@ async def estimate_phase_fractions(
     dark_location: str = "auto",
     ignore_detector_position: bool = False,
     mask_file: str = "",
+    lattice_tolerance: float = 0.005,
 ) -> str:
     """Phase VOLUME FRACTIONS from the integrated intensity of every Debye ring, for
     one or many calibrated frames (each sample's frame) in ONE call.
@@ -10813,6 +10814,11 @@ async def estimate_phase_fractions(
             do NOT copy the parameter file to add a MaskFile line -- a copy loses
             the ImTransOpt recorded beside the original. Empty: the parameter
             file's MaskFile line if any.
+        lattice_tolerance: how far (fraction) one phase's ring positions may move
+            from the common scale (sample-detector distance), which is fitted on the
+            best-aligned phase. Default 0.005. Wider lets a dense minor-phase pattern
+            slide onto the matrix rings; widen only for a known solid solution
+            (e.g. (Nb,V)C).
         ignore_detector_position: the image's detector stage position (HDF5
             DetX/DetY/DetZ) is compared with the calibration image's (named in
             APEXA_calibration.json beside param_file); a moved detector (another
@@ -10865,7 +10871,8 @@ async def estimate_phase_fractions(
             skip_frame=int(skip_frame),
             frame_count=int(frame_count), geometry_runner=run_geometry,
             ignore_detector_position=bool(ignore_detector_position),
-            mask_file=str(Path(mask_file).expanduser()) if mask_file else "")
+            mask_file=str(Path(mask_file).expanduser()) if mask_file else "",
+            lattice_tolerance=float(lattice_tolerance))
         out_files = []
         for r in res["files"]:
             if r.get("status") == "error":
@@ -10877,7 +10884,8 @@ async def estimate_phase_fractions(
                 "detector_position": {k: (r.get("detector_position") or {}).get(k)
                                       for k in ("status", "message")},
                 "mask": r.get("mask"), "transform_source": r.get("transform_source"),
-                "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
+                "fit_chi2_reduced": r.get("fit_chi2_reduced"), "fit_rwp": r.get("fit_rwp"),
+                "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
                 "whole_pattern_fit": r.get("fit_outputs"),
                 "ring_comparison_figure": r.get("ring_comparison_outputs"),
@@ -10889,7 +10897,7 @@ async def estimate_phase_fractions(
                     pr for pr in (r.get("texture_correlations") or [])
                     if not pr["same_phase"] and pr["corr"] >= 0.8],
                 "phases": [{k: p.get(k) for k in (
-                    "name", "phase_id", "texture_index", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
+                    "name", "phase_id", "significance_at_entry", "chi2_gain_at_entry", "texture_index", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
                     "detected", "volume_fraction_upper_3sigma", "rings_measured_alone",
                     "rings_shared", "ring_agreement_chi2_reduced", "ring_spread_relative",
                     "debye_waller")} | {

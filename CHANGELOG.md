@@ -9,6 +9,23 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ### Phase volume fractions from ring intensities: `estimate_phase_fractions` (21 Dec 2026)
 
+- **Phase identification fixed on real data (mpe_dec26 RAFM samples 1–4).** The first real run
+  gave samples 1 and 3 as ~100 % niobium phases, with no iron. Three causes, each fixed generically:
+  1. **Free per-phase ring scale (±2.5 %).** Dense NbN/NbC/Cr23C6 patterns slid onto the iron
+     rings (scales 0.976–1.009 against Fe 0.998). Now one common scale is fitted on the phase that
+     aligns best. Every other phase may move only `lattice_tolerance` (default 0.5 %) from it.
+     A free fit outside that window is reported as `free_fit_rejected`.
+  2. **Entry by z (amplitude/σ).** A coarse matrix grain makes iron's sector scatter huge. In
+     sample 1 a single 1.9×10⁷-count Fe 110 spot kept iron out, while phases holding a consistent
+     sliver of the misfit had z ≈ 10. Now a candidate needs a robust z ≥ 3 (sector median / MAD)
+     and must cut χ² by ≥ 25 % on the bins of its own rings (≥ 1 % overall if it has none).
+     The candidate lowering χ² most joins first, and a phase that stops qualifying leaves.
+  3. **χ² as the quality number.** At 10⁵–10⁶ counts per pixel, reduced χ² is 10⁵–10⁸ even for a
+     good fit. Now `fit_rwp` is reported, with a finding that says why χ² is large.
+  - Result: Fe 99.7–99.8 % in samples 1–3 (TiC 0.2–0.3 %, tentative), Fe 96 % + Cr23C6 4 % in
+    sample 4, Rwp 12–23 %. A phase under 3σ in amount is labelled TENTATIVE. The zoom panel
+    scales to the minor phases.
+
 - **A copied parameter file can no longer silently lose the image transform.** At mpe_dec26 the
   agent copied the calibration to add a `MaskFile` line. The copy had no `APEXA_calibration.json`
   beside it, so ImTransOpt 2 was dropped and the frames were read unflipped: fit χ² went from

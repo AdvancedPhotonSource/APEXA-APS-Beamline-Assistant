@@ -41,6 +41,11 @@ DOMINANT_SHARE = 0.8     # a shared ring is shown as one phase's when it holds t
 #: position): 1% at ~1 m moves a ring at 670 px by 7 px, past the window.
 MAX_RADIUS_SCALE = 0.025
 SCALE_STEP = 1e-4
+# How far one phase's lattice may sit from its CIF relative to the common scale
+# (sample-detector distance). Free per-phase scales of +/-2.5% let a dense minor-
+# phase pattern slide onto the matrix's rings and take them (mpe_dec26: NbN, NbC
+# and Cr23C6 at 0.976..1.009 against Fe at 0.998). Widen for a solid solution.
+LATTICE_TOLERANCE = 0.005
 
 
 # ── phases with structures ─────────────────────────────────────────────────
@@ -392,25 +397,26 @@ def _ring_width(r_px: float, peaks: Sequence[Dict[str, Any]], default_fwhm: floa
     return max(4.0, 1.5 * _ring_fwhm(r_px, peaks, default_fwhm))
 
 
-def fit_radius_scale(rings_r_R, rr, excess, sig_bin, r_max) -> Dict[str, Any]:
+def fit_radius_scale(rings_r_R, rr, excess, sig_bin, r_max, centre: float = 1.0,
+                     half_range: float = MAX_RADIUS_SCALE) -> Dict[str, Any]:
     """Scale k on every ring radius of one phase that best lines its rings up with
     the radial profile's peaks: maximise sum_i w_i excess(k r_i)/sigma(k r_i) over
     k in 1 +/- MAX_RADIUS_SCALE, weights w_i from the rings' calculated strengths.
     Accepted only when the best score stands out from the scan (median + 6 MAD) and
     rises at least 3 sigma; otherwise k = 1 (no detectable rings to align)."""
-    pts = [(r, w) for r, w in rings_r_R if 0 < r < r_max * (1 - MAX_RADIUS_SCALE) - 3]
+    pts = [(r, w) for r, w in rings_r_R if 0 < r < r_max / (centre + half_range) - 3]
     if not pts:
-        return {"scale": 1.0, "fitted": False, "reason": "no ring on the detector"}
+        return {"scale": centre, "fitted": False, "reason": "no ring on the detector"}
     r = np.array([p[0] for p in pts])
     w = np.array([p[1] for p in pts])
     w = w / w.max()
     snr = np.where(sig_bin > 0, excess / np.where(sig_bin > 0, sig_bin, 1.0), 0.0)
-    ks = np.arange(1 - MAX_RADIUS_SCALE, 1 + MAX_RADIUS_SCALE + SCALE_STEP / 2, SCALE_STEP)
+    ks = np.arange(centre - half_range, centre + half_range + SCALE_STEP / 2, SCALE_STEP)
     scores = np.array([np.sum(w * np.interp(k * r, rr, snr, left=0, right=0)) for k in ks])
     i = int(np.argmax(scores))
     med = float(np.median(scores))
     mad = float(np.median(np.abs(scores - med))) * 1.4826 or 1e-12
-    out = {"scale": 1.0, "fitted": False, "score_best": float(scores[i]),
+    out = {"scale": centre, "fitted": False, "score_best": float(scores[i]),
            "score_median": med, "search": [float(ks[0]), float(ks[-1])]}
     if scores[i] > med + 6 * mad and scores[i] - med >= 3.0 and 0 < i < len(ks) - 1:
         k = float(ks[i])
@@ -449,7 +455,10 @@ def _sector_profiles(img, R, eta, valid, r_lo: float, r_hi: float, n_sec: int):
 
 
 WIDTH_FACTORS = tuple(round(0.3 * 1.15 ** i, 3) for i in range(14))  # 0.3 .. 1.9
-DETECT_Z = 5.0           # a phase joins the model when its amplitude is this many sigma
+DETECT_Z = 3.0           # robust (sector-median / MAD) significance a phase needs to join
+MIN_CHI2_GAIN = 0.01     # ... and lower chi^2 by this fraction overall (phase with no ring of its own)
+MIN_LOCAL_GAIN = 0.25    # ... or by this fraction on the bins of its own rings (provisional)
+OWN_RING_LEVEL = 0.05    # a bin belongs to a phase's own ring above this share of its peak model
 
 
 def _phase_columns(rc, rings_by_phase, n_phases, width_factor: float = 1.0):
@@ -481,7 +490,27 @@ def _fit_profile(A, y, w, use):
     return x, float(np.sum(resid ** 2) / dof)
 
 
-def _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols):
+def _detection_z(xs_sec, cols, x_full, s_full):
+    """Is each phase there? The median of its sector amplitudes over their robust
+    spread (1.4826 MAD / sqrt n): one sector holding a giant grain spot cannot hide
+    a phase seen in every sector, while its amount keeps the full scatter as error
+    bar. Falls back to x/sigma with fewer than 4 sectors."""
+    out = {}
+    xs = np.asarray(xs_sec) if xs_sec is not None and len(xs_sec) >= 4 else None
+    for k, c in enumerate(cols):
+        if xs is not None:
+            col = xs[:, k]
+            med = float(np.median(col))
+            mad = 1.4826 * float(np.median(np.abs(col - med))) / math.sqrt(len(col))
+            floor = float(s_full[c]) / math.sqrt(len(col)) if np.isfinite(s_full[c]) else 0.0
+            spread = max(mad, floor * 1e-3, 1e-300)
+            out[c] = med / spread if med > 0 else 0.0
+        else:
+            out[c] = (x_full[c] / s_full[c]) if s_full[c] and np.isfinite(s_full[c]) and s_full[c] > 0 else 0.0
+    return out
+
+
+def _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols, return_sectors=False):
     """Fit the full ring and each sector with the phases in ``cols``. Returns
     (x, sigma, chi2r, n_sectors), x and sigma over all phases (0 outside cols).
     sigma = max(sector scatter / sqrt(n), counting error of the full fit): the
@@ -490,11 +519,11 @@ def _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols):
     x = np.zeros(n)
     sig = np.full(n, np.nan)
     if not cols:
-        return x, sig, float("nan"), 0
+        return (x, sig, float("nan"), 0, None) if return_sectors else (x, sig, float("nan"), 0)
     sub = A[:, cols]
     xf, chi2r = _fit_profile(sub, y_full, w_full, near)
     if xf is None:
-        return x, sig, float("nan"), 0
+        return (x, sig, float("nan"), 0, None) if return_sectors else (x, sig, float("nan"), 0)
     x[cols] = xf
     ok = near & (w_full > 0)
     try:
@@ -512,6 +541,8 @@ def _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols):
         sig[cols] = np.fmax(s_sec, np.nan_to_num(s_fit))
     else:
         sig[cols] = s_fit * math.sqrt(max(chi2r, 1.0))
+    if return_sectors:
+        return x, sig, chi2r, len(xs), (np.array(xs) if xs else None)
     return x, sig, chi2r, len(xs)
 
 
@@ -553,22 +584,79 @@ def _whole_pattern(img, R, eta, valid, rings, by_phase, n_phases, sigma_px, r_ma
         return out
     wf, _, A = best
     out["width_factor"] = wf
+    def fit_z(cols):
+        xc, sc, cc, _, xs_sec = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols,
+                                                  return_sectors=True)
+        return cc, _detection_z(xs_sec, cols, xc, sc), xc
+
+    okb = near & (w_full > 0) & np.isfinite(y_full)
+
+    def chi2_on(x, bins):
+        b = bins & okb
+        if not b.any():
+            return float("nan")
+        return float(np.sum(((A[b] @ x - y_full[b]) * w_full[b]) ** 2))
+
+    colmax = np.array([A[:, c].max() if np.any(A[:, c]) else 1.0 for c in range(n_phases)])
+    share = A / np.where(colmax > 0, colmax, 1.0)[None, :]
+
+    def own_bins(c, others):
+        b = share[:, c] > OWN_RING_LEVEL
+        for k in others:
+            b &= share[:, k] <= OWN_RING_LEVEL
+        return b
+
+    # Stepwise phase identification. A candidate joins when it is significant
+    # (robust sector z, so one giant grain spot neither makes nor hides a phase)
+    # AND it improves the fit where it alone has rings (MIN_LOCAL_GAIN on its own
+    # ring bins; MIN_CHI2_GAIN overall if it has none). Significance alone is not
+    # enough at high counts: a phase can take a consistent sliver of the matrix's
+    # misfit (z 10) while fitting none of its own rings. The candidate lowering
+    # chi^2 most joins first; a chosen phase that stops qualifying leaves.
+    def qualifies(c, others, x_without, x_with, cc_without, cc_with):
+        ob = own_bins(c, others)
+        if (ob & okb).sum() >= 3:
+            before, after = chi2_on(x_without, ob), chi2_on(x_with, ob)
+            gain = 1 - after / before if before and np.isfinite(before) and before > 0 else 0.0
+            return gain >= MIN_LOCAL_GAIN, gain, "own rings"
+        gain = 1 - cc_with / cc_without if cc_without and np.isfinite(cc_without) else 0.0
+        return gain >= MIN_CHI2_GAIN, gain, "overall"
+
     chosen: List[int] = []
-    while True:
+    removed: set = set()
+    x_cur = np.zeros(n_phases)
+    cur = chi2_on(x_cur, okb) / max(int(okb.sum()), 1)
+    for _ in range(2 * n_phases + 2):
         cand = []
         for c in allc:
-            if c in chosen or not np.any(A[:, c]):
+            if c in chosen or c in removed or not np.any(A[:, c]):
                 continue
-            xc, sc, _, _ = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen + [c])
-            z = xc[c] / sc[c] if sc[c] and np.isfinite(sc[c]) and sc[c] > 0 else 0.0
-            cand.append((z, c))
+            cc, zz, xc = fit_z(chosen + [c])
+            if not np.isfinite(cc) or zz[c] < DETECT_Z:
+                continue
+            ok_, gain, where = qualifies(c, chosen, x_cur, xc, cur, cc)
+            if ok_:
+                cand.append((cc, -zz[c], c, gain, where))
         if not cand:
             break
-        z, c = max(cand)
-        if z < DETECT_Z:
-            break
+        cc, mz, c, gain, where = min(cand)
         chosen.append(c)
-        out["z_at_entry"][c] = float(z)
+        out["z_at_entry"][c] = float(-mz)
+        out.setdefault("chi2_gain_at_entry", {})[c] = {"gain": float(gain), "measured_on": where}
+        cur, zz, x_cur = fit_z(chosen)
+        for k in list(chosen):
+            if k == c:
+                continue
+            rest = [j for j in chosen if j != k]
+            c_rest, _, x_rest = fit_z(rest)
+            ok_, _, _ = qualifies(k, rest, x_rest, x_cur, c_rest, cur)
+            if zz.get(k, 0.0) < DETECT_Z or not ok_:
+                chosen.remove(k)
+                removed.add(k)
+                out["z_at_entry"].pop(k, None)
+                out["chi2_gain_at_entry"].pop(k, None)
+                out.setdefault("dropped", []).append(k)
+                cur, zz, x_cur = fit_z(chosen)
     out["order"] = chosen
     x, sig, chi2r, nsec = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen)
     for c in allc:
@@ -576,7 +664,11 @@ def _whole_pattern(img, R, eta, valid, rings, by_phase, n_phases, sigma_px, r_ma
             xc, sc, _, _ = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen + [c])
             x[c], sig[c] = 0.0, sc[c]
             out.setdefault("trial", {})[c] = float(xc[c])
-    out.update(x=x, sigma=sig, chi2r=chi2r, sector_fits=nsec,
+    ok = near & (w_full > 0) & np.isfinite(y_full)
+    m_full = A @ x
+    den = float(np.sum((w_full[ok] * y_full[ok]) ** 2))
+    rwp = math.sqrt(float(np.sum((w_full[ok] * (y_full[ok] - m_full[ok])) ** 2)) / den) if den > 0 else float("nan")
+    out.update(x=x, sigma=sig, chi2r=chi2r, sector_fits=nsec, rwp=rwp,
                profile={"r_px": rc, "y": y_full, "fitted": near & (w_full > 0),
                         "components": A * x[None, :]})
     return out
@@ -592,8 +684,12 @@ def _nnls(A: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: float,
-                         px_um: float, phases: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """Volume fractions of the given phases from one calibrated frame."""
+                         px_um: float, phases: Sequence[Dict[str, Any]],
+                         lattice_tolerance: float = LATTICE_TOLERANCE) -> Dict[str, Any]:
+    """Volume fractions of the given phases from one calibrated frame.
+    Ring positions: one common radius scale (sample-detector distance), fitted on
+    the phase that aligns best; every other phase may move only
+    ``lattice_tolerance`` (fraction) from it, so no phase slides onto another's rings."""
     def tth(r):
         return math.degrees(math.atan(r * px_um / lsd_um))
 
@@ -615,23 +711,37 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
     # put the integration window beside the ring.
     excess = prof - PC._runmed(prof, PC.SHARP_WINDOW)
     excess = np.where(np.isfinite(excess) & (cnt >= PC.MIN_BIN_PIXELS), excess, 0.0)
+    sig_bin = sigma_px / np.sqrt(np.maximum(cnt, 1))
+    pts_of = {id(s): [(r_of(rg["two_theta_deg"]), rg["R"]) for rg in s["rings"]] for s in strengths}
     for s in strengths:
-        s["radius_scale"] = fit_radius_scale(
-            [(r_of(rg["two_theta_deg"]), rg["R"]) for rg in s["rings"]], rr, excess,
-            sigma_px / np.sqrt(np.maximum(cnt, 1)), r_max)
-    # A phase too faint to fit its own scale borrows the best-fitted phase's: a
-    # sample off the calibrant's distance (thickness, wheel position) moves every
-    # phase's rings by the same factor, and the narrow model peaks of the whole-
-    # pattern fit would otherwise miss a faint phase's rings entirely.
+        s["radius_scale"] = fit_radius_scale(pts_of[id(s)], rr, excess, sig_bin, r_max)
+    # The common scale comes from the phase that aligns best (a sample off the
+    # calibrant's distance moves every ring by the same factor). Every other phase
+    # is refitted within lattice_tolerance of it, or takes it when its rings are
+    # too weak to align.
     fitted = [s for s in strengths if s["radius_scale"].get("fitted")]
     if fitted:
         ref = max(fitted, key=lambda s: s["radius_scale"]["score_best"] - s["radius_scale"]["score_median"])
+        k0 = ref["radius_scale"]["scale"]
         for s in strengths:
-            if not s["radius_scale"].get("fitted"):
-                s["radius_scale"] = dict(s["radius_scale"], scale=ref["radius_scale"]["scale"],
-                                         borrowed_from=ref["name"],
-                                         note=f"too faint to fit its own; uses {ref['name']}'s "
-                                              "(a common distance offset)")
+            if s is ref:
+                s["radius_scale"]["role"] = "common scale"
+                continue
+            free = s["radius_scale"]
+            loc = fit_radius_scale(pts_of[id(s)], rr, excess, sig_bin, r_max,
+                                   centre=k0, half_range=max(lattice_tolerance, SCALE_STEP * 3))
+            if loc.get("fitted"):
+                s["radius_scale"] = dict(loc, relative_to=ref["name"])
+            else:
+                s["radius_scale"] = dict(loc, scale=k0, borrowed_from=ref["name"],
+                                         note=f"uses {ref['name']}'s scale (common distance offset); "
+                                              f"no alignment within ±{100 * lattice_tolerance:.2g}% of it")
+            if free.get("fitted") and abs(free["scale"] - s["radius_scale"]["scale"]) > lattice_tolerance:
+                s["radius_scale"]["free_fit_rejected"] = (
+                    f"a free fit put this phase at {free['scale']:.4f} "
+                    f"({100 * (free['scale'] / k0 - 1):+.2f}% from {ref['name']}), more than the "
+                    f"±{100 * lattice_tolerance:.2g}% lattice tolerance: there its rings sit on "
+                    "another phase's peaks; widen lattice_tolerance only for a known solid solution")
 
     # every predicted ring, then groups of rings too close to measure apart
     rings = []
@@ -738,6 +848,7 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             entry["volume_fraction_upper_3sigma"] = float(ub / (total + ub))
         if detected:
             entry["significance_at_entry"] = wp["z_at_entry"].get(i)
+            entry["chi2_gain_at_entry"] = (wp.get("chi2_gain_at_entry") or {}).get(i)
         entry["texture_index"] = _texture_index(own)
         if len(per_ring) >= 2:
             kv = np.array([p["k_v"] for p in per_ring])
@@ -782,6 +893,12 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                             f"pattern (corr {pr['corr']:.2f}) but are assigned to different "
                             "phases: check the assignment")
     for p in phase_out:
+        vf, sv = p.get("volume_fraction"), p.get("volume_fraction_sigma")
+        if p["detected"] and vf is not None and sv and vf < 3 * sv:
+            findings.append(f"{p['name']}: TENTATIVE, {100 * vf:.2g} ± {100 * sv:.1g}% is under 3 sigma "
+                            "in amount (it entered because it fits rings of its own); confirm with more "
+                            "frames or the other treatments of the same alloy")
+    for p in phase_out:
         if p.get("ring_agreement_chi2_reduced", 0) > 4:
             findings.append(f"{p['name']}: its rings disagree (reduced chi^2 "
                             f"{p['ring_agreement_chi2_reduced']:.1f}, spread "
@@ -795,7 +912,13 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             findings.append(f"{p['name']}: not detected" + (f" (volume fraction < {100 * ub:.2g}% at 3 sigma)"
                                                              if ub is not None else ""))
     clusters = ring_clusters(measured)
-    return {"phases": phase_out, "rings": measured, "fit_chi2_reduced": chi2r,
+    rwp = wp.get("rwp")
+    if chi2r and np.isfinite(chi2r) and chi2r > 100 and rwp is not None and np.isfinite(rwp):
+        findings.append(f"fit Rwp {100 * rwp:.1f}% (reduced chi^2 {chi2r:.3g}): chi^2 assumes "
+                        "counting noise only, so at these intensities ring-height differences from "
+                        "graininess, texture or extinction dominate it; judge the fit by Rwp and the "
+                        "radial-fit figure")
+    return {"phases": phase_out, "rings": measured, "fit_chi2_reduced": chi2r, "fit_rwp": rwp,
             "ring_clusters": clusters,
             "method": "whole-pattern fit of the radial profile (one amplitude per phase, "
                       "ring powers fixed by the structure); error bar from 16 sector fits",
@@ -1195,8 +1318,8 @@ def write_fit_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[s
                 ax.fill_between(t, 0, comp[:, i], color=colors[k % len(colors)], alpha=0.35,
                                 lw=0, label=f"{names[i]} (phase {ids.get(names[i])})")
             if zoom:
-                minor = [comp[:, i].max() for i in shown]
-                top = sorted(minor)[-2] if len(minor) >= 2 else (minor[0] if minor else 1.0)
+                minor = sorted(comp[:, i].max() for i in shown)
+                top = minor[-2] if len(minor) >= 2 else 0.03 * float(np.nanmax(np.abs(model)) or 1.0)
                 ax.set_ylim(-0.3 * top, 3.0 * top if top > 0 else 1.0)
                 ax.set_title("zoom on the minor phases", loc="left", fontsize=8.5)
             ax.set_ylabel("intensity (counts/px)")
@@ -1474,7 +1597,7 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                  dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                  data_loc: str = "exchange/data", geometry_runner=None,
                  dark_location: str = "auto", ignore_detector_position: bool = False,
-                 mask_file: str = "") -> Dict[str, Any]:
+                 mask_file: str = "", lattice_tolerance: float = LATTICE_TOLERANCE) -> Dict[str, Any]:
     """Fractions for each frame file, one JSON per file and one CSV table for all.
     ``dark_location``: the dark is this dataset inside each image file
     (Varex: exchange/data_dark), so every file uses its own. A file taken with the
@@ -1503,7 +1626,8 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                                mask_file=mask_file)
             res = fractions_from_frame(fr["img"], fr["R"], fr["eta"], fr["valid"],
                                        wavelength_A=fr["wavelength_A"], lsd_um=fr["lsd_um"],
-                                       px_um=fr["px_um"], phases=ph)
+                                       px_um=fr["px_um"], phases=ph,
+                                       lattice_tolerance=lattice_tolerance)
             res.update(image_file=f, param_file=param_file, geometry=fr["geometry"],
                        dark=(dark_file or (f"{dloc} inside the image file" if dloc
                                            else "none (no dark file, none inside the image)")),
