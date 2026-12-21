@@ -32,6 +32,11 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
   the image file (before, a fit on dark-subtracted data was drawn on the raw frame). When the run
   left no integrator output, the 2θ–η cake is re-binned from the frame with the refined MIDAS
   geometry, so the rings can be seen to be straight.
+- ImTransOpt travels from calibration to integration. The refined parameter file now records the
+  transform the fit applied. Integration takes it from the calibration manifest when an older file
+  lacks it, instead of sending -1, which made the C integrator exit with "TransformationOptions can
+  only be 0, 1, 2" while returning 0. A fatal line in the integrator's own log is now reported as
+  the error, not guessed at.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

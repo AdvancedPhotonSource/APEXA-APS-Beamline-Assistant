@@ -4892,6 +4892,12 @@ async def midas_integrate_2d_to_1d(
         if out_name:
             cmd += ["-outName", str(out_name)]
 
+        _tr_codes, _tr_source = _transform_for_params(param_path)
+        if _tr_codes and not _read_param_value(param_path, "ImTransOpt"):
+            cmd += ["ImTransOpt", " ".join(_tr_codes)]
+            print(f"  ImTransOpt {' '.join(_tr_codes)} from {_tr_source} (the parameter "
+                  "file does not record it)", file=sys.stderr)
+
         # Trailing parameter overrides — integrator.py treats unknown KEY VALUE pairs
         # at end of argv as parameter-file overrides written to a temp params copy.
         for key, val in (("RMin", r_min), ("RMax", r_max), ("RBinSize", r_bin_size),
@@ -4913,6 +4919,7 @@ async def midas_integrate_2d_to_1d(
 
         print(f"\n  $ {' '.join(cmd)}", file=sys.stderr)
 
+        _run_t0 = time.time()
         result = subprocess.run(cmd, cwd=str(image_path.parent),
                                 capture_output=True, text=True,
                                 timeout=600, env=get_midas_env())
@@ -4961,7 +4968,16 @@ async def midas_integrate_2d_to_1d(
         lineout_rows = _lineout_data_rows(lineout[0]) if lineout else 0
         produced = bool(lineout or zarr_out)
         empty_lineout = bool(lineout) and lineout_rows == 0
-        if not produced:
+        _fatal = (_integrator_fatal_lines(out_dir, result.stdout, result.stderr, _run_t0)
+                  if (empty_lineout or not produced) else [])
+        if _fatal:
+            status = "error"
+            message = ("integrator stopped early although it exited 0: "
+                       + " | ".join(_fatal[-3:]))
+            if any("TransformationOptions" in l for l in _fatal):
+                message += (" — the parameter file needs a valid ImTransOpt (0, 1 or 2), "
+                            "the same transform the calibration applied")
+        elif not produced:
             status = "incomplete"
             message = ("integrator.py exited 0 but produced no *_lineout.xy / *.zarr.zip "
                        "in result_folder — treat as not integrated")
@@ -6688,7 +6704,7 @@ _FIT_PRODUCT_KEYS = ("ResidualCorrectionMap", "PanelShiftsFile")
 _TEMPLATE_PATH_KEYS = ("MaskFile",)
 
 
-def _merge_refined_params(template_path, paramstest_path, out_path):
+def _merge_refined_params(template_path, paramstest_path, out_path, im_trans=None):
     """Merge the refined geometry onto the full template and write it where every
     downstream consumer already looks.
 
@@ -6743,6 +6759,21 @@ def _merge_refined_params(template_path, paramstest_path, out_path):
                 merged[k] = str(cand)
                 notes.append(f"{k} made absolute against the template folder: {cand}"
                              + ("" if cand.exists() else " (NOT FOUND)"))
+        # The image transform the fit applied at read time belongs to this geometry:
+        # without it the next consumer reads ImTransOpt -1 (unset) and the C
+        # integrator exits ("TransformationOptions can only be 0, 1, 2"), or a
+        # tool that defaults to 0 integrates a mirrored frame (1-ID-C, Dec 2026:
+        # ImTransOpt 2 passed as an argument, absent from the template and output).
+        codes = [str(int(c)) for c in (im_trans or []) if str(c).strip() != ""]
+        if codes:
+            prev = str(merged.get("ImTransOpt", "")).split()
+            merged["ImTransOpt"] = " ".join(codes)
+            if prev and prev != codes:
+                notes.append(f"ImTransOpt {' '.join(prev)} in the template replaced by "
+                             f"{' '.join(codes)}, the transform the fit applied")
+            elif not prev:
+                notes.append(f"ImTransOpt {' '.join(codes)} written (the transform the "
+                             "fit applied; it was not in the template)")
         write_params(merged, out_path)
         restored = [k for k in ("MaskFile", "MinRingRad", "MaxRingRad", "Width",
                                 "EtaBinSize", "RBinSize")
@@ -6753,6 +6784,57 @@ def _merge_refined_params(template_path, paramstest_path, out_path):
         return str(out_path), notes
     except Exception as e:
         return None, [f"param merge failed: {type(e).__name__}: {e}"]
+
+
+def _transform_for_params(param_path) -> tuple:
+    """ImTransOpt for a calibration parameter file: its own line, else the transform
+    recorded in the calibration manifest written beside it (APEXA_calibration.json,
+    ``im_trans_applied``). Returns (codes, source) or ([], "")."""
+    try:
+        v = _read_param_value(Path(param_path), "ImTransOpt")
+        if v:
+            return str(v).split(), Path(param_path).name
+        man = Path(param_path).parent / "APEXA_calibration.json"
+        if man.is_file():
+            d = json.loads(man.read_text())
+            names = {str(d.get(k) or "") for k in ("refined_param_file",
+                                                    "calibrated_parameters_file")}
+            if str(Path(param_path).expanduser().absolute()) in names or Path(param_path).name in {
+                    Path(n).name for n in names if n}:
+                codes = [str(int(c)) for c in (d.get("im_trans_applied") or [])]
+                if codes:
+                    return codes, f"{man.name} (im_trans_applied)"
+    except Exception:
+        pass
+    return [], ""
+
+
+_INTEGRATOR_FATAL = re.compile(r"(can only be|Exiting\.|Segmentation fault|"
+                               r"Could not|could not|Error|ERROR|Aborted)")
+
+
+def _integrator_fatal_lines(out_dir, stdout: str, stderr: str, since: float) -> list:
+    """Fatal lines from the integrator. integrator.py exits 0 even when its C child
+    gives up, and the child's own words go to stdout/*.csv in the result folder."""
+    lines = []
+    texts = [stdout or "", stderr or ""]
+    try:
+        for f in sorted(Path(out_dir, "stdout").glob("*integrator_*.csv")):
+            if f.stat().st_mtime >= since - 1:
+                texts.append(f.read_text(errors="ignore"))
+    except Exception:
+        pass
+    for t in texts:
+        for ln in t.splitlines():
+            ln = ln.strip()
+            if ln and _INTEGRATOR_FATAL.search(ln) and len(ln) < 300:
+                lines.append(ln)
+    seen, out = set(), []
+    for ln in lines:
+        if ln not in seen:
+            seen.add(ln)
+            out.append(ln)
+    return out
 
 
 def _write_integration_outcome(out_dir, payload: dict,
@@ -7640,7 +7722,8 @@ async def midas_auto_calibrate(
             _pt = _payload.get("paramstest_file")
             if _pt and Path(_pt).exists():
                 _merged_path, _merge_notes = _merge_refined_params(
-                    _tmpl, _pt, _v2_out / "refined_MIDAS_params_v2.txt")
+                    _tmpl, _pt, _v2_out / "refined_MIDAS_params_v2.txt",
+                    im_trans=_payload.get("im_trans_applied"))
 
             _geo = {}
             try:
