@@ -34,6 +34,7 @@ import apexa_pattern_classify as PC
 N_SECTORS = 16
 MIN_SECTORS = 4
 OVERLAP_FACTOR = 1.0     # rings closer than this x (sum of half widths) are measured together
+DOMINANT_SHARE = 0.8     # a shared ring is shown as one phase's when it holds this share
 #: Each phase's ring radii are scaled to the measured rings within +/- this. One
 #: factor covers both a lattice that differs from the CIF (alloying, temperature,
 #: strain) and a sample that is not at the calibrant's distance (thickness, wheel
@@ -45,6 +46,20 @@ SCALE_STEP = 1e-4
 # ── phases with structures ─────────────────────────────────────────────────
 
 def parse_phases(spec: str) -> List[Dict[str, Any]]:
+    """Candidate phases: "name=/path.cif; name:sg:lattice:atoms; ..." or a folder,
+    in which case every *.cif in it is a candidate named by its file stem."""
+    import glob
+    import os
+    sp = (spec or "").strip()
+    if sp and os.path.isdir(os.path.expanduser(sp)):
+        files = sorted(glob.glob(os.path.join(os.path.expanduser(sp), "*.cif")))
+        if not files:
+            raise ValueError(f"no .cif files in {sp}")
+        sp = ";".join(f"{os.path.splitext(os.path.basename(f))[0]}={f}" for f in files)
+    return _parse_phase_list(sp)
+
+
+def _parse_phase_list(spec: str) -> List[Dict[str, Any]]:
     """';'-separated phases. Each is either
 
       name=/path/to/file.cif                         (structure from the CIF), or
@@ -336,15 +351,27 @@ def texture_correlations(rings: Sequence[Dict[str, Any]], min_strength: float = 
     return pairs
 
 
-def _ring_label(m: Dict[str, Any]) -> str:
-    return " + ".join(f"{x['phase']} {''.join(str(i) for i in x['hkl'])}" for x in m["members"]) + \
-        f" ({m['two_theta_deg']:.2f} deg)"
+def _ring_label(m: Dict[str, Any], max_members: int = 2) -> str:
+    """Short ring name: the members holding most of the fitted intensity first, the
+    rest counted (a shared ring of a dense structure can have ten members)."""
+    share = m.get("contributions") or {}
+    mem = sorted(m["members"], key=lambda x: -(share.get(x["phase"]) or 0.0))
+    shown = [f"{x['phase']} {''.join(str(i) for i in x['hkl'])}" for x in mem[:max_members]
+             if (share.get(x["phase"]) or 0.0) >= 0.1 or not share]
+    if not shown:
+        shown = [f"{mem[0]['phase']} {''.join(str(i) for i in mem[0]['hkl'])}"]
+    rest = len(mem) - len(shown)
+    return " + ".join(shown) + (f" +{rest} weak" if rest > 0 else "") + \
+        f" ({m['two_theta_deg']:.2f}°)"
+
+
+def _ring_fwhm(r_px: float, peaks: Sequence[Dict[str, Any]], default_fwhm: float) -> float:
+    near = [p for p in peaks if abs(p["r_px"] - r_px) <= max(3.0, p["fwhm_px"])]
+    return float(near[0]["fwhm_px"]) if near else float(default_fwhm)
 
 
 def _ring_width(r_px: float, peaks: Sequence[Dict[str, Any]], default_fwhm: float) -> float:
-    near = [p for p in peaks if abs(p["r_px"] - r_px) <= max(3.0, p["fwhm_px"])]
-    fwhm = near[0]["fwhm_px"] if near else default_fwhm
-    return max(4.0, 1.5 * fwhm)
+    return max(4.0, 1.5 * _ring_fwhm(r_px, peaks, default_fwhm))
 
 
 def fit_radius_scale(rings_r_R, rr, excess, sig_bin, r_max) -> Dict[str, Any]:
@@ -380,6 +407,162 @@ def fit_radius_scale(rings_r_R, rr, excess, sig_bin, r_max) -> Dict[str, Any]:
 
 
 # ── the fit ────────────────────────────────────────────────────────────────
+
+PATTERN_DR_PX = 0.5      # radial bin of the whole-pattern fit
+PATTERN_SECTORS = 16     # azimuthal sectors fitted separately for the error bar
+PATTERN_REACH = 3.0      # bins within this many sigma of a predicted ring are fitted
+
+
+def _sector_profiles(img, R, eta, valid, r_lo: float, r_hi: float, n_sec: int):
+    """Mean intensity per (radial bin, sector), the pixel count, and the full-ring profile."""
+    sel = valid & (R >= r_lo) & (R < r_hi)
+    nb = int((r_hi - r_lo) / PATTERN_DR_PX) + 1
+    ir = ((R[sel] - r_lo) / PATTERN_DR_PX).astype(int).clip(0, nb - 1)
+    isec = (((eta[sel] + 180.0) % 360.0) / (360.0 / n_sec)).astype(int).clip(0, n_sec - 1)
+    v = img[sel].astype(float)
+    idx = ir * n_sec + isec
+    cnt = np.bincount(idx, minlength=nb * n_sec).reshape(nb, n_sec).astype(float)
+    tot = np.bincount(idx, weights=v, minlength=nb * n_sec).reshape(nb, n_sec)
+    sec = np.where(cnt > 0, tot / np.maximum(cnt, 1), np.nan)
+    c_all = cnt.sum(axis=1)
+    full = np.where(c_all > 0, tot.sum(axis=1) / np.maximum(c_all, 1), np.nan)
+    rc = r_lo + (np.arange(nb) + 0.5) * PATTERN_DR_PX
+    return rc, sec, cnt, full, c_all
+
+
+WIDTH_FACTORS = tuple(round(0.3 * 1.15 ** i, 3) for i in range(14))  # 0.3 .. 1.9
+DETECT_Z = 5.0           # a phase joins the model when its amplitude is this many sigma
+
+
+def _phase_columns(rc, rings_by_phase, n_phases, width_factor: float = 1.0):
+    """Model mean pixel intensity per unit K*v for each phase: every ring of the
+    phase is a Gaussian of its own width at its (scaled) radius, holding power R_hkl
+    spread around its circumference 2*pi*r0."""
+    A = np.zeros((len(rc), n_phases))
+    near = np.zeros(len(rc), bool)
+    for pi in range(n_phases):
+        for rg in rings_by_phase.get(pi, []):
+            sig = max(rg.get("fwhm_px", rg["half_width_px"] / 1.5) / 2.3548 * width_factor, 0.5)
+            g = np.exp(-0.5 * ((rc - rg["r_px"]) / sig) ** 2) / (sig * math.sqrt(2 * math.pi))
+            A[:, pi] += rg["R"] / (2 * math.pi * rg["r_px"]) * g
+            near |= np.abs(rc - rg["r_px"]) <= PATTERN_REACH * sig
+    return A, near
+
+
+def _fit_profile(A, y, w, use):
+    ok = use & np.isfinite(y) & (w > 0)
+    if ok.sum() < A.shape[1] + 3:
+        return None, None
+    Aw = A[ok] * w[ok, None]
+    keep = np.abs(Aw).sum(axis=0) > 0
+    x = np.zeros(A.shape[1])
+    if keep.any():
+        x[keep] = _nnls(Aw[:, keep], y[ok] * w[ok])
+    resid = (A[ok] @ x - y[ok]) * w[ok]
+    dof = max(int(ok.sum()) - int(np.sum(x > 0)), 1)
+    return x, float(np.sum(resid ** 2) / dof)
+
+
+def _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, cols):
+    """Fit the full ring and each sector with the phases in ``cols``. Returns
+    (x, sigma, chi2r, n_sectors), x and sigma over all phases (0 outside cols).
+    sigma = max(sector scatter / sqrt(n), counting error of the full fit): the
+    scatter carries graininess and texture, the counting error is the floor."""
+    n = A.shape[1]
+    x = np.zeros(n)
+    sig = np.full(n, np.nan)
+    if not cols:
+        return x, sig, float("nan"), 0
+    sub = A[:, cols]
+    xf, chi2r = _fit_profile(sub, y_full, w_full, near)
+    if xf is None:
+        return x, sig, float("nan"), 0
+    x[cols] = xf
+    ok = near & (w_full > 0)
+    try:
+        Aw = sub[ok] * w_full[ok, None]
+        s_fit = np.sqrt(np.clip(np.diag(np.linalg.pinv(Aw.T @ Aw)), 0, None))
+    except Exception:
+        s_fit = np.full(len(cols), np.nan)
+    xs = []
+    for yj, wj in zip(sec_y, sec_w):
+        xj, _ = _fit_profile(sub, yj, wj, near)
+        if xj is not None:
+            xs.append(xj)
+    if len(xs) >= 4:
+        s_sec = np.std(np.array(xs), axis=0, ddof=1) / math.sqrt(len(xs))
+        sig[cols] = np.fmax(s_sec, np.nan_to_num(s_fit))
+    else:
+        sig[cols] = s_fit * math.sqrt(max(chi2r, 1.0))
+    return x, sig, chi2r, len(xs)
+
+
+def _whole_pattern(img, R, eta, valid, rings, by_phase, n_phases, sigma_px, r_max):
+    """Phase identification and amounts from the full-azimuth radial profile.
+
+    Phase by phase (J. Almer's loop): start from no phase; at each step add the
+    candidate whose amplitude is most significant when fitted with the phases
+    already chosen; stop when none reaches DETECT_Z sigma. The order is the phase
+    ID. A candidate never chosen gets an upper limit from a fit with it added."""
+    out = {"x": np.zeros(n_phases), "sigma": np.full(n_phases, np.nan), "chi2r": float("nan"),
+           "width_factor": None, "sector_fits": 0, "order": [], "z_at_entry": {}}
+    if not rings:
+        return out
+    r_lo = max(1.0, min(rg["r_px"] for rg in rings) - 20)
+    r_hi = min(r_max, max(rg["r_px"] for rg in rings) + 20)
+    rc, sec_prof, sec_cnt, full_prof, full_cnt = _sector_profiles(
+        img, R, eta, valid, r_lo, r_hi, PATTERN_SECTORS)
+    win = int(PC.SHARP_WINDOW / PATTERN_DR_PX) | 1
+    y_full = full_prof - PC._runmed(full_prof, win)
+    w_full = np.where(full_cnt >= PC.MIN_BIN_PIXELS / 4, np.sqrt(full_cnt) / max(sigma_px, 1e-12), 0.0)
+    _, near = _phase_columns(rc, by_phase, n_phases, max(WIDTH_FACTORS))
+    sec_y, sec_w = [], []
+    for j in range(PATTERN_SECTORS):
+        wj = np.where(sec_cnt[:, j] >= 3, np.sqrt(sec_cnt[:, j]) / max(sigma_px, 1e-12), 0.0)
+        if np.mean(wj[near] > 0) < 0.7:              # sector mostly off the detector
+            continue
+        sec_y.append(sec_prof[:, j] - PC._runmed(sec_prof[:, j], win))
+        sec_w.append(wj)
+    # common peak-width factor: best full-ring fit with every candidate in
+    allc = list(range(n_phases))
+    best = None
+    for wf in WIDTH_FACTORS:
+        Aw_, _ = _phase_columns(rc, by_phase, n_phases, wf)
+        xw, cw = _fit_profile(Aw_, y_full, w_full, near)
+        if xw is not None and (best is None or cw < best[1]):
+            best = (wf, cw, Aw_)
+    if best is None:
+        return out
+    wf, _, A = best
+    out["width_factor"] = wf
+    chosen: List[int] = []
+    while True:
+        cand = []
+        for c in allc:
+            if c in chosen or not np.any(A[:, c]):
+                continue
+            xc, sc, _, _ = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen + [c])
+            z = xc[c] / sc[c] if sc[c] and np.isfinite(sc[c]) and sc[c] > 0 else 0.0
+            cand.append((z, c))
+        if not cand:
+            break
+        z, c = max(cand)
+        if z < DETECT_Z:
+            break
+        chosen.append(c)
+        out["z_at_entry"][c] = float(z)
+    out["order"] = chosen
+    x, sig, chi2r, nsec = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen)
+    for c in allc:
+        if c not in chosen and np.any(A[:, c]):
+            xc, sc, _, _ = _fit_with_sectors(A, y_full, w_full, sec_y, sec_w, near, chosen + [c])
+            x[c], sig[c] = 0.0, sc[c]
+            out.setdefault("trial", {})[c] = float(xc[c])
+    out.update(x=x, sigma=sig, chi2r=chi2r, sector_fits=nsec,
+               profile={"r_px": rc, "y": y_full, "fitted": near & (w_full > 0),
+                        "components": A * x[None, :]})
+    return out
+
 
 def _nnls(A: np.ndarray, b: np.ndarray) -> np.ndarray:
     try:
@@ -418,6 +601,19 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         s["radius_scale"] = fit_radius_scale(
             [(r_of(rg["two_theta_deg"]), rg["R"]) for rg in s["rings"]], rr, excess,
             sigma_px / np.sqrt(np.maximum(cnt, 1)), r_max)
+    # A phase too faint to fit its own scale borrows the best-fitted phase's: a
+    # sample off the calibrant's distance (thickness, wheel position) moves every
+    # phase's rings by the same factor, and the narrow model peaks of the whole-
+    # pattern fit would otherwise miss a faint phase's rings entirely.
+    fitted = [s for s in strengths if s["radius_scale"].get("fitted")]
+    if fitted:
+        ref = max(fitted, key=lambda s: s["radius_scale"]["score_best"] - s["radius_scale"]["score_median"])
+        for s in strengths:
+            if not s["radius_scale"].get("fitted"):
+                s["radius_scale"] = dict(s["radius_scale"], scale=ref["radius_scale"]["scale"],
+                                         borrowed_from=ref["name"],
+                                         note=f"too faint to fit its own; uses {ref['name']}'s "
+                                              "(a common distance offset)")
 
     # every predicted ring, then groups of rings too close to measure apart
     rings = []
@@ -428,7 +624,8 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             if r0 > r_max - 3:
                 continue
             rings.append(dict(rg, phase=s["name"], phase_index=pi, r_px=r0,
-                              half_width_px=_ring_width(r0, peaks, default_fwhm)))
+                              half_width_px=_ring_width(r0, peaks, default_fwhm),
+                              fwhm_px=min(_ring_fwhm(r0, peaks, default_fwhm), 3 * default_fwhm)))
     rings.sort(key=lambda x: x["r_px"])
     groups: List[List[Dict[str, Any]]] = []
     for rg in rings:
@@ -454,32 +651,37 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
         m["phases"] = sorted({x["phase"] for x in g})
         measured.append(m)
 
-    # joint non-negative fit: P_group = sum_a x_a R_a,group, weighted by 1/sigma
+    # Whole-pattern fit: the radial profile is the sum over phases of K*v_a times
+    # the phase's ring pattern (positions from the structure and the fitted radius
+    # scale, relative powers R_hkl, widths from the measured peaks). Overlapping
+    # rings are separated by their shape and by each phase's other rings, never by
+    # grouping. The full-ring fit gives the value; 16 sectors fitted on their own
+    # give the error bar, so graininess and texture widen it.
     names = [s["name"] for s in strengths]
+    by_phase: Dict[int, List[Dict[str, Any]]] = {}
+    for rg in rings:
+        by_phase.setdefault(rg["phase_index"], []).append(rg)
     use = [m for m in measured if m.get("power") is not None and m["sigma"] and m["sigma"] > 0]
-    A = np.array([[sum(x["R"] for x in m["members"] if x["phase"] == n) for n in names]
-                  for m in use]) if use else np.zeros((0, len(names)))
-    b = np.array([m["power"] for m in use])
-    w = np.array([1.0 / m["sigma"] for m in use])
-    x = _nnls(A * w[:, None], b * w) if len(use) else np.zeros(len(names))
-    # uncertainties from the weighted normal matrix, inflated by the fit's reduced
-    # chi^2 when the rings disagree more than their error bars allow
-    dof = max(len(use) - int(np.sum(x > 0)), 1)
-    resid = (A @ x - b) * w if len(use) else np.zeros(0)
-    chi2r = float(np.sum(resid ** 2) / dof) if len(use) else float("nan")
-    try:
-        cov = np.linalg.pinv((A * w[:, None]).T @ (A * w[:, None]))
-        sx = np.sqrt(np.clip(np.diag(cov), 0, None)) * math.sqrt(max(chi2r, 1.0))
-    except Exception:
-        sx = np.full(len(names), float("nan"))
+    wp = _whole_pattern(img, R, eta, valid, rings, by_phase, len(names), sigma_px, r_max)
+    x, sx, chi2r, width_factor, xs = wp["x"], wp["sigma"], wp["chi2r"], wp["width_factor"], wp["sector_fits"]
+    phase_order = [names[i] for i in wp["order"]]
     total = float(np.sum(x))
+    # each measured ring group's dominant phase, from the fitted amounts
+    for m in measured:
+        contrib = {}
+        for mb in m["members"]:
+            contrib[mb["phase"]] = contrib.get(mb["phase"], 0.0) + x[names.index(mb["phase"])] * mb["R"]
+        tot_c = sum(contrib.values())
+        m["contributions"] = {k: (v / tot_c if tot_c > 0 else None) for k, v in contrib.items()}
+        dom = max(contrib, key=contrib.get) if tot_c > 0 else None
+        m["dominant_phase"] = dom if dom and contrib[dom] >= DOMINANT_SHARE * tot_c else None
 
     phase_out = []
     for i, s in enumerate(strengths):
-        own = [m for m in use if m["phases"] == [s["name"]]]
+        own = [m for m in use if m["phases"] == [s["name"]] or m.get("dominant_phase") == s["name"]]
         per_ring = []
         for m in own:
-            Rg = sum(xx["R"] for xx in m["members"])
+            Rg = sum(xx["R"] for xx in m["members"] if xx["phase"] == s["name"])
             per_ring.append({"hkl": [xx["hkl"] for xx in m["members"]],
                              "two_theta_deg": m["two_theta_deg"], "power": m["power"],
                              "sigma": m["sigma"], "R": Rg, "k_v": m["power"] / Rg,
@@ -489,21 +691,27 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
                              "texture_strength": (m.get("texture") or {}).get("texture_strength"),
                              "friedel_corr": (m.get("texture") or {}).get("friedel_corr"),
                              "maxima_eta_deg": (m.get("texture") or {}).get("maxima_eta_deg")})
-        detected = bool(x[i] > 2 * sx[i]) if math.isfinite(sx[i]) else bool(x[i] > 0)
+        detected = s["name"] in phase_order
         frac = x[i] / total if total > 0 else None
         frac_sig = sx[i] / total if total > 0 and math.isfinite(sx[i]) else None
         entry = {"name": s["name"], "k_v": float(x[i]), "k_v_sigma": float(sx[i]),
                  "volume_fraction": frac, "volume_fraction_sigma": frac_sig,
                  "detected": detected, "rings_measured_alone": len(own),
+                 "sector_fits": int(xs),
                  "rings_shared": sum(1 for m in use if s["name"] in m["phases"] and len(m["phases"]) > 1),
                  "per_ring": per_ring, "density_g_cm3": s["density_g_cm3"],
                  "cell_volume_A3": s["cell_volume_A3"], "debye_waller": s["debye_waller"],
                  "radius_scale": s["radius_scale"]}
         entry["ring_ratios"] = ring_ratios(per_ring)
-        entry["texture"] = _phase_texture([m for m in use if s["name"] in m["phases"]
-                                           and m["power"] > 3 * m["sigma"]], s["name"])
+        entry["texture"] = _phase_texture([m for m in own if m["power"] > 3 * m["sigma"]], s["name"])
+        entry["phase_id"] = (phase_order.index(s["name"]) + 1) if detected else None
+        trial = (wp.get("trial") or {}).get(i, 0.0)
         if not detected and total > 0 and math.isfinite(sx[i]):
-            entry["volume_fraction_upper_3sigma"] = float((x[i] + 3 * sx[i]) / (total + 3 * sx[i]))
+            ub = max(trial, 0.0) + 3 * sx[i]
+            entry["volume_fraction_upper_3sigma"] = float(ub / (total + ub))
+        if detected:
+            entry["significance_at_entry"] = wp["z_at_entry"].get(i)
+        entry["texture_index"] = _texture_index(own)
         if len(per_ring) >= 2:
             kv = np.array([p["k_v"] for p in per_ring])
             ks = np.array([p["k_v_sigma"] for p in per_ring])
@@ -548,6 +756,15 @@ def fractions_from_frame(img, R, eta, valid, *, wavelength_A: float, lsd_um: flo
             findings.append(f"{p['name']}: not detected" + (f" (volume fraction < {100 * ub:.2g}% at 3 sigma)"
                                                              if ub is not None else ""))
     return {"phases": phase_out, "rings": measured, "fit_chi2_reduced": chi2r,
+            "method": "whole-pattern fit of the radial profile (one amplitude per phase, "
+                      "ring powers fixed by the structure); error bar from 16 sector fits",
+            "peak_width_factor": width_factor,
+            "phase_ids": phase_order,
+            "_profile": (dict(wp["profile"], tth_deg=np.degrees(np.arctan(wp["profile"]["r_px"] * px_um / lsd_um)),
+                              names=names,
+                              ring_tth={n: [rg["two_theta_deg"] for rg in rings if rg["phase"] == n]
+                                        for n in names})
+                         if wp.get("profile") else None),
             "texture_correlations": pairs,
             "pixel_noise": sigma_px, "two_theta_max_deg": tth_max,
             "assumptions": [
@@ -618,40 +835,210 @@ def write_azimuthal_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> 
         matplotlib.rcParams["svg.fonttype"] = "none"
         matplotlib.rcParams["pdf.fonttype"] = 42
         import matplotlib.pyplot as plt
-        phases = [p["name"] for p in res.get("phases", []) if p.get("detected")]
-        phases = [n for n in phases if any(m["phases"] == [n] for m in rings)]
-        shared = [m for m in rings if len(m["phases"]) > 1]
-        panels = phases + (["shared rings"] if shared else [])
+        owner = {id(m): (m["phases"][0] if len(m["phases"]) == 1 else m.get("dominant_phase"))
+                 for m in rings}
+        phases = [p["name"] for p in res.get("phases", [])
+                  if any(owner[id(m)] == p["name"] for m in rings)]
+        shared = [m for m in rings if owner[id(m)] is None]
+        panels = phases + (["mixed rings (no phase holds 80%)"] if shared else [])
         if not panels:
             return out
-        fig, axes = plt.subplots(len(panels), 1, figsize=(7.0, 2.1 * len(panels) + 0.6),
+        fig, axes = plt.subplots(len(panels), 1, figsize=(7.5, 2.6 * len(panels) + 0.5),
                                  sharex=True, squeeze=False)
         for ax, name in zip(axes[:, 0], panels):
-            sel = shared if name == "shared rings" else [m for m in rings if m["phases"] == [name]]
-            for m in sorted(sel, key=lambda x: x["two_theta_deg"])[:6]:
+            sel = shared if name.startswith("mixed") else [m for m in rings if owner[id(m)] == name]
+            sel = sorted(sel, key=lambda x: -x["power"])[:4]          # the strongest rings
+            for m in sorted(sel, key=lambda x: x["two_theta_deg"]):
                 t = m["texture"]
                 y = [float("nan") if v is None else v for v in t["profile"]]
-                line, = ax.plot(centres, y, lw=0.9, label=f"{_ring_label(m)} · {t['texture_class']}")
+                line, = ax.plot(centres, y, lw=0.9, label=f"{_ring_label(m)}\n  {t['texture_class']}")
                 ax.plot(centres, t["smooth_profile"], lw=0.6, ls="--", color=line.get_color())
             ax.axhline(1.0, color="0.6", lw=0.5)
             ax.set_ylabel("I / ring mean")
             ax.set_title(name, loc="left", fontsize=9)
-            ax.legend(fontsize=6.5, frameon=False, loc="upper right")
+            ax.legend(fontsize=7, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0),
+                      borderaxespad=0)
         axes[-1, 0].set_xlabel("azimuth η (deg)")
         axes[-1, 0].set_xlim(-180, 180)
         axes[-1, 0].set_xticks(range(-180, 181, 45))
         if title:
             fig.suptitle(title, fontsize=9)
-        fig.tight_layout()
         base = os.path.join(fdir, "azimuthal_profiles")
-        fig.savefig(base + ".pdf")
-        fig.savefig(base + ".png", dpi=300)
-        fig.savefig(base + ".svg", format="svg")
+        fig.savefig(base + ".pdf", bbox_inches="tight")
+        fig.savefig(base + ".png", dpi=300, bbox_inches="tight")
+        fig.savefig(base + ".svg", format="svg", bbox_inches="tight")
         plt.close(fig)
         out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
     except Exception as exc:
         out["figure_error"] = f"{type(exc).__name__}: {exc}"
     return out
+
+
+def _texture_index(rings) -> Optional[float]:
+    """J. Almer's texture index for a phase: max/min of the smoothed intensity
+    around its strongest measurable ring (1 = random powder)."""
+    best = None
+    for m in rings:
+        t = m.get("texture") or {}
+        if t.get("smooth_max_over_min") and (best is None or m["power"] > best["power"]):
+            best = m
+    return float(best["texture"]["smooth_max_over_min"]) if best else None
+
+
+def write_fit_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> Dict[str, Any]:
+    """The whole-pattern fit as data (radial_fit.csv) and as a figure: measured
+    full-ring profile (background removed) against the model, each phase's part in
+    its own colour, plus a zoom that shows the minor phases. PDF, PNG and SVG."""
+    import csv
+    import os
+    pr = res.get("_profile")
+    if not pr:
+        return {}
+    os.makedirs(fdir, exist_ok=True)
+    names = pr["names"]
+    comp = np.asarray(pr["components"])
+    model = comp.sum(axis=1)
+    csv_path = os.path.join(fdir, "radial_fit.csv")
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["r_px", "two_theta_deg", "measured_minus_background", "model_total", "fitted_bin"]
+                   + [f"model_{n}" for n in names])
+        for i in range(len(pr["r_px"])):
+            w.writerow([round(float(pr["r_px"][i]), 3), round(float(pr["tth_deg"][i]), 5),
+                        float(pr["y"][i]) if np.isfinite(pr["y"][i]) else "", float(model[i]),
+                        int(bool(pr["fitted"][i]))] + [float(c) for c in comp[i]])
+    out = {"csv": csv_path}
+    try:
+        import logging
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
+        import matplotlib
+        matplotlib.use("Agg")
+        matplotlib.rcParams["svg.fonttype"] = "none"
+        matplotlib.rcParams["pdf.fonttype"] = 42
+        import matplotlib.pyplot as plt
+        t = np.asarray(pr["tth_deg"])
+        y = np.asarray(pr["y"], dtype=float)
+        ids = {p["name"]: p.get("phase_id") for p in res.get("phases", [])}
+        shown = [i for i, n in enumerate(names) if np.any(comp[:, i] > 0)]
+        fig, (a1, a2) = plt.subplots(2, 1, figsize=(9.0, 6.4), sharex=True,
+                                     gridspec_kw={"height_ratios": [1.3, 1.0]})
+        colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+        for ax, zoom in ((a1, False), (a2, True)):
+            ax.plot(t, y, color="0.15", lw=0.6, label="measured (background removed)")
+            ax.plot(t, model, color="#c0392b", lw=0.7, alpha=0.8, label="model, all phases")
+            for k, i in enumerate(shown):
+                ax.fill_between(t, 0, comp[:, i], color=colors[k % len(colors)], alpha=0.35,
+                                lw=0, label=f"{names[i]} (phase {ids.get(names[i])})")
+            if zoom:
+                minor = [comp[:, i].max() for i in shown]
+                top = sorted(minor)[-2] if len(minor) >= 2 else (minor[0] if minor else 1.0)
+                ax.set_ylim(-0.3 * top, 3.0 * top if top > 0 else 1.0)
+                ax.set_title("zoom on the minor phases", loc="left", fontsize=8.5)
+            ax.set_ylabel("intensity (counts/px)")
+        for k, i in enumerate(shown):
+            for tt in pr["ring_tth"].get(names[i], []):
+                a2.axvline(tt, ymin=0, ymax=0.06, color=colors[k % len(colors)], lw=0.8)
+        a1.legend(fontsize=7, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+        a2.set_xlabel("2θ (deg)")
+        if title:
+            a1.set_title(title, loc="left", fontsize=9)
+        base = os.path.join(fdir, "radial_fit")
+        for ext, kw in (("pdf", {}), ("png", {"dpi": 300}), ("svg", {"format": "svg"})):
+            fig.savefig(f"{base}.{ext}", bbox_inches="tight", **kw)
+        plt.close(fig)
+        out.update(figure_png=base + ".png", figure_pdf=base + ".pdf", figure_svg=base + ".svg")
+    except Exception as exc:
+        out["figure_error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
+def write_html_report(per_file: Sequence[Dict[str, Any]], out_dir: str) -> Optional[str]:
+    """One self-contained HTML page for the batch: a summary table and, per file,
+    the whole-pattern fit and the I-vs-azimuth figures (PNGs inlined, so the page
+    works offline and can be mailed)."""
+    import base64
+    import html
+    import os
+    from datetime import datetime
+
+    def img(path):
+        try:
+            with open(path, "rb") as fh:
+                return "data:image/png;base64," + base64.b64encode(fh.read()).decode()
+        except Exception:
+            return None
+
+    def pct(v):
+        return "—" if v is None else f"{100 * v:.2f}"
+
+    rows, sections = [], []
+    for r in per_file:
+        name = os.path.basename(r.get("image_file", "?"))
+        if r.get("status") == "error":
+            rows.append(f"<tr><td>{html.escape(name)}</td><td colspan='6' class='bad'>"
+                        f"{html.escape(r.get('error', ''))}</td></tr>")
+            continue
+        phases = sorted(r.get("phases", []), key=lambda p: (p.get("phase_id") or 99, p["name"]))
+        for j, p in enumerate(phases):
+            if p.get("detected"):
+                vf = f"{pct(p.get('volume_fraction'))} ± {pct(p.get('volume_fraction_sigma'))}"
+            else:
+                ub = p.get("volume_fraction_upper_3sigma")
+                vf = f"&lt; {pct(ub)} (3σ)" if ub is not None else "not detected"
+            ti = p.get("texture_index")
+            rr = ", ".join(f"{q['I1']}/{q['I2']} {q['measured_over_random']:.2f}"
+                           for q in (p.get("ring_ratios") or [])[:2]) or "—"
+            rows.append("<tr%s><td>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td>"
+                        "<td class='num'>%s</td><td>%s</td><td>%s</td></tr>" % (
+                            " class='first'" if j == 0 else "",
+                            html.escape(name) if j == 0 else "", html.escape(p["name"]),
+                            p.get("phase_id") or "—", vf,
+                            "—" if ti is None else f"{ti:.2f}",
+                            html.escape((p.get("texture") or {}).get("summary") or "—"), rr))
+        figs = []
+        for key, cap in (("fit_outputs", "Whole-pattern fit (full 360° integration)"),
+                         ("azimuthal_outputs", "Intensity vs azimuth, strongest rings of each phase")):
+            src = img(((r.get(key) or {}).get("figure_png")) or "")
+            if src:
+                figs.append(f"<figure><img src='{src}' alt='{html.escape(cap)}'>"
+                            f"<figcaption>{html.escape(cap)}</figcaption></figure>")
+        finds = "".join(f"<li>{html.escape(f)}</li>" for f in r.get("findings", []))
+        sections.append(
+            f"<section><h2>{html.escape(name)}</h2>"
+            f"<p class='meta'>dark: {html.escape(str(r.get('dark')))} · geometry: "
+            f"{html.escape(str(r.get('geometry', ''))[:160])} · phase IDs: "
+            f"{html.escape(', '.join(r.get('phase_ids') or []) or 'none')}</p>"
+            + "".join(figs) + (f"<ul class='finds'>{finds}</ul>" if finds else "") + "</section>")
+    assumptions = (per_file[0].get("assumptions") if per_file else None) or []
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase fractions</title><style>
+:root{{--bg:#fbfbf9;--fg:#1d2125;--muted:#5d6670;--line:#d9dcd6;--accent:#2f6f8f;--bad:#a33}}
+@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{--bg:#15181b;--fg:#e6e8ea;--muted:#9aa3ab;--line:#30363c;--accent:#7fb8d4;--bad:#e88}}}}
+:root[data-theme="dark"]{{--bg:#15181b;--fg:#e6e8ea;--muted:#9aa3ab;--line:#30363c;--accent:#7fb8d4;--bad:#e88}}
+body{{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;margin:0 auto;max-width:1100px;padding:24px 16px}}
+h1{{font-size:22px;margin:0 0 4px}} h2{{font-size:17px;margin:32px 0 6px;color:var(--accent)}}
+.meta{{color:var(--muted);font-size:13px}} .wrap{{overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}}
+th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}} th{{color:var(--muted);font-weight:600}}
+tr.first td{{border-top:2px solid var(--line)}} td.num{{text-align:right}} .bad{{color:var(--bad)}}
+figure{{margin:14px 0;background:#fff;padding:8px;border-radius:4px}} figure img{{max-width:100%;height:auto;display:block}}
+figcaption{{color:#555;font-size:12.5px;margin-top:4px}} .finds{{font-size:13.5px}}
+</style></head><body>
+<h1>Phase fractions</h1>
+<p class="meta">{len(per_file)} file(s) · written {datetime.now().strftime('%Y-%m-%d %H:%M')} ·
+fractions from a whole-pattern fit of the full 360° integration, error bars from 16 azimuthal sectors ·
+texture index = max/min of the smoothed intensity around the phase's strongest ring (1 = random)</p>
+<div class="wrap"><table><thead><tr><th>file</th><th>phase</th><th>ID</th><th>volume %</th>
+<th>texture index</th><th>class</th><th>I1/I2 vs random</th></tr></thead><tbody>
+{''.join(rows)}</tbody></table></div>
+{''.join(sections)}
+<h2>Assumptions</h2><ul class="finds">{''.join(f'<li>{html.escape(a)}</li>' for a in assumptions)}</ul>
+</body></html>"""
+    path = os.path.join(out_dir, "phase_fractions_report.html")
+    with open(path, "w") as fh:
+        fh.write(page)
+    return path
 
 
 def _phase_texture(rings: Sequence[Dict[str, Any]], name: str) -> Dict[str, Any]:
@@ -715,14 +1102,18 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
                        wavelength_A=fr["wavelength_A"])
             PC.cleanup_frame(fr, fdir)
             res["azimuthal_outputs"] = write_azimuthal_outputs(res, fdir, title=os.path.basename(f))
+            res["fit_outputs"] = write_fit_outputs(res, fdir, title=os.path.basename(f))
         except Exception as exc:
             res = {"image_file": f, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        res.pop("_profile", None)
         with open(os.path.join(fdir if os.path.isdir(fdir) else out_dir,
                                "phase_fractions.json"), "w") as fh:
             json.dump(res, fh, indent=2, default=float)
         per_file.append(res)
         for p in res.get("phases", []):
             rows.append({"file": os.path.basename(f), "phase": p["name"],
+                         "phase_id": p.get("phase_id"),
+                         "texture_index": p.get("texture_index"),
                          "volume_fraction": p["volume_fraction"],
                          "volume_fraction_sigma": p["volume_fraction_sigma"],
                          "weight_fraction": p["weight_fraction"], "detected": p["detected"],
@@ -737,4 +1128,9 @@ def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, p
             wr = csv.DictWriter(fh, fieldnames=list(rows[0]))
             wr.writeheader()
             wr.writerows(rows)
-    return {"files": per_file, "table": table if rows else None, "rows": rows}
+    try:
+        report = write_html_report(per_file, out_dir)
+    except Exception as exc:
+        report = None
+        per_file and per_file[0].setdefault("findings", []).append(f"report not written: {exc}")
+    return {"files": per_file, "table": table if rows else None, "rows": rows, "report": report}

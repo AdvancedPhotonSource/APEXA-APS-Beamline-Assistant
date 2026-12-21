@@ -110,3 +110,39 @@ def test_a_lattice_off_the_cif_is_aligned_before_integrating():
     assert got["Ni"]["radius_scale"]["scale"] == pytest.approx(1 / 1.01, abs=1.5e-3)
     assert got["Ni"]["volume_fraction"] == pytest.approx(0.97, abs=0.01)
     assert got["TiN"]["volume_fraction"] == pytest.approx(0.03, abs=0.01)
+
+
+def test_phases_are_identified_one_by_one_strongest_first():
+    """J. Almer's loop: phase 1 is the main phase, phase 2 the precipitate, and a
+    candidate that is not there gets no phase ID."""
+    nbc = "NbC:225:4.469:Nb 0 0 0, C 0.5 0.5 0.5"
+    img, R, eta = _frame(NI + ";" + TIN, [0.95, 0.05])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=F.parse_phases(f"{NI};{TIN};{nbc}"))
+    got = {p["name"]: p for p in res["phases"]}
+    assert res["phase_ids"][:2] == ["Ni", "TiN"]
+    assert got["Ni"]["phase_id"] == 1 and got["TiN"]["phase_id"] == 2
+    assert got["NbC"]["phase_id"] is None and not got["NbC"]["detected"]
+
+
+def test_candidates_can_be_a_folder_of_cifs(tmp_path):
+    (tmp_path / "a.cif").write_text("x")
+    (tmp_path / "b.cif").write_text("x")
+    names = [p["name"] for p in F.parse_phases(str(tmp_path))]
+    assert names == ["a", "b"]
+
+
+def test_fit_figure_csv_and_html_report(tmp_path):
+    img, R, eta = _frame(NI + ";" + TIN, [0.95, 0.05])
+    res = F.fractions_from_frame(img, R, eta, np.ones_like(img, bool), wavelength_A=WL,
+                                 lsd_um=LSD, px_um=PX, phases=F.parse_phases(NI + ";" + TIN))
+    res["image_file"] = "sample1.h5"
+    out = F.write_fit_outputs(res, str(tmp_path / "s1"), "sample1")
+    assert "figure_error" not in out
+    for ext in ("pdf", "png", "svg", "csv"):
+        assert (tmp_path / "s1" / f"radial_fit.{ext}").stat().st_size > 0
+    res["fit_outputs"] = out
+    res.pop("_profile")
+    page = F.write_html_report([res], str(tmp_path))
+    text = open(page).read()
+    assert "data:image/png;base64," in text and "Ni" in text and "TiN" in text

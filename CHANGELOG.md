@@ -40,6 +40,19 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 - `estimate_phase_fractions` takes the dark stored inside each image file (`dark_location`, default
   `auto` = exchange/data_dark or exchange/dark when present) and reports which dark it used. Frame
   loading takes ImTransOpt from the calibration manifest when the parameter file lacks it.
+- Fractions now come from a whole-pattern fit of the full 360° radial profile: one amplitude per
+  phase, ring powers fixed by the structure, a common peak width fitted, and an error bar from 16
+  azimuthal sectors. Rings that overlap are separated by shape and by each phase's other rings, not
+  by grouping. Before, a dense structure (Cr23C6) chained every ring into shared groups, and the
+  main Fe phase came out 98 ± 67%, "not detected".
+- Phase ID (J. Almer): phases enter the model one at a time, the most significant first, and only
+  while a candidate reaches 5σ. The order is the phase ID; a candidate that never enters gets a 3σ
+  upper limit. Candidates can be a folder of CIFs. A phase too faint to fit its own ring-radius
+  scale uses the strongest phase's scale (a common distance offset).
+- Texture index per phase = max/min of the smoothed intensity around its strongest ring.
+- One HTML report per batch (`phase_fractions_report.html`, offline): a table of phase IDs, fractions,
+  texture index, class and I1/I2, plus for each file the whole-pattern fit figure
+  (`radial_fit.*` + CSV) and the I-vs-azimuth figure, now readable.
 
 ### BCDI: multi-start runs without GA are summarized and compared (20 Dec 2026)
 - cohere writes each start of a no-GA multi-start run to `results_phasing/<n>/`. `run_bcdi`

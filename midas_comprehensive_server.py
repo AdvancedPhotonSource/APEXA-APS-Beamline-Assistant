@@ -10836,11 +10836,13 @@ async def estimate_phase_fractions(
                 "file": r["image_file"], "geometry": r.get("geometry"), "dark": r.get("dark"),
                 "fit_chi2_reduced": r.get("fit_chi2_reduced"), "findings": r.get("findings"),
                 "azimuthal_profiles": r.get("azimuthal_outputs"),
+                "whole_pattern_fit": r.get("fit_outputs"),
+                "phase_ids": r.get("phase_ids"),
                 "texture_pattern_matches_across_phases": [
                     pr for pr in (r.get("texture_correlations") or [])
                     if not pr["same_phase"] and pr["corr"] >= 0.8],
                 "phases": [{k: p.get(k) for k in (
-                    "name", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
+                    "name", "phase_id", "texture_index", "volume_fraction", "volume_fraction_sigma", "weight_fraction",
                     "detected", "volume_fraction_upper_3sigma", "rings_measured_alone",
                     "rings_shared", "ring_agreement_chi2_reduced", "ring_spread_relative",
                     "debye_waller")} | {
@@ -10859,6 +10861,7 @@ async def estimate_phase_fractions(
         return format_result({"tool": "estimate_phase_fractions",
                               "status": "success" if not n_err else ("warning" if n_err < len(out_files) else "error"),
                               "files": out_files, "table": res.get("table"),
+                              "report": res.get("report"),
                               "assumptions": (res["files"][0].get("assumptions") if res["files"] else None),
                               "note": "Present one table: file x phase (volume fraction +/- sigma, or "
                                       "the upper limit when not detected) and its texture class, "
