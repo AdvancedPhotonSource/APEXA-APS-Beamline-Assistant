@@ -907,6 +907,82 @@ async def map_bcdi_reflections(scans: List[Any], grains_csv: str, grain_id: int,
 
 
 @mcp.tool()
+async def prepare_bcdi_multipeak(scans: List[Any], grains_csv: str, grain_id: int,
+                                 detector_zero: Dict[str, Any], distance_mm: float,
+                                 experiment_dir: str, crop_px: int = 80, final_size: int = 100,
+                                 intensity_threshold: float = 1.0, detector: str = "Lambda",
+                                 overwrite: bool = False) -> str:
+    """Prepare a multi-peak BCDI experiment for one grain: per reflection, the
+    mp_<scan>_<hkl>/geometry file and phasing_data/data.tif that cohere's coupled
+    phasing reads. Run map_bcdi_reflections first and pass only reflections that agree.
+
+    Each scan's target peak is found as in map_bcdi_reflections, indexed on the grain
+    (refused if it is not on a lattice point or has an unpaired cluster beside it),
+    centred on its 3-D maximum, cropped crop_px × crop_px over the frames symmetric
+    about the rocking maximum, dark- and hot-pixel-corrected, thresholded and stored
+    as amplitude. The geometry (rmatrix: the Q step of one voxel along each phasing axis,
+    in cohere's crystal frame, 1/nm) is computed by APEXA from the detector zero, the
+    tower, ω and the FF orientation, with the real detector distance — not by cohere's
+    get_geometry, which this build cannot run for 20-ID multi-peak and which counts DetZ
+    twice. rs/ds voxel sizes are shared by all peaks (ds = 2π/(rs·final_size)).
+
+    Then: setup_bcdi_experiment(..., multipeak=<config_mp returned here, plus the
+    recipe's weight/adapt keys>, peaks_prepared=True) and run_bcdi(steps="reconstruct,postprocess").
+
+    Args:
+        scans: scan files or {scan_file, peak_near_yx?, offset_mm?} as for map_bcdi_reflections.
+        grains_csv, grain_id: the FF grain (orientation + refined lattice).
+        detector_zero, distance_mm: as for map_bcdi_reflections.
+        experiment_dir: the cohere experiment folder; mp_* folders are written here.
+        crop_px: detector crop per peak (pixels). final_size: cohere's phasing cube.
+        intensity_threshold: counts below this are set to zero.
+        overwrite: replace existing mp_* folders (otherwise refuse).
+    """
+    import apexa_bcdi_rsm as RSM
+    exp = Path(experiment_dir).expanduser()
+    msg = _data_guard.check_write_target(str(exp / "mp_x" / "geometry"), what="write multi-peak inputs to")
+    if msg:
+        return fmt({"status": "error", "nothing_was_run": True, "error": msg})
+    old = sorted(p.name for p in exp.glob("mp*")) if exp.is_dir() else []
+    if old and not overwrite:
+        return fmt({"status": "error", "nothing_was_run": True,
+                    "error": f"{exp} already holds {old}; cohere phases every mp* folder it finds. "
+                             "Use a new experiment_dir or overwrite=True."})
+    if old:
+        import shutil
+        for name in old:
+            shutil.rmtree(exp / name)
+    exp.mkdir(parents=True, exist_ok=True)
+    try:
+        r = await asyncio.to_thread(RSM.prepare_peaks, scans, grains_csv, int(grain_id), detector_zero,
+                                    float(distance_mm), exp, crop_px=int(crop_px),
+                                    final_size=int(final_size),
+                                    intensity_threshold=float(intensity_threshold), detector=detector)
+    except Exception as e:  # noqa: BLE001
+        return fmt({"status": "error", "error": f"{type(e).__name__}: {e}"})
+    findings = []
+    for p in r.get("peaks", []):
+        if p.get("status") == "success" and abs(p["rocking_to_g_deg"] - 90) > 2:
+            findings.append(f"{p['label']}: rocking direction {p['rocking_to_g_deg']:.1f}° from g "
+                            "(90° expected) — geometry inconsistent, do not phase")
+        for n in p.get("notes") or []:
+            findings.append(f"{p.get('label')}: {n}")
+    if r.get("status") == "success" and r.get("g_rank", 0) < 3:
+        findings.append(f"the g-vectors span {r['g_rank']} dimension(s): the full displacement "
+                        "needs 3 non-coplanar reflections")
+    r["findings"] = findings
+    if r.get("status") == "success":
+        _log_event(exp, {"event": "prepare_bcdi_multipeak", "grain_id": grain_id,
+                         "peaks": [p.get("peak_dir") for p in r["peaks"] if p.get("peak_dir")],
+                         "rs_voxel_size": r["rs_voxel_size"], "ds_voxel_size_nm": r["ds_voxel_size_nm"],
+                         "crop_px": crop_px, "final_size": final_size,
+                         "geometry": "APEXA (detector zero + FF orientation), not cohere get_geometry"})
+    for p in r.get("peaks", []):
+        p.pop("rmatrix", None)
+    return fmt(r)
+
+
+@mcp.tool()
 async def summarize_bcdi_run(experiment_dir: str) -> str:
     """Summarize a finished BCDI (Bragg coherent diffraction imaging) phase
     retrieval, a cohere reconstruction, from its files: final and minimum

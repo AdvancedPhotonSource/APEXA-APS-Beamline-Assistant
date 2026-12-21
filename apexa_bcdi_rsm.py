@@ -107,7 +107,7 @@ def _scan_meta(scan_file):
 
 def map_reflection(scan_file, grain: Dict[str, Any], zero: Dict[str, Any], distance_mm: float, *,
                    peak_near_yx=None, offset_mm=(0.0, 0.0), half_px: int = 24, frac: float = 0.02,
-                   max_points: int = 4000, label: str = "") -> Dict[str, Any]:
+                   max_points: int = 4000, label: str = "", keep_frames: bool = False) -> Dict[str, Any]:
     """One rocking scan → its reciprocal-space blob in the crystal frame.
 
     The target peak is `peak_near_yx` (file row, col), else the one nearest the pixel a
@@ -127,11 +127,13 @@ def map_reflection(scan_file, grain: Dict[str, Any], zero: Dict[str, Any], dista
         return {**rec, "status": "error", "error": "no detector tower position (DMS/D4_1) in the scan file"}
     lam = 12.398419843320026 / energy
     dk = B.nearest_darks(scan_file)
+    dark = None
     if dk:
         import h5py
         with h5py.File(dk[0], "r") as h:
             d = np.asarray(h[B._first(h, B._H5_FRAMES)][()], np.float32)
-        frames = frames - (d.mean(0) if d.ndim == 3 else d)
+        dark = d.mean(0) if d.ndim == 3 else d
+        frames = frames - dark
         rec["dark"] = dk[0]
     sig = frames.sum(0) - frames.shape[0] * frames.min(0)
     _, cands = B.peak_candidates(sig)
@@ -188,6 +190,8 @@ def map_reflection(scan_file, grain: Dict[str, Any], zero: Dict[str, Any], dista
         "aliens": al["aliens"], "other_clusters": al["kept"],
         "points": dq[keep].astype(np.float32).tolist(), "point_w": (wts[keep] / wts.max()).astype(np.float32).tolist(),
     })
+    if keep_frames:      # for prepare_peaks: the corrected stack, not for JSON
+        rec.update(_frames=frames, _omega=om, _lam=lam, _dark=dark, _tower=tower)
     return rec
 
 
@@ -393,3 +397,150 @@ def summary(m: Dict[str, Any]) -> Dict[str, Any]:
     return {**{k: v for k, v in m.items() if k not in ("reflections", "similarity", "grain")},
             "grain": {k: m["grain"][k] for k in ("grain_id", "lattice", "source")},
             "reflections": [{k: r[k] for k in keep if k in r} for r in m["reflections"]]}
+
+
+# ── multi-peak: per-peak geometry + phasing data for cohere ────────────────
+
+def cohere_b(lattice_nm_deg) -> np.ndarray:
+    """cohere's reciprocal basis (phasing.py Peak): columns b1, b2, b3 in 1/nm with
+    the 2π, from direct vectors a1 ∥ x, a2 in the xy-plane. g_vec = B·hkl."""
+    a, b, c, al, be, ga = lattice_nm_deg
+    al, be, ga = (math.radians(x) for x in (al, be, ga))
+    ca, cb, cg, sg = math.cos(al), math.cos(be), math.cos(ga), math.sin(ga)
+    a1 = a * np.array([1.0, 0, 0])
+    a2 = b * np.array([cg, sg, 0])
+    a3 = c * np.array([cb, (ca - cb * cg) / sg, math.sqrt(2 * ca * cb * cg + sg ** 2 - ca ** 2 - cb ** 2) / sg])
+    V = a1 @ np.cross(a2, a3)
+    return 2 * math.pi * np.stack([np.cross(a2, a3), np.cross(a3, a1), np.cross(a1, a2)], axis=1) / V
+
+
+def _to_cohere(grain) -> np.ndarray:
+    """Matrix taking a MIDAS crystal-frame Q (1/Å, no 2π; a* ∥ x) to cohere's crystal
+    frame (1/nm, with 2π; a ∥ x). Identity·20π for an orthogonal cell."""
+    a, b, c, al, be, ga = grain["lattice"]
+    Bc = cohere_b([a / 10, b / 10, c / 10, al, be, ga])
+    return Bc @ np.linalg.inv(np.asarray(grain["B"]))
+
+
+def peak_rmatrix(zero, tower, row, col, omega_deg, d_omega_deg, distance_mm, lam, grain) -> np.ndarray:
+    """cohere's per-peak `rmatrix`: columns are the Q step (1/nm, 2π, cohere crystal
+    frame) of one voxel along the phasing array's axes, which are (col, row, frame)
+    for a data.tif stored (frame, row, col) — phasing.py moves the tif axes 0→2 then 0→1."""
+    def q(r, c, w):
+        return R_ @ q_crystal(zero, tower, [r], [c], [w], distance_mm, lam, grain["O"])[0]
+    R_ = _to_cohere(grain)
+    cols = [q(row, col + 0.5, omega_deg) - q(row, col - 0.5, omega_deg),
+            q(row + 0.5, col, omega_deg) - q(row - 0.5, col, omega_deg),
+            q(row, col, omega_deg + d_omega_deg / 2) - q(row, col, omega_deg - d_omega_deg / 2)]
+    return np.stack(cols, axis=1)
+
+
+def prepare_peaks(scans: Sequence[Any], grains_csv, grain_id: int, detector_zero, distance_mm: float,
+                  experiment_dir, *, crop_px: int = 80, final_size: int = 100,
+                  intensity_threshold: float = 1.0, detector: str = "Lambda",
+                  half_px: int = 24) -> Dict[str, Any]:
+    """Write cohere's prepared multi-peak inputs: mp_<scan>_<hkl>/geometry and
+    mp_<scan>_<hkl>/phasing_data/data.tif (amplitude, stored (frame, row, col)), one per
+    scan that indexes on this grain. The geometry is APEXA's (the reflection map's
+    conventions, the real detector distance), not cohere's get_geometry."""
+    import tifffile
+    from scipy import ndimage
+    zero, err = B.detector_zero_check(detector_zero, detector)
+    if err:
+        return {"status": "error", "error": err}
+    grain = grain_from_csv(grains_csv, grain_id)
+    exp = Path(experiment_dir)
+    peaks: List[Dict[str, Any]] = []
+    for s in scans:
+        s = {"scan_file": s} if isinstance(s, str) else dict(s)
+        f = str(s["scan_file"])
+        off = s.get("offset_mm")
+        if off is None:
+            m = re.search(r"_D4X_(-?[\d.]+)_D4Y_(-?[\d.]+)", f)
+            off = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
+        try:
+            r = map_reflection(f, grain, zero, distance_mm, peak_near_yx=s.get("peak_near_yx"),
+                               offset_mm=tuple(off), half_px=half_px, keep_frames=True,
+                               label=s.get("label", ""))
+        except Exception as e:  # noqa: BLE001
+            peaks.append({"scan_file": f, "status": "error", "error": f"{type(e).__name__}: {e}"})
+            continue
+        rec = {k: r.get(k) for k in ("scan_file", "label", "status", "error", "hkl", "indexed",
+                                      "peak_yx", "offset_from_lattice_rel", "flags")}
+        if r.get("status") != "success":
+            peaks.append(rec)
+            continue
+        if not r["indexed"] or r["extra_clusters"]:
+            rec.update(status="refused", error=(f"not on a lattice point (hkl {r['hkl_fractional']})"
+                       if not r["indexed"] else f"{r['extra_clusters']} unpaired cluster(s) next to the peak"))
+            peaks.append(rec)
+            continue
+        fr, om, lam, tower = r["_frames"], r["_omega"], r["_lam"], r["_tower"]
+        F, H, W = fr.shape
+        pr, pc = r["peak_yx"]
+        # centre on the smoothed 3-D maximum near the picked peak
+        r0, c0 = max(0, pr - half_px), max(0, pc - half_px)
+        sub = np.clip(fr[:, r0:pr + half_px, c0:pc + half_px], 0, None)
+        kz, ky, kx = np.unravel_index(int(np.argmax(ndimage.gaussian_filter(sub, 1.0))), sub.shape)
+        fz, rr, cc = int(kz), int(ky + r0), int(kx + c0)
+        h = crop_px // 2
+        hf = min(fz, F - 1 - fz)
+        notes = []
+        if hf < 0.25 * F:
+            notes.append(f"rocking maximum at frame {fz} of {F}: the scan cuts the peak off on one side")
+        if rr - h < 0 or cc - h < 0 or rr + h > H or cc + h > W:
+            notes.append("crop reaches the detector edge; padded with zeros")
+        cube = np.zeros((2 * hf + 1, 2 * h, 2 * h), np.float32)
+        rs_, re_, cs_, ce_ = max(0, rr - h), min(H, rr + h), max(0, cc - h), min(W, cc + h)
+        cube[:, rs_ - (rr - h):re_ - (rr - h), cs_ - (cc - h):ce_ - (cc - h)] = fr[fz - hf:fz + hf + 1, rs_:re_, cs_:ce_]
+        bad, _ = B.mask_hot_pixels(cube, None if r["_dark"] is None else
+                                   np.pad(r["_dark"], h)[rr:rr + 2 * h, cc:cc + 2 * h])
+        cube[:, bad] = 0
+        cube = np.where(cube >= intensity_threshold, cube, 0)
+        d_om = float(np.median(np.diff(om)))
+        R = peak_rmatrix(zero, tower, rr, cc, float(om[fz]), d_om, distance_mm, lam, grain)
+        g = cohere_b([x / 10 for x in grain["lattice"][:3]] + list(grain["lattice"][3:])) @ np.asarray(r["hkl"])
+        rock = R[:, 2]
+        rec.update(status="success", centre_frame_row_col=[fz, rr, cc], frames=int(cube.shape[0]),
+                   crop_px=2 * h, rmatrix=R.tolist(), g_vec=g.tolist(),
+                   rocking_to_g_deg=float(math.degrees(math.acos(abs(rock @ g) / (np.linalg.norm(rock) * np.linalg.norm(g))))),
+                   voxel_steps_inv_nm=[float(np.linalg.norm(R[:, i])) for i in range(3)],
+                   max_counts=float(cube.max()), hot_pixels=int(bad.sum()), notes=notes,
+                   _cube=cube, _det=B.lab_position(zero, tower, [rr, cc]))
+        peaks.append(rec)
+        del r
+    ok = [p for p in peaks if p["status"] == "success"]
+    if len(ok) < 2:
+        return {"status": "error", "error": f"{len(ok)} peak(s) usable; multi-peak needs at least 2",
+                "peaks": [{k: v for k, v in p.items() if not k.startswith("_")} for p in peaks]}
+    rs = max(max(p["voxel_steps_inv_nm"]) for p in ok)
+    ds = 2 * math.pi / (rs * final_size)
+    lat = grain["lattice"]
+    lat_nm = [lat[0] / 10, lat[1] / 10, lat[2] / 10, lat[3], lat[4], lat[5]]
+    scans_out, orient = [], []
+    for p in ok:
+        num = B._scan_number(Path(p["scan_file"]).name)
+        hkl = "".join(str(v) for v in p["hkl"])
+        d = exp / f"mp_{num}_{hkl}"
+        (d / "phasing_data").mkdir(parents=True, exist_ok=True)
+        tifffile.imwrite(d / "phasing_data" / "data.tif", np.sqrt(p.pop("_cube")).astype(np.float32))
+        det = p.pop("_det")
+        geo = {"peak_hkl": p["hkl"], "rmatrix": p["rmatrix"], "lattice": lat_nm,
+               "rs_voxel_size": rs, "ds_voxel_size": ds, "final_size": final_size, "weight": 1.0,
+               "DetX": round(float(det["x"]), 3), "DetY": round(float(det["y"]), 3), "DetZ": float(distance_mm),
+               "scan": int(num)}
+        (d / "geometry").write_text(B.format_cohere_config(geo))
+        p.update(peak_dir=str(d), scan=num)
+        scans_out.append(str(num))
+        orient.append(list(p["hkl"]))
+    for p in peaks:
+        p.pop("_cube", None)
+        p.pop("_det", None)
+    gs = np.array([p["g_vec"] for p in ok])
+    rank = int(np.linalg.matrix_rank(gs / np.linalg.norm(gs, axis=1, keepdims=True), tol=0.1))
+    return {"status": "success", "experiment_dir": str(exp), "grain_id": int(grain_id),
+            "n_peaks": len(ok), "rs_voxel_size": rs, "ds_voxel_size_nm": ds, "final_size": final_size,
+            "g_rank": rank, "config_mp": {"scan": ", ".join(scans_out), "orientations": orient,
+                                          "final_size": final_size, "lattice_size": lat_nm[0],
+                                          "rs_voxel_size": rs, "ds_voxel_size": ds, "calc_strain": True},
+            "peaks": peaks}

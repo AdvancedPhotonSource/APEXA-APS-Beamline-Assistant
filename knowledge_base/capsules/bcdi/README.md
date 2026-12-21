@@ -98,6 +98,7 @@ check_bcdi_environment(host="")   # versions, scripts, beamline modules, GPUs, d
 | 1 | Pick reflections of a grain from the FF layer | `pick_bcdi_targets` | hkl and spot ID must come from the orientation, not a guess |
 | 2 | Check fringes and oversampling of each measured scan | `estimate_bcdi_fringes` | a scan whose fringes are under 2 px, or that misses the rocking curve, cannot be phased; size the crystal from band-summed profiles, never an FFT of a crop |
 | 2b | Map a grain's measured reflections in the crystal frame and compare their blobs | `map_bcdi_reflections` | one crystal gives the same blob at every hkl; a doubled or differently shaped blob is a second crystallite or domain, and must not be phased (or combined multi-peak) as the crystal |
+| 2c | Multi-peak only: write each reflection's geometry and phasing data | `prepare_bcdi_multipeak` | this cohere build cannot compute 20-ID multi-peak geometry, and its get_geometry counts DetZ twice (distance and tz), halving the Q step and doubling the voxel size |
 | 3 | Write the experiment's conf/ and lint it | `setup_bcdi_experiment` | errors refuse before any GPU time |
 | 4 | Preprocess (beamline + standard) | `run_bcdi(steps="preprocess")` | ROI, corrections and binning set what phasing sees |
 | 5 | Phase on a GPU | `run_bcdi(steps="reconstruct")` | the expensive step |

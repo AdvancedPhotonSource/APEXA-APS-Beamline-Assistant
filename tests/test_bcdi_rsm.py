@@ -121,3 +121,46 @@ def test_reflection_map_refuses_a_bad_zero(tmp_path):
     m = RSM.reflection_map([], _grains(tmp_path / "G.csv"), 73583,
                            dict(_ZERO, axes={"row": "+y", "col": "+y"}), _L)
     assert m["status"] == "error"
+
+
+def test_prepare_peaks_writes_cohere_inputs_with_consistent_geometry(tmp_path):
+    tifffile = pytest.importorskip("tifffile")
+    z, _ = B.detector_zero_check(_ZERO, "Lambda")
+    hkls = ((1, 0, 1), (0, -1, 1), (1, 1, 1))       # not coplanar
+    scans = [_scan(tmp_path / f"r{i}", 200 + i, hkl, z) for i, hkl in enumerate(hkls)]
+    gcsv = _grains(tmp_path / "Grains.csv")
+    exp = tmp_path / "exp"
+    r = RSM.prepare_peaks(scans, gcsv, 73583, _ZERO, _L, exp, crop_px=32, final_size=64)
+    assert r["status"] == "success" and r["n_peaks"] == 3, r
+    assert r["g_rank"] == 3
+    grain = RSM.grain_from_csv(gcsv, 73583)
+    Bc = RSM.cohere_b([x / 10 for x in _LAT[:3]] + list(_LAT[3:]))
+    for p in r["peaks"]:
+        assert abs(p["rocking_to_g_deg"] - 90) < 0.5          # rocking moves ⊥ g
+        geo = B.read_cohere_config(f"{p['peak_dir']}/geometry")
+        assert geo["peak_hkl"] == p["hkl"] and geo["final_size"] == 64
+        R = np.asarray(geo["rmatrix"])
+        # a voxel offset in phasing axes (col, row, frame) maps to its Q offset
+        fz, rr, cc = p["centre_frame_row_col"]
+        h5 = __import__("h5py").File(p["scan_file"])
+        om = h5["instrument/SMS/E/HR/samRy"][()]
+        tower = {"x": float(h5["instrument/DMS/D4_1/x"][0]), "y": float(h5["instrument/DMS/D4_1/y"][0])}
+        M = RSM._to_cohere(grain)
+        q = lambda r_, c_, k: M @ RSM.q_crystal(z, tower, [r_], [c_], [om[k]], _L, _LAM, _O)[0]
+        d = q(rr - 3, cc + 5, fz + 2) - q(rr, cc, fz)
+        assert R @ [5, -3, 2] == pytest.approx(d, rel=2e-3, abs=1e-6)
+        # the crop centre sits on the reflection: Q there ≈ g_vec (cohere frame, 2π/nm)
+        assert np.linalg.norm(q(rr, cc, fz) - Bc @ p["hkl"]) / np.linalg.norm(Bc @ p["hkl"]) < 2e-3
+        a = tifffile.imread(f"{p['peak_dir']}/phasing_data/data.tif")
+        assert a.shape[1:] == (32, 32) and a.shape[0] % 2 == 1
+        # amplitude, centred: brightest voxel at the middle of (frame, row, col)
+        assert np.unravel_index(np.argmax(a), a.shape) == pytest.approx(np.array(a.shape) // 2, abs=1)
+    assert r["config_mp"]["orientations"] == [list(h) for h in hkls]
+    assert r["ds_voxel_size_nm"] == pytest.approx(2 * math.pi / (r["rs_voxel_size"] * 64))
+
+
+def test_multipeak_tool_refuses_stale_peak_folders(tmp_path):
+    import bcdi_server as S
+    (tmp_path / "mp_1_110").mkdir()
+    res = json.loads(asyncio.run(S.prepare_bcdi_multipeak([], "G.csv", 1, _ZERO, _L, str(tmp_path))))
+    assert res["status"] == "error" and "mp_1_110" in res["error"]

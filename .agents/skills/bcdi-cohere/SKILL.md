@@ -5,7 +5,7 @@ compatibility: Routes to a native cohere env via APEXA_COHERE_PYTHON (cohere_cor
 metadata:
   author: pawan-tripathi
   version: "1.0"
-  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run, estimate_bcdi_fringes, map_bcdi_reflections
+  tools: check_bcdi_environment, pick_bcdi_targets, setup_bcdi_experiment, run_bcdi, summarize_bcdi_run, estimate_bcdi_fringes, map_bcdi_reflections, prepare_bcdi_multipeak
   backend: cohere
 ---
 
@@ -45,9 +45,12 @@ metadata:
    **DetZ** (mm) comes from the logbook.
    **Aliens**: setup reports clusters inside the roi with no centrosymmetric partner
    (another crystallite). Look at them; `remove_aliens=True` zeroes them (cohere block_aliens).
-   Multi-peak: pass `multipeak={scan, orientations, hkl_in, hkl_out, sample_axis,
-   twin_plane, final_size, lattice_size, ...}`; on the current builds also prepare
-   `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` and pass `peaks_prepared=True`.
+   Multi-peak (20-ID): first `prepare_bcdi_multipeak(scans, grains_csv, grain_id,
+   detector_zero, distance_mm, experiment_dir)` with the reflections the map passed. It
+   writes `mp_<scan>_<hkl>/geometry` + `phasing_data/data.tif` with APEXA's geometry
+   (real DetZ, cohere's crystal frame) and returns `config_mp`. Check `rocking_to_g_deg`
+   ≈ 90 and `g_rank` 3. Then `setup_bcdi_experiment(multipeak={**config_mp, weight/adapt
+   keys from the recipe}, peaks_prepared=True)` and `run_bcdi(steps="reconstruct,postprocess")`.
 4. `run_bcdi(experiment_dir, steps="preprocess,reconstruct,postprocess")` — GPU picked
    by free memory. Re-lints first.
 5. `summarize_bcdi_run` then `generate_run_report(run_dir=experiment_dir)`.

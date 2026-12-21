@@ -7,6 +7,17 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### BCDI: multi-peak inputs from APEXA's geometry (20 Dec 2026)
+- New bcdi tool `prepare_bcdi_multipeak`: per reflection of a grain, writes cohere's
+  `mp_<scan>_<hkl>/geometry` and `phasing_data/data.tif` (peak-centred, dark and hot-pixel
+  corrected amplitude, stored (frame, row, col)). The `rmatrix` — Q per voxel along
+  cohere's phasing axes (col, row, frame), 1/nm, in cohere's crystal frame — comes from the
+  reflection map's tested geometry (detector zero, tower, ω, FF orientation, real
+  distance). cohere's own `get_geometry` cannot run 20-ID multi-peak on this build and
+  passes DetZ both as distance and as a tz translation: the team's example geometry
+  (rs_voxel_size 4.03e-4 nm⁻¹ at 14.5 m, where the pixel gives 8.07e-4) carries that factor
+  of two, and its rocking columns sit ~80° from g instead of 90°.
+
 ### BCDI: reciprocal-space reflection map of a grain (20 Dec 2026)
 - New bcdi tool `map_bcdi_reflections` (`apexa_bcdi_rsm.py`): each rocking scan of a grain
   is gridded onto Q voxel by voxel (|Q| = 1/d), rotated into the crystal frame with the FF
