@@ -1,8 +1,8 @@
 {
   "midas_commit": "6f607b4976f1243e6f32d530b774a53218ad02e7",
   "midas_remote": "https://github.com/marinerhemant/MIDAS.git",
-  "source_dir": "/Users/b324240/Library/CloudStorage/Box-Box/01-Research/01-APEXA/tmp_midas_sync/manuals",
-  "synced_at": "2026-12-03T22:15:41+00:00",
+  "source_dir": "/home/runner/work/APEXA-APS-Beamline-Assistant/MIDAS/manuals",
+  "synced_at": "2026-12-21T16:59:00+00:00",
   "techniques": {
     "calibrate-integrate": {
       "n_files": 10,
