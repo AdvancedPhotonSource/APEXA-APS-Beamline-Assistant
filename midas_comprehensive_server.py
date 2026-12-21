@@ -21,6 +21,10 @@ import time
 import shlex
 import asyncio
 import logging
+# matplotlib's PDF/SVG font embedding runs fontTools, which logs every glyph
+# subset at INFO; under the MCP server's logging that floods the operator's
+# console with hundreds of lines per figure (1-ID-C, Dec 2026).
+logging.getLogger("fontTools").setLevel(logging.WARNING)
 import traceback
 from apexa_mcp import TracedMCPServer as MCPServer
 from apexa_subprocess import run as run_subprocess

@@ -611,6 +611,8 @@ def write_azimuthal_outputs(res: Dict[str, Any], fdir: str, title: str = "") -> 
                             "" if v is None else v, sm])
     out = {"csv": csv_path}
     try:
+        import logging
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
         import matplotlib
         matplotlib.use("Agg")
         matplotlib.rcParams["svg.fonttype"] = "none"

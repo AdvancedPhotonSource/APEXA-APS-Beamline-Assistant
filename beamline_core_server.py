@@ -19,6 +19,10 @@ import json
 import sys
 import os
 import logging
+# matplotlib's PDF/SVG font embedding runs fontTools, which logs every glyph
+# subset at INFO; under the MCP server's logging that floods the operator's
+# console with hundreds of lines per figure (1-ID-C, Dec 2026).
+logging.getLogger("fontTools").setLevel(logging.WARNING)
 from pathlib import Path
 
 # Load .env so operator settings reach THIS server. The MCP client spawns each
