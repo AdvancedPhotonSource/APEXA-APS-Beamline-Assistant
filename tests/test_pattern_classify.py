@@ -225,3 +225,47 @@ def test_absent_phase_lists_every_predicted_ring():
     assert mo["class"] == "absent"
     assert len(mo["rings"]) == mo["predicted_rings"] > 0
     assert all(r["class"] == "not found" and r["reason"] for r in mo["rings"])
+
+
+def _sparse_frame(n_spots_per_ring, phases_rings, stray_r=(), seed=1, amp=40.0):
+    """Few grains in the beam: a handful of spots per ring, nothing in the mean."""
+    rng = np.random.default_rng(seed)
+    R, eta = _geometry()
+    img = 100.0 + rng.normal(0, 3, R.shape)
+    for r0 in phases_rings:
+        for e0 in rng.uniform(-180, 180, n_spots_per_ring):
+            d = np.angle(np.exp(1j * np.radians(eta - e0)), deg=True)
+            img += amp * np.exp(-0.5 * ((R - r0) / 1.0) ** 2) * np.exp(-0.5 * (d / 0.3) ** 2)
+    for r0, e0 in stray_r:                       # single stray spots
+        d = np.angle(np.exp(1j * np.radians(eta - e0)), deg=True)
+        img += 3000 * np.exp(-0.5 * ((R - r0) / 1.0) ** 2) * np.exp(-0.5 * (d / 0.3) ** 2)
+    return img, R, eta
+
+
+def test_sparse_rings_are_found_by_counting_spots_against_neighbouring_annuli():
+    ni = C.ring_list(225, [3.524], WL, 12.0)
+    radii = [_r(rg["two_theta_deg"]) for rg in ni if _r(rg["two_theta_deg"]) < 500]
+    img, R, eta = _sparse_frame(5, radii)
+    res = C.classify(img, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
+                     px_um=PX, phases=[NI])
+    ph = res["phases"][0]
+    assert ph["class"] == "spotty", ph["class"]
+    found = [x for x in ph["rings"] if x["class"] == "spotty"]
+    assert len(found) >= len(radii) - 1
+    assert any(x.get("found_by") == "spot test" for x in found)
+    assert all(3 <= x["n_spots"] <= 6 for x in found)
+
+
+def test_phase_matched_only_by_a_stray_spot_is_doubtful_not_present():
+    ni = C.ring_list(225, [3.524], WL, 12.0)
+    radii = [_r(rg["two_theta_deg"]) for rg in ni if _r(rg["two_theta_deg"]) < 500]
+    au = {"name": "Au", "space_group": 225, "lattice": [4.0782]}
+    au_r = [_r(rg["two_theta_deg"]) for rg in C.ring_list(225, [4.0782], WL, 12.0)]
+    # one bright stray spot exactly on a high-order Au ring, none on its first rings
+    img, R, eta = _sparse_frame(5, radii, stray_r=[(au_r[5], 40.0), (233.0, -70.0)])
+    res = C.classify(img, R, eta, np.ones_like(img, bool), wavelength_A=WL, lsd_um=LSD,
+                     px_um=PX, phases=[NI, au])
+    au_res = next(p for p in res["phases"] if p["name"] == "Au")
+    assert au_res["class"].startswith(("absent", "doubtful", "not detected")), au_res["class"]
+    assert "Au: spotty" not in res["recommendation"]
+    assert "another phase" not in res["recommendation"]

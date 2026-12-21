@@ -268,9 +268,76 @@ def ring_azimuth(img, R, eta, valid, r0: float, half_w: float, eta_bin: float,
 
 
 MIN_COVERAGE = 0.1
+CONTROL_STEPS = (2, 3, 4, 5, 6)   # control annuli at r0 +/- k (2 half_w + 2)
+MIN_CONTROLS = 3
 
 
-def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[str, Any]:
+def _spot_runs(prof: np.ndarray, noise: np.ndarray) -> Optional[Tuple[int, float]]:
+    """Spots on an azimuthal profile, counted as ring_metrics counts them (runs of
+    bins above the ring floor + spot_sigma x noise), with the covered fraction."""
+    ok = np.isfinite(prof)
+    if ok.sum() < 20 or ok.mean() < MIN_COVERAGE:
+        return None
+    sig = float(np.median(noise[ok]))
+    if not sig > 0:
+        return None
+    above = np.where(ok, prof > np.median(prof[ok]) + THRESHOLDS["spot_sigma"] * sig, False)
+    return int(np.sum(above & ~np.roll(above, 1))), float(ok.mean())
+
+
+def ring_spot_test(img, R, eta, valid, r0: float, half_w: float, eta_bin: float,
+                   avoid: Sequence[float] = (), exclude=()) -> Optional[Dict[str, Any]]:
+    """Does the annulus at r0 hold more spots than empty annuli beside it?
+
+    A frame with few grains in the beam (small beam, one still frame) puts a handful
+    of spots on each ring: the ring barely lifts the azimuthal mean, so the radial
+    peak search misses it, and a single stray spot at another radius makes a radial
+    "peak" of its own. Counting spots at the predicted radius against control annuli
+    at r0 +/- k(2 half_w + 2), clear of every predicted ring (``avoid``), tests the
+    ring with the same counting rule on both sides, so hot pixels, zingers and
+    diffuse speckle cancel. Significant when the ring's count is at least 3 and
+    exceeds the controls' mean by 3 Poisson sigma and by 3x their spread.
+    Returns None when fewer than MIN_CONTROLS controls are usable."""
+    step = 2 * half_w + 2
+    rmax = float(np.max(R[valid])) if valid.any() else 0.0
+    radii = []
+    for k in CONTROL_STEPS:
+        for sgn in (-1, 1):
+            rc = r0 + sgn * k * step
+            if rc - 3 * half_w - 2 <= 0 or rc + half_w > rmax:
+                continue
+            if any(abs(rc - ra) < 2 * step for ra in avoid):
+                continue
+            radii.append(rc)
+    if len(radii) < MIN_CONTROLS:
+        return None
+    reach = max(abs(rc - r0) for rc in radii) + 3 * half_w + 3
+    sel = valid & (np.abs(R - r0) <= reach)
+    im, rr, ee, vv = img[sel], R[sel], eta[sel], np.ones(int(sel.sum()), bool)
+    ring = _spot_runs(*ring_azimuth(im, rr, ee, vv, r0, half_w, eta_bin, exclude=exclude))
+    if ring is None:
+        return None
+    rates = []
+    for rc in radii:
+        c = _spot_runs(*ring_azimuth(im, rr, ee, vv, rc, half_w, eta_bin,
+                                     exclude=[(ra, half_w) for ra in avoid]))
+        if c is not None:
+            rates.append(c[0] / c[1])
+    if len(rates) < MIN_CONTROLS:
+        return None
+    n, cov = ring
+    exp = float(np.mean(rates)) * cov
+    sd = float(np.std(rates, ddof=1)) * cov
+    thr = max(3.0, exp + 3 * math.sqrt(exp + 1.0), exp + 3 * sd)
+    return {"spots": n, "control_mean": exp, "control_sd": sd, "threshold": thr,
+            "n_controls": len(rates), "significant": bool(n >= thr)}
+
+
+def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float,
+                 spots_confirmed: bool = False) -> Dict[str, Any]:
+    """Per-ring statistics and class. ``spots_confirmed``: the ring's spots already
+    beat neighbouring control annuli (ring_spot_test), so a ring whose MEAN is below
+    ring_snr_min is still a ring: sparse spots on an empty floor, i.e. spotty."""
     ok = np.isfinite(prof)
     p, s = prof[ok], noise[ok]
     out: Dict[str, Any] = {"coverage": float(ok.mean()), "eta_bin_deg": eta_bin}
@@ -283,10 +350,14 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
     var = float(np.var(p))
     out.update(mean=mean, median=med, variance=var, noise=sig,
                snr=mean / sig if sig > 0 else float("inf"))
+    sparse = False
     if not (mean > 0) or out["snr"] < THRESHOLDS["ring_snr_min"]:
-        out["class"] = "not measurable"
-        out["reason"] = f"ring signal/noise {out['snr']:.2g} below {THRESHOLDS['ring_snr_min']}"
-        return out
+        if not spots_confirmed:
+            out["class"] = "not measurable"
+            out["reason"] = f"ring signal/noise {out['snr']:.2g} below {THRESHOLDS['ring_snr_min']}"
+            return out
+        sparse = True
+        mean = max(mean, 1e-12)
     cv = math.sqrt(max(var - sig * sig, 0.0)) / mean
     # Share of the azimuthal variance that survives smoothing over ~1/16 of a turn
     # (harmonics up to ~8): texture is slow, spots are sharp. Gap-aware.
@@ -334,7 +405,10 @@ def ring_metrics(prof: np.ndarray, noise: np.ndarray, eta_bin: float) -> Dict[st
                                "spot_fraction" if saturated else None),
                n_spots_corrected=n_corr,
                kurtosis=float(np.mean((p - mean) ** 4) / var**2 - 3) if var > 0 else 0.0)
-    if cv < THRESHOLDS["smooth_cv"]:
+    if sparse:
+        out["class"] = "spotty"
+        out["sparse"] = True
+    elif cv < THRESHOLDS["smooth_cv"]:
         out["class"] = "smooth"
     elif lowf >= THRESHOLDS["texture_lowfreq"] and med / mean >= THRESHOLDS["texture_median_mean"]:
         out["class"] = "textured"
@@ -449,108 +523,153 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
     result["broad_features"] = broad
     result["small_angle_features"] = small_angle + slopes
     result["warnings"] = warnings
-    if not sharp and not broad:
-        result.update(category="below_threshold",
-                      recommendation="No analysis: no signal above background in the calibrated "
-                                     "area (sample out of the beam, beam off, or too weak).")
-        return result
-    if broad and not sharp:
-        result.update(category="amorphous",
-                      recommendation="Amorphous scattering only: PDF (compute_pair_distribution) "
-                                     "or a SAXS fit; no Bragg analysis.")
-        return result
-
     two_theta_max = tth(float(np.nanmax(R[valid]))) if valid.any() else 30.0
+    tol = max(tth(3.0) - tth(0.0), 0.02)
+    ring_sets = [ring_list(ph["space_group"], ph["lattice"], wavelength_A, two_theta_max)
+                 for ph in phases]
+    # Every predicted ring of every candidate phase: control annuli stay clear of them.
+    avoid = sorted({round(r_of(rg["two_theta_deg"]), 2) for rs in ring_sets for rg in rs})
+    widths = [p["fwhm_px"] for p in sharp]
+    # Half width for a ring the radial search did not find: the frame's own peak width.
+    hw_default = max(3.0, 0.6 * float(np.median(widths))) if widths else 3.0
+
+    def ebin_for(r0, half_w):
+        # At least ~60 pixels per azimuthal bin, so pixel sampling of a narrow
+        # ring is not mistaken for spottiness; spots are counted as runs anyway.
+        return max(eta_bin_deg, math.degrees(60.0 / (max(r0, 1.0) * 2 * half_w)))
+
+    def add_grain_estimate(m, rg):
+        if m.get("class") != "spotty":
+            return
+        if not (beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0):
+            m["grain_estimate_unavailable"] = "beam size and thickness not given"
+        elif m.get("spot_counting") != "resolved":
+            m["grain_estimate_unavailable"] = (
+                f"spots overlap into continuous diffraction (ring floor "
+                f"{m['floor_sigma']:.0f}x noise): counting cannot resolve grains; "
+                "use a smaller beam, fewer frames, or FF-HEDM"
+                if m.get("counting_limit") != "spot_fraction" else
+                f"spots cover {100 * m['spot_fraction']:.0f}% of the ring: too many merge "
+                "for the count to be corrected; use a smaller beam or fewer frames")
+        else:
+            g = grain_size_estimate(m["n_spots_corrected"], rg["multiplicity"],
+                                    rg["two_theta_deg"], m["coverage"],
+                                    # a beam wider than the sample lights only its width
+                                    (min(beam_um[0], sample_width_um) if sample_width_um
+                                     else beam_um[0]) * beam_um[1] * thickness_um,
+                                    omega_range_deg, acceptance_deg)
+            if "unavailable" in g:
+                m["grain_estimate_unavailable"] = g["unavailable"]
+            else:
+                g["n_spots_counted"] = m["n_spots"]
+                g["n_spots_corrected"] = m["n_spots_corrected"]
+                if m.get("spot_counting_borderline"):
+                    g["caution"] = ("spot counting is borderline (ring floor near the "
+                                    "cut-off): the spots may be partly overlapped")
+                m["grain_estimate"] = g
+
+    def not_found(rg, reason, st=None):
+        x = {"hkl": list(rg["hkl"]), "d_A": rg["d_A"], "two_theta_deg": rg["two_theta_deg"],
+             "multiplicity": rg["multiplicity"], "r_px": r_of(rg["two_theta_deg"]),
+             "class": "not found", "reason": reason}
+        if st is not None:
+            x["spot_test"] = st
+        return x
+
     phase_results = []
     claimed = set()
     ring_positions: List[Tuple[str, float]] = []
-    for ph in phases:
-        rings = ring_list(ph["space_group"], ph["lattice"], wavelength_A, two_theta_max)
-        tol = max(tth(3.0) - tth(0.0), 0.02)
-        matched, missing = [], []
-        for rg in rings:
-            near = [i for i, p in enumerate(sharp) if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol]
-            if near:
-                claimed.update(near)
-                matched.append((rg, sharp[near[0]]))
-            else:
-                missing.append(rg)
-        if not matched:
-            phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
-                                  "lattice": list(ph["lattice"]), "matched_rings": 0, "predicted_rings": len(rings),
-                                  "rings_not_found": len(missing), "class": "absent",
-                                  "rings": [{"hkl": list(rg["hkl"]), "d_A": rg["d_A"],
-                                             "two_theta_deg": rg["two_theta_deg"],
-                                             "multiplicity": rg["multiplicity"],
-                                             "r_px": r_of(rg["two_theta_deg"]), "class": "not found",
-                                             "reason": f"no sharp peak within {tol:.3f} deg of the "
-                                                       "predicted position"}
-                                            for rg in sorted(missing, key=lambda x: x["two_theta_deg"])],
-                                  "grain_diameter_um_median": None})
-            continue
+    for ph, rings in zip(phases, ring_sets):
+        others_all = [(p["r_px"], max(3.0, 0.6 * p["fwhm_px"])) for p in sharp]
         ring_out = []
-        for rg, pk in matched:
+        n_missing = 0
+        for rg in rings:
             r0 = r_of(rg["two_theta_deg"])
-            half_w = max(3.0, 0.6 * pk["fwhm_px"])
-            # At least ~60 pixels per azimuthal bin, so pixel sampling of a narrow
-            # ring is not mistaken for spottiness; spots are counted as runs anyway.
-            ebin = max(eta_bin_deg, math.degrees(60.0 / (max(r0, 1.0) * 2 * half_w)))
-            others = [(p["r_px"], max(3.0, 0.6 * p["fwhm_px"])) for p in sharp if p is not pk]
+            near = [i for i, p in enumerate(sharp) if abs(p["two_theta_deg"] - rg["two_theta_deg"]) <= tol]
+            pk = sharp[near[0]] if near else None
+            half_w = max(3.0, 0.6 * pk["fwhm_px"]) if pk else hw_default
+            ebin = ebin_for(r0, half_w)
+            others = [o for o in others_all if not (pk and o[0] == pk["r_px"])]
+            st = ring_spot_test(img, R, eta, valid, r0, half_w, ebin, avoid=avoid, exclude=others)
+            if pk is None:
+                if not (st and st["significant"]):
+                    n_missing += 1
+                    why = f"no sharp peak within {tol:.3f} deg of the predicted position"
+                    if st is not None:
+                        why += (f", and {st['spots']} spot(s) at that radius against "
+                                f"{st['control_mean']:.1f} expected from neighbouring annuli")
+                    ring_out.append(not_found(rg, why, st))
+                    continue
             aprof, noise = ring_azimuth(img, R, eta, valid, r0, half_w, ebin, exclude=others)
-            m = ring_metrics(aprof, noise, ebin)
+            m = ring_metrics(aprof, noise, ebin,
+                             spots_confirmed=bool(st and st["significant"]))
+            # A radial "peak" that is one stray spot: the ring holds no more spots than
+            # empty annuli beside it. Only spotty rings are tested this way; a smooth
+            # powder ring has no spots and is matched by its mean.
+            if pk is not None and m.get("class") == "spotty" and st is not None \
+                    and not st["significant"]:
+                n_missing += 1
+                ring_out.append(not_found(
+                    rg, f"a radial peak sits at the position, but the ring holds {st['spots']} "
+                        f"spot(s) against {st['control_mean']:.1f} expected from neighbouring "
+                        "annuli: a chance coincidence", st))
+                continue
+            if pk is not None:
+                claimed.update(near)
             m.update(d_A=rg["d_A"], two_theta_deg=rg["two_theta_deg"],
                      multiplicity=rg["multiplicity"], r_px=r0, hkl=list(rg["hkl"]),
-                     peak_fwhm_px=float(pk["fwhm_px"]))
-            if m.get("class") == "spotty":
-                if not (beam_um[0] > 0 and beam_um[1] > 0 and thickness_um > 0):
-                    m["grain_estimate_unavailable"] = "beam size and thickness not given"
-                elif m.get("spot_counting") != "resolved":
-                    m["grain_estimate_unavailable"] = (
-                        f"spots overlap into continuous diffraction (ring floor "
-                        f"{m['floor_sigma']:.0f}x noise): counting cannot resolve grains; "
-                        "use a smaller beam, fewer frames, or FF-HEDM"
-                        if m.get("counting_limit") != "spot_fraction" else
-                        f"spots cover {100 * m['spot_fraction']:.0f}% of the ring: too many merge "
-                        "for the count to be corrected; use a smaller beam or fewer frames")
-                else:
-                    g = grain_size_estimate(m["n_spots_corrected"], rg["multiplicity"],
-                                            rg["two_theta_deg"], m["coverage"],
-                                            # a beam wider than the sample lights only its width
-                                            (min(beam_um[0], sample_width_um) if sample_width_um
-                                             else beam_um[0]) * beam_um[1] * thickness_um,
-                                            omega_range_deg, acceptance_deg)
-                    if "unavailable" in g:
-                        m["grain_estimate_unavailable"] = g["unavailable"]
-                    else:
-                        g["n_spots_counted"] = m["n_spots"]
-                        g["n_spots_corrected"] = m["n_spots_corrected"]
-                        if m.get("spot_counting_borderline"):
-                            g["caution"] = ("spot counting is borderline (ring floor near the "
-                                            "cut-off): the spots may be partly overlapped")
-                        m["grain_estimate"] = g
+                     peak_fwhm_px=float(pk["fwhm_px"]) if pk else None,
+                     found_by="radial peak" if pk else "spot test")
+            if st is not None:
+                m["spot_test"] = st
+                if m.get("n_spots") is not None:
+                    # Spots the same counting rule finds in empty annuli: part of every
+                    # count is noise (zingers, hot pixels), not grains.
+                    m["n_spots_background"] = st["control_mean"]
+            add_grain_estimate(m, rg)
+            ge, bgn = m.get("grain_estimate"), m.get("n_spots_background")
+            if ge and bgn and m.get("n_spots") and bgn > 0.1 * m["n_spots"]:
+                ge["caution"] = ((ge.get("caution", "") + "; ") if ge.get("caution") else "") + (
+                    f"empty annuli beside the ring hold {bgn:.1f} spots by the same rule, "
+                    f"{100 * bgn / m['n_spots']:.0f}% of the {m['n_spots']} counted: the grain "
+                    "count is high by about that share")
             m["_profile"] = aprof
             ring_out.append(m)
-        # Predicted but no peak within tolerance: listed, never silently dropped.
-        for rg in missing:
-            ring_out.append({"hkl": list(rg["hkl"]), "d_A": rg["d_A"], "two_theta_deg": rg["two_theta_deg"],
-                             "multiplicity": rg["multiplicity"], "r_px": r_of(rg["two_theta_deg"]),
-                             "class": "not found",
-                             "reason": f"no sharp peak within {tol:.3f} deg of the predicted position"})
         ring_out.sort(key=lambda x: x["two_theta_deg"])
+        found = [x for x in ring_out if x["class"] not in ("not measurable", "not found")]
+        if not found:
+            phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
+                                  "lattice": list(ph["lattice"]), "matched_rings": 0,
+                                  "predicted_rings": len(rings), "rings_not_found": n_missing,
+                                  "class": "absent",
+                                  "rings": [{k: v for k, v in x.items() if k != "_profile"}
+                                            for x in ring_out],
+                                  "grain_diameter_um_median": None})
+            continue
         # A ring at the same position as an earlier phase's ring (gamma-prime
         # fundamentals coincide with the matrix) says nothing about this phase.
         for x in ring_out:
             other = next((n for n, t in ring_positions if abs(t - x["two_theta_deg"]) <= tol), None)
             if other:
                 x["shared_with"] = other
-        ring_positions.extend((ph["name"], x["two_theta_deg"]) for x in ring_out)
+        ring_positions.extend((ph["name"], x["two_theta_deg"]) for x in found)
         own = [x for x in ring_out if not x.get("shared_with")]
         classes = [x["class"] for x in own if x["class"] not in ("not measurable", "not found")]
+        # Rings that were looked at and are empty, beside empty control annuli.
+        tested_empty = [x for x in own if x["class"] == "not found" and x.get("spot_test")]
+        testable = [x for x in own if x["class"] != "not measurable"
+                    and (x["class"] != "not found" or x.get("spot_test"))]
         if not own:
             pclass = "not distinguishable (every ring coincides with another phase)"
         elif not classes:
             pclass = ("not detected (its own rings are below noise)"
                       if any(x.get("shared_with") for x in ring_out) else "not measurable")
+        elif testable and testable[0] in tested_empty and len(classes) < len(testable) / 2:
+            # Its lowest-angle ring (the most likely to diffract: low order, strong
+            # structure factor) is empty and fewer than half its rings show spots:
+            # what matched is chance spots, not the phase.
+            pclass = (f"doubtful ({len(classes)} of {len(testable)} testable rings show spots, "
+                      f"not its first ring {tuple(testable[0]['hkl'])})")
         else:
             top = max(set(classes), key=classes.count)
             # A clear majority (>= 2/3 of measurable rings) decides; otherwise say mixed.
@@ -560,12 +679,39 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
         phase_results.append({"name": ph["name"], "space_group": ph["space_group"],
                               "lattice": list(ph["lattice"]), "matched_rings": len(classes), "predicted_rings": len(rings),
                               "rings_shared": sum(1 for x in ring_out if x.get("shared_with")),
-                              "rings_not_found": len(missing),
+                              "rings_not_found": n_missing,
+                              "rings_found_by_spot_test": sum(1 for x in found if x.get("found_by") == "spot test"),
                               "class": pclass, "rings": ring_out,
-                              "grain_diameter_um_median": float(np.median(diam)) if diam else None})
+                              "grain_diameter_um_median": (float(np.median(diam))
+                                                           if diam and not pclass.startswith("doubtful") else None)})
+    present = [pr for pr in phase_results
+               if pr["class"] not in ("absent",) and not pr["class"].startswith(("doubtful", "not "))]
+    if not sharp and not broad and not present:
+        result.update(category="below_threshold", phases=phase_results,
+                      recommendation="No analysis: no signal above background in the calibrated "
+                                     "area (sample out of the beam, beam off, or too weak).")
+        return result
+    if broad and not sharp and not present:
+        result.update(category="amorphous", phases=phase_results,
+                      recommendation="Amorphous scattering only: PDF (compute_pair_distribution) "
+                                     "or a SAXS fit; no Bragg analysis.")
+        return result
     unassigned = [p for i, p in enumerate(sharp) if i not in claimed]
-    strong_unassigned = [p for p in unassigned
-                         if p.get("height", 0) >= THRESHOLDS["strong_peak_sigma"] * sigma]
+    # A strong unassigned radial peak suggests another phase only if it is a ring:
+    # more spots at that radius than in empty annuli beside it. On a sparse frame a
+    # single bright spot makes a radial "peak" by itself.
+    strong_unassigned = []
+    for p in unassigned:
+        if p.get("height", 0) < THRESHOLDS["strong_peak_sigma"] * sigma:
+            continue
+        hw = max(3.0, 0.6 * p["fwhm_px"])
+        st = ring_spot_test(img, R, eta, valid, p["r_px"], hw, ebin_for(p["r_px"], hw),
+                            avoid=avoid, exclude=[o for o in [(q["r_px"], max(3.0, 0.6 * q["fwhm_px"]))
+                                                              for q in sharp] if o[0] != p["r_px"]])
+        if st is not None:
+            p["spot_test"] = st
+        if st is None or st["significant"] or st["spots"] == 0:
+            strong_unassigned.append(p)
 
     recs = []
     for pr in phase_results:
@@ -580,6 +726,11 @@ def classify(img: np.ndarray, R: np.ndarray, eta: np.ndarray, valid: np.ndarray,
             recs.append(f"{pr['name']}: textured -> powder/Rietveld with a texture model.")
         elif c.startswith("mixed"):
             recs.append(f"{pr['name']}: rings disagree ({c}); inspect the per-ring table before choosing.")
+        elif c.startswith("doubtful"):
+            recs.append(f"{pr['name']}: {c}: chance spots, the phase is not counted as present.")
+        if pr.get("rings_found_by_spot_test") and not c.startswith("doubtful"):
+            recs.append(f"{pr['name']}: {pr['rings_found_by_spot_test']} ring(s) found only by counting "
+                        "spots against neighbouring annuli (too few spots to lift the radial profile).")
     if not phases:
         recs.append("No candidate phase given: d-spacings listed for phase identification; "
                     "pass phases='name:spacegroup:lattice' to classify ring by ring.")
