@@ -10647,6 +10647,7 @@ async def classify_diffraction_pattern(
     omega_range_deg: float = 0.0,
     acceptance_deg: float = -1.0,
     sample_width_um: float = 0.0,
+    dark_location: str = "auto",
 ) -> str:
     """Classify one CALIBRATED 2-D diffraction image: what analysis does it need?
 
@@ -10702,7 +10703,8 @@ async def classify_diffraction_pattern(
                                       "nothing_was_run": True, "error": f"{label} not found: {f}"})
         res = await asyncio.to_thread(
             PC.run_on_file, str(Path(image_file).expanduser()), str(Path(param_file).expanduser()),
-            str(od), phases=phases, dark_file=dark_file, skip_frame=int(skip_frame),
+            str(od), phases=phases, dark_file=dark_file, dark_location=dark_location or "auto",
+            skip_frame=int(skip_frame),
             frame_count=int(frame_count), eta_bin_deg=float(eta_bin_deg),
             beam_um=(float(beam_h_um), float(beam_v_um)), thickness_um=float(thickness_um),
             omega_range_deg=float(omega_range_deg),
@@ -10778,7 +10780,11 @@ async def estimate_phase_fractions(
             e.g. 'Ni:225:3.524:Ni 0 0 0 0.4;TiN:225:4.24:Ti 0 0 0, N 0.5 0.5 0.5'.
             Ask the user for the candidate phases (matrix and precipitates) and their
             CIFs; never invent atom positions.
-        dark_file: dark frames to subtract.
+        dark_file: one separate dark file to subtract from every image.
+        dark_location: dark stored INSIDE each image file (HDF5 dataset, e.g.
+            exchange/data_dark on Varex), so every file uses its own. "auto"
+            (default) uses exchange/data_dark or exchange/dark when present;
+            "none" turns it off. Ignored when dark_file is given.
         skip_frame, frame_count: frames averaged per file (0 = all after skip).
     """
     try:

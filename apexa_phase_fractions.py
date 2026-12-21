@@ -680,30 +680,8 @@ def _phase_texture(rings: Sequence[Dict[str, Any]], name: str) -> Dict[str, Any]
                        "maxima_eta_deg": t.get("maxima_eta_deg")} for m, t in meas]}
 
 
-EMBEDDED_DARK_LOCATIONS = ("exchange/data_dark", "exchange/dark")
-
-
-def embedded_dark(image_file: str, dark_location: str = "auto") -> str:
-    """The dataset holding this file's own dark: ``dark_location`` as given, or with
-    "auto" the first of EMBEDDED_DARK_LOCATIONS present in an HDF5 file; "" if none
-    or "none"."""
-    loc = (dark_location or "").strip()
-    if loc.lower() in ("", "none", "off", "0"):
-        return ""
-    low = str(image_file).lower()
-    if not low.endswith((".h5", ".hdf5", ".hdf", ".nxs")):
-        return "" if loc.lower() == "auto" else loc
-    try:
-        import h5py
-        with h5py.File(image_file, "r") as fh:
-            if loc.lower() != "auto":
-                return loc if loc in fh else ""
-            for cand in EMBEDDED_DARK_LOCATIONS:
-                if cand in fh and getattr(fh[cand], "size", 0):
-                    return cand
-    except Exception:
-        return ""
-    return ""
+EMBEDDED_DARK_LOCATIONS = PC.EMBEDDED_DARK_LOCATIONS
+embedded_dark = PC.embedded_dark
 
 
 def run_on_files(image_files: Sequence[str], param_file: str, out_dir: str, *, phases: str,

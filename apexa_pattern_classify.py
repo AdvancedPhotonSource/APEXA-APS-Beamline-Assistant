@@ -919,23 +919,54 @@ def cleanup_frame(fr: Dict[str, Any], out_dir: str) -> None:
             pass
 
 
+EMBEDDED_DARK_LOCATIONS = ("exchange/data_dark", "exchange/dark")
+
+
+def embedded_dark(image_file: str, dark_location: str = "auto") -> str:
+    """The dataset holding this file's own dark: ``dark_location`` as given, or with
+    "auto" the first of EMBEDDED_DARK_LOCATIONS present in an HDF5 file; "" if none
+    or "none"."""
+    loc = (dark_location or "").strip()
+    if loc.lower() in ("", "none", "off", "0"):
+        return ""
+    low = str(image_file).lower()
+    if not low.endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+        return "" if loc.lower() == "auto" else loc
+    try:
+        import h5py
+        with h5py.File(image_file, "r") as fh:
+            if loc.lower() != "auto":
+                return loc if loc in fh else ""
+            for cand in EMBEDDED_DARK_LOCATIONS:
+                if cand in fh and getattr(fh[cand], "size", 0):
+                    return cand
+    except Exception:
+        return ""
+    return ""
+
+
 def run_on_file(image_file: str, param_file: str, out_dir: str, *, phases: str = "",
                 dark_file: str = "", skip_frame: int = 0, frame_count: int = 1,
                 eta_bin_deg: float = 0.25, beam_um=(0.0, 0.0), thickness_um: float = 0.0,
                 omega_range_deg: float = 0.0, acceptance_deg: Optional[float] = None,
                 sample_width_um: Optional[float] = None, data_loc: str = "exchange/data",
-                geometry_runner=None, keep_decompressed: bool = False) -> Dict[str, Any]:
+                geometry_runner=None, keep_decompressed: bool = False,
+                dark_location: str = "auto") -> Dict[str, Any]:
     import json
     import os
+    dloc = embedded_dark(image_file, dark_location) if not dark_file else ""
     fr = load_frame(image_file, param_file, out_dir, dark_file=dark_file, skip_frame=skip_frame,
-                    frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner)
+                    frame_count=frame_count, data_loc=data_loc, geometry_runner=geometry_runner,
+                    dark_location=dloc)
+    fr["dark"] = dark_file or (f"{dloc} inside the image file" if dloc
+                               else "none (no dark file, none inside the image)")
     img, R, eta, valid = fr["img"], fr["R"], fr["eta"], fr["valid"]
     wl, lsd, px, geometry_note = fr["wavelength_A"], fr["lsd_um"], fr["px_um"], fr["geometry"]
     res = classify(img, R, eta, valid, wavelength_A=wl, lsd_um=lsd, px_um=px,
                    phases=parse_phases(phases), eta_bin_deg=eta_bin_deg, beam_um=tuple(beam_um),
                    thickness_um=thickness_um, omega_range_deg=omega_range_deg,
                    acceptance_deg=acceptance_deg, sample_width_um=sample_width_um)
-    res.update(image_file=image_file, param_file=param_file, geometry=geometry_note,
+    res.update(image_file=image_file, param_file=param_file, geometry=geometry_note, dark=fr["dark"],
                frames={"skip": skip_frame, "count": frame_count or "all"},
                wavelength_A=wl, lsd_um=lsd, px_um=px,
                # the measurement as given, so a later check (forward-model
