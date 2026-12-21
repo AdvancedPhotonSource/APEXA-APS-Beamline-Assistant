@@ -133,14 +133,35 @@ def test_unknown_memory_is_not_unlimited():
                   resources=C.Resources(cores=32)).n_workers == 0
 
 
-def test_busy_cpu_does_not_force_one_worker():
+def test_busy_cpu_does_not_force_one_worker(monkeypatch):
+    monkeypatch.setenv("APEXA_BUSY_HOST_FLOOR", "0")
     assert C.plan(1, "calibration", resources=res(load1=100)).n_workers == 0
+
+
+def test_busy_host_floor_admits_one_light_worker_and_says_so():
+    """1-ID-C, Dec 2026: copland at load 94-121/96 from other users refused a
+    4-thread calibration for an hour. One light job is admitted, flagged."""
+    p = C.plan(1, "calibration", resources=res(load1=121))
+    assert (p.n_workers, p.threads_per_worker, p.busy_floor) == (1, 4, True)
+    assert p.cpu_budget == 4 and "busy-host floor" in p.reason and "slower" in p.reason
+    with C.reserve_worker(p):           # the reservation accepts the floor budget
+        pass
+
+
+def test_busy_host_floor_never_stacks_apexa_jobs_or_ignores_memory(monkeypatch):
+    p = C.plan(1, "calibration", resources=res(load1=121))
+    with C.reserve_worker(p):
+        assert C.plan(1, "calibration", resources=res(load1=121)).n_workers == 0
+    assert C.plan(1, "calibration", resources=res(load1=121, mem_free=1.0)).n_workers == 0
+    monkeypatch.setenv("APEXA_BUSY_FLOOR_THREADS", "2")
+    assert C.plan(1, "calibration", resources=res(load1=121)).threads_per_worker == 2
 
 
 @pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.parametrize("busy_cpus,quota", [(2, 8), (8, 8), (2, 4)])
 def test_cpu_admission_measures_the_allocated_cpus(monkeypatch, remote, busy_cpus, quota):
     """Host load 44 cannot consume all eight pinned CPUs; their own usage can."""
+    monkeypatch.setenv("APEXA_BUSY_HOST_FLOOR", "0")
     if remote:
         namespace = {}
         exec(C._CPU_PROBE_SRC, namespace)

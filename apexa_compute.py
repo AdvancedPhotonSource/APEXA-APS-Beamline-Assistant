@@ -507,6 +507,8 @@ class ExecutionPlan:
     gpu_budget_gb: float = 0.0
     admission_scope: str = "same_host_registry"
     gpu_uuid: str = ""
+    #: True when admitted by the busy-host floor (other users fill the cores).
+    busy_floor: bool = False
 
     @property
     def child_device(self) -> str:
@@ -664,12 +666,28 @@ def plan(n_items: int, task: str = "", *, host: str = "",
                       gpu_budget_gb=total_vram,
                       gpu_uuid=gpu.uuid if device.startswith("cuda:") else "")
 
+    def busy_floor(reason_if_refused: str):
+        """One light worker on a host other users have filled (see _busy_floor_threads)."""
+        thr_f = _busy_floor_threads(prof, held, budget_cores, by_mem, by_vram, memory_known)
+        if not thr_f:
+            return None
+        alloc = dict(allocation, cpu_budget=thr_f)
+        why = (f"1 worker x {thr_f} thread(s) on {host or 'local'} [busy-host floor: other users "
+               f"hold the cores ({res.describe()}); this job shares them and will run slower "
+               f"than on an idle host. APEXA_BUSY_HOST_FLOOR=0 refuses instead]")
+        return ExecutionPlan(1, thr_f, device, host, why, task, n_items, res.describe(),
+                             busy_floor=True, **alloc)
+
     # An internally parallel engine still needs RAM admission and a CPU budget.
     if prof.internally_parallel:
         thr = max(1, budget_cores)
         n = int(budget_cores > 0 and by_mem > 0 and by_vram > 0)
         reason = (f"{task or 'task'} parallelises internally — {n} worker with {thr} threads"
                   if n else "insufficient CPU/RAM capacity; nothing admitted")
+        if not n:
+            fl = busy_floor(reason)
+            if fl is not None:
+                return fl
         return ExecutionPlan(n, thr, device, host, reason, task, n_items, res.describe(), **allocation)
 
     thr = max(1, min(int(prof.threads_per_worker or 1), max(1, budget_cores)))
@@ -694,8 +712,38 @@ def plan(n_items: int, task: str = "", *, host: str = "",
     reason = (f"{n} worker(s) x {thr} thread(s) on {host or 'local'} "
               f"[{binding}-bound: " + ", ".join(f"{k} {v}" for k, v in caps.items()) + "]")
     if not n:
+        if binding == "cores":
+            fl = busy_floor(reason)
+            if fl is not None:
+                return fl
         reason += "; insufficient capacity, nothing admitted — retry after resources free up"
     return ExecutionPlan(n, thr, device, host, reason, task, n_items, res.describe(), **allocation)
+
+
+def _busy_floor_threads(prof: "TaskProfile", held: dict, budget_cores: int,
+                        by_mem: int, by_vram: int, memory_known: bool) -> int:
+    """Threads for one worker on a host whose cores other users have filled, or 0.
+
+    Live analysis cannot wait for a shared host to go idle: at 1-ID-C (Dec 2026) a
+    4-thread calibration was refused for an hour on copland at load 94-121/96 while
+    another user's FF reconstruction and a tomography batch ran. A job that keeps
+    about one core busy adds a few percent to such a load; refusing it stalls the
+    experiment. So when CPU is the only shortfall, admit ONE worker at the
+    profile's thread count (capped by APEXA_BUSY_FLOOR_THREADS, default 4), but
+    only if memory and GPU memory fit and no other APEXA job already holds CPU on
+    that host -- APEXA's own jobs still never stack on a saturated machine.
+    """
+    if os.environ.get("APEXA_BUSY_HOST_FLOOR", "1").strip().lower() in ("0", "false", "no", "off"):
+        return 0
+    if budget_cores > 0 and not prof.internally_parallel:
+        return 0                                   # cores exist; normal plan applies
+    if held.get("cpu", 0) > 0 or by_mem <= 0 or by_vram <= 0 or not memory_known:
+        return 0
+    try:
+        cap = int(os.environ.get("APEXA_BUSY_FLOOR_THREADS", "4"))
+    except ValueError:
+        cap = 4
+    return max(1, min(cap, int(prof.threads_per_worker or 1)))
 
 
 def _choose_device(prof: TaskProfile, res: Resources) -> str:
