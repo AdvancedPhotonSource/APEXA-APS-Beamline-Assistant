@@ -164,3 +164,19 @@ def test_multipeak_tool_refuses_stale_peak_folders(tmp_path):
     (tmp_path / "mp_1_110").mkdir()
     res = json.loads(asyncio.run(S.prepare_bcdi_multipeak([], "G.csv", 1, _ZERO, _L, str(tmp_path))))
     assert res["status"] == "error" and "mp_1_110" in res["error"]
+
+
+def test_prepare_peaks_drops_a_cut_off_rocking_curve(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    z, _ = B.detector_zero_check(_ZERO, "Lambda")
+    hkls = ((1, 0, 1), (0, -1, 1), (1, 1, 1))
+    scans = [_scan(tmp_path / f"r{i}", 300 + i, hkl, z) for i, hkl in enumerate(hkls)]
+    with h5py.File(scans[2], "r+") as h:           # shift the third peak to the scan's first frame
+        d = h["exchange/data"][()]
+        h["exchange/data"][...] = np.roll(d, -9, axis=0)
+    r = RSM.prepare_peaks(scans, _grains(tmp_path / "G.csv"), 73583, _ZERO, _L, tmp_path / "exp",
+                          crop_px=32, final_size=64)
+    st = {tuple(p["hkl"]): p for p in r["peaks"]}
+    assert st[(1, 1, 1)]["status"] == "refused" and "cut off" in st[(1, 1, 1)]["error"]
+    assert r["status"] == "success" and r["n_peaks"] == 2
+    assert all(p["rocking_edge_rel"][0] < 0.05 for p in r["peaks"] if p["status"] == "success")

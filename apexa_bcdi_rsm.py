@@ -33,6 +33,7 @@ import apexa_bcdi as B
 _TOL_HKL = 0.15          # |B⁻¹Q − hkl| above this is not an indexed reflection
 _MIN_CLUSTER_VOX = 27    # a second cluster smaller than 3×3×3 voxels is a noise speck …
 _MIN_CLUSTER_REL = 0.005  # … or than 0.5 % of the main blob
+_ROCK_EDGE_REL = 0.05    # rocking intensity at the kept window's edge, relative to the peak
 
 
 def b_matrix(a: float, b: float, c: float, al: float, be: float, ga: float) -> np.ndarray:
@@ -470,11 +471,6 @@ def prepare_peaks(scans: Sequence[Any], grains_csv, grain_id: int, detector_zero
         if r.get("status") != "success":
             peaks.append(rec)
             continue
-        if not r["indexed"] or r["extra_clusters"]:
-            rec.update(status="refused", error=(f"not on a lattice point (hkl {r['hkl_fractional']})"
-                       if not r["indexed"] else f"{r['extra_clusters']} unpaired cluster(s) next to the peak"))
-            peaks.append(rec)
-            continue
         fr, om, lam, tower = r["_frames"], r["_omega"], r["_lam"], r["_tower"]
         F, H, W = fr.shape
         pr, pc = r["peak_yx"]
@@ -486,10 +482,28 @@ def prepare_peaks(scans: Sequence[Any], grains_csv, grain_id: int, detector_zero
         h = crop_px // 2
         hf = min(fz, F - 1 - fz)
         notes = []
-        if hf < 0.25 * F:
-            notes.append(f"rocking maximum at frame {fz} of {F}: the scan cuts the peak off on one side")
+        # the rocking curve must fall to background at both ends of the kept window
+        prof = np.clip(fr[:, max(0, rr - h // 2):rr + h // 2, max(0, cc - h // 2):cc + h // 2], 0, None).sum(axis=(1, 2))
+        prof = prof - prof.min()
+        top = float(prof[fz]) or 1.0
+        ends = (float(prof[fz - hf]) / top, float(prof[fz + hf]) / top)
+        rec["rocking_edge_rel"] = [round(e, 4) for e in ends]
+        if max(ends) > _ROCK_EDGE_REL:
+            rec.update(status="refused", centre_frame_row_col=[fz, rr, cc],
+                       error=(f"rocking curve cut off: maximum at frame {fz} of {F}, and the intensity at "
+                              f"the window edge is {100 * max(ends):.0f}% of the peak (needs < "
+                              f"{100 * _ROCK_EDGE_REL:.0f}%) — the scan missed part of the reflection"))
+            peaks.append(rec)
+            del r
+            continue
         if rr - h < 0 or cc - h < 0 or rr + h > H or cc + h > W:
             notes.append("crop reaches the detector edge; padded with zeros")
+        if not r["indexed"] or r["extra_clusters"]:
+            rec.update(status="refused", error=(f"not on a lattice point (hkl {r['hkl_fractional']})"
+                       if not r["indexed"] else f"{r['extra_clusters']} unpaired cluster(s) next to the peak"))
+            peaks.append(rec)
+            del r
+            continue
         cube = np.zeros((2 * hf + 1, 2 * h, 2 * h), np.float32)
         rs_, re_, cs_, ce_ = max(0, rr - h), min(H, rr + h), max(0, cc - h), min(W, cc + h)
         cube[:, rs_ - (rr - h):re_ - (rr - h), cs_ - (cc - h):ce_ - (cc - h)] = fr[fz - hf:fz + hf + 1, rs_:re_, cs_:ce_]
