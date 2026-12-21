@@ -7,6 +7,23 @@ versioning. Until v1.0.0, breaking changes may land in minor versions.
 
 ## [Unreleased]
 
+### Integration: negative pixels no longer wrap, MaskFile honoured, stored darks found (21 Dec 2026)
+
+Found by APEXA on the mpe_dec26 grid (samples 1-4), fixed in the tools:
+- **Negative pixels wrapped to ~4.29e9.** The C++ integrator's converter casts the image to
+  uint32; a float TIFF dark-subtracted outside MIDAS has a few slightly negative pixels
+  (581-1722 per frame, down to -5786), each wrapping to 2^32 and putting ~1e8 into its bin.
+  `midas_integrate_2d_to_1d` and `midas_integrate_series` now integrate such a TIFF from a
+  copy clipped at 0 and say so (`clipped`).
+- **The mask was silently ignored** on that path: its converter reads only `MaskFN`, while
+  APEXA's calibration and `build_detector_mask` write `MaskFile`. A `MaskFile` line (or the
+  2d tool's `mask_file`) is now passed as a `MaskFN` override.
+- **`midas_integrate_2d_to_1d` found no dark stored inside the image** (`exchange/data_dark`):
+  without `-darkLoc` the converter read `exchange/dark`, and the lineout kept the ~631k
+  pedestal. It now uses the classifier's dark lookup (explicit file's non-blank dataset, a
+  non-blank dark in the image, else the mean of the nearest before/after dark files) and
+  reports it (`dark`).
+
 ### Texture at a chosen 2θ band; I1/I2 from the 1° bins without smoothing (21 Dec 2026)
 
 - `estimate_phase_fractions(texture_two_theta="5.71, 8.08", texture_half_width_deg=0.05)`:

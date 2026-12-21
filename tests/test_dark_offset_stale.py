@@ -140,3 +140,33 @@ def test_lattice_offset_rejects_chance_alignment_in_a_crowded_pattern():
     off = PC.lattice_offset(ring_d, peak_d, wl, 0.02)
     assert off["offset"] == 0.0 or off["chance_probability"] <= 0.01
     assert "chance_probability" in off
+
+
+def test_negative_float_tiff_is_clipped_before_the_uint32_converter(tmp_path):
+    tifffile = pytest.importorskip("tifffile")
+    import midas_comprehensive_server as M
+    from pathlib import Path
+    a = np.full((8, 8), 300.0, np.float32)
+    a[0, 0], a[1, 1] = -5786.0, -0.4
+    src = tmp_path / "s_000012.tif"
+    tifffile.imwrite(str(src), a)
+    out, note = M._clip_negative_float_tiff(src, tmp_path / "o")
+    assert out != src and out.name == src.name and "2 negative" in note
+    assert tifffile.imread(str(out)).min() == 0.0
+    b = tmp_path / "ok_000013.tif"
+    tifffile.imwrite(str(b), np.abs(a))
+    assert M._clip_negative_float_tiff(b, tmp_path / "o") == (b, None)
+    tifffile.imwrite(str(tmp_path / "u_000014.tif"), np.ones((4, 4), np.uint16))
+    assert M._clip_negative_float_tiff(tmp_path / "u_000014.tif", tmp_path)[1] is None
+
+
+def test_maskfile_line_is_passed_as_maskfn_to_the_cpp_integrator(tmp_path):
+    import midas_comprehensive_server as M
+    p = tmp_path / "params.txt"
+    p.write_text("Lsd 1000000\nMaskFile /data/mask.tif\n")
+    assert M._mask_override(p) == ["MaskFN", "/data/mask.tif"]
+    p.write_text("Lsd 1000000\nMaskFN /data/mask.tif\nMaskFile /data/mask.tif\n")
+    assert M._mask_override(p) == []
+    p.write_text("Lsd 1000000\n")
+    assert M._mask_override(p) == []
+    assert M._mask_override(p, str(tmp_path / "m.tif"))[0] == "MaskFN"

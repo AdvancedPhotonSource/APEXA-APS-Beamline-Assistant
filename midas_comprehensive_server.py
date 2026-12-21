@@ -298,6 +298,50 @@ def get_midas_env() -> dict:
 
 _DEPRECATION_WARNED: set = set()
 
+def _clip_negative_float_tiff(img_path: Path, work_dir: Path):
+    """(path to integrate, note). The C++ integrator's converter casts the image to
+    uint32, so a negative pixel in a float TIFF (dark-subtracted outside MIDAS)
+    wraps to ~4.29e9 and puts ~1e8 into its bin (mpe_dec26: 581-1722 pixels per
+    frame down to -5786 turned the lineouts into millions). A float TIFF with
+    negatives is integrated from a copy clipped at 0; the note says how many."""
+    if img_path.suffix.lower() not in (".tif", ".tiff"):
+        return img_path, None
+    try:
+        import tifffile
+        a = tifffile.imread(str(img_path))
+    except Exception:
+        return img_path, None
+    if a.dtype.kind != "f":
+        return img_path, None
+    neg = a < 0
+    n = int(neg.sum())
+    if not n:
+        return img_path, None
+    out = work_dir / "_clipped" / img_path.name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tifffile.imwrite(str(out), np.where(neg, 0, a).astype(np.float32))
+    return out, (f"{n} negative pixel(s) (min {float(a.min()):.4g}) clipped to 0 before "
+                 f"integration: the MIDAS converter casts to uint32 and a negative value "
+                 f"would wrap to ~4.29e9 ({100 * n / a.size:.3g}% of pixels); integrated "
+                 f"from {out}")
+
+
+def _mask_override(param_path, mask_file=None):
+    """['MaskFN', path] when the integrator.py path would otherwise miss the mask:
+    its converter reads only MaskFN, so a parameter file with a MaskFile line (what
+    APEXA's calibration and build_detector_mask write) integrated unmasked."""
+    if mask_file:
+        return ["MaskFN", str(Path(mask_file).expanduser().absolute())]
+    try:
+        fn = _read_param_value(param_path, "MaskFN")
+        mf = _read_param_value(param_path, "MaskFile")
+    except Exception:
+        return []
+    if mf and not fn:
+        return ["MaskFN", str(mf).split()[0]]
+    return []
+
+
 def _warn_deprecated_cpp(what: str) -> None:
     """Flag use of the hand-built C++ MIDAS tree (MIDAS_ROOT scripts/binaries).
 
@@ -4866,10 +4910,13 @@ async def midas_integrate_2d_to_1d(
         file_nr = int(file_nr_match.group(1)) if file_nr_match else None
 
         midas_python = find_midas_python()
+        _cpp_image, _clip_note = _clip_negative_float_tiff(image_path, out_dir)
+        if _clip_note:
+            print(f"  {_clip_note}", file=sys.stderr)
         cmd = [
             midas_python, str(integrator_script),
             "-paramFN",      str(param_path),
-            "-dataFN",       str(image_path),
+            "-dataFN",       str(_cpp_image),
             "-resultFolder", str(out_dir),
             "-nCPUsLocal",   str(n_cpus),
             "-nCPUs",        "1",
@@ -4886,7 +4933,30 @@ async def midas_integrate_2d_to_1d(
             if not dark_path.exists():
                 return format_result({"tool": "midas_integrate_2d_to_1d", "status": "error",
                                       "error": f"Dark file not found: {dark_path}"})
-            cmd += ["-darkFN", str(dark_path)]
+        # Which dark, and which dataset inside it: without -darkLoc the converter reads
+        # exchange/dark, so a dark kept in exchange/data_dark (Varex) was silently not
+        # subtracted (mpe_dec26: background 631k instead of ~800). Same lookup as the
+        # classifier: explicit file (its non-blank dataset), a non-blank dark inside
+        # the image, else the mean of the nearest separate before/after dark files.
+        _dark_note = None
+        if image_path.suffix.lower() in (".h5", ".hdf5", ".hdf", ".nxs") or dark_file:
+            try:
+                import apexa_pattern_classify as _PC
+                _dk = _PC.resolve_dark(str(image_path), str(out_dir),
+                                       dark_file=str(dark_path) if dark_file else "")
+            except Exception as _exc:
+                _dk = {"dark_file": str(dark_path) if dark_file else "", "dark_location": "",
+                       "description": f"dark lookup failed ({_exc}); "
+                                      + ("given file used as is" if dark_file else "no dark")}
+            _dark_note = _dk.get("description")
+            if _dk.get("dark_location"):
+                cmd += ["-darkFN", str(image_path), "-darkLoc", _dk["dark_location"]]
+            elif _dk.get("dark_file"):
+                cmd += ["-darkFN", _dk["dark_file"]]
+                if str(_dk["dark_file"]).lower().endswith((".h5", ".hdf5", ".hdf", ".nxs")):
+                    cmd += ["-darkLoc", "exchange/data"]
+            if _dark_note:
+                print(f"  dark: {_dark_note}", file=sys.stderr)
         if bright_file:
             bright_path = Path(bright_file).expanduser().absolute()
             if not bright_path.exists():
@@ -4904,6 +4974,7 @@ async def midas_integrate_2d_to_1d(
 
         # Trailing parameter overrides — integrator.py treats unknown KEY VALUE pairs
         # at end of argv as parameter-file overrides written to a temp params copy.
+        cmd += _mask_override(param_path, mask_file)
         for key, val in (("RMin", r_min), ("RMax", r_max), ("RBinSize", r_bin_size),
                          ("EtaMin", eta_min), ("EtaMax", eta_max),
                          ("EtaBinSize", eta_bin_size)):
@@ -5013,6 +5084,10 @@ async def midas_integrate_2d_to_1d(
             payload["native_fallback_reason"] = _native_fallback_reason
         if _v2_fallback_reason:
             payload["v2_fallback_reason"] = _v2_fallback_reason
+        if _dark_note:
+            payload["dark"] = _dark_note
+        if _clip_note:
+            payload["clipped"] = _clip_note
         payload = _apply_calibrant_postcondition(payload, image_path, param_path)
         _write_integration_outcome(out_dir, payload)
         return format_result(payload)
@@ -5728,8 +5803,11 @@ async def midas_integrate_series(
                    "result_folder": str(out_dir)}
             m = re.search(r'(\d{6})', img.stem)
             file_nr = int(m.group(1)) if m else None
+            _cpp_img, _clip_note = await asyncio.to_thread(_clip_negative_float_tiff, img, out_dir)
+            if _clip_note:
+                rec["clipped"] = _clip_note
             cmd = [midas_python, str(integrator_script),
-                   "-paramFN", str(param_path), "-dataFN", str(img),
+                   "-paramFN", str(param_path), "-dataFN", str(_cpp_img),
                    "-resultFolder", str(out_dir),
                    "-nCPUsLocal", str(n_cpus), "-nCPUs", "1", "-mapDetector", "1",
                    "-convertFiles", "1" if convert_files else "0", "-writeMat", "0",
@@ -5748,6 +5826,7 @@ async def midas_integrate_series(
                     "exchange/data_dark" if dark_source == "embedded"
                     else (data_location or "exchange/data"))
                 cmd += ["-darkLoc", dkloc]
+            cmd += _mask_override(param_path)
             for key, val in (("RMin", r_min), ("RMax", r_max), ("RBinSize", r_bin_size),
                              ("EtaMin", eta_min), ("EtaMax", eta_max), ("EtaBinSize", eta_bin_size)):
                 if val is not None:
