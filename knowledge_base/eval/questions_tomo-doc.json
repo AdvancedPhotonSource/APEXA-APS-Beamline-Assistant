@@ -1,0 +1,14 @@
+[
+  {"question": "How do I install TomoPy?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["install"], "category": "install"},
+  {"question": "What dependencies does TomoPy need and how do I set them up?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["install"], "category": "install"},
+  {"question": "What is TomoPy and what is it used for?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["about", "index"], "category": "overview"},
+  {"question": "Which reconstruction algorithms does TomoPy provide?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy"], "category": "algorithms"},
+  {"question": "How do I call the gridrec reconstruction in TomoPy?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy"], "category": "algorithms"},
+  {"question": "How do I find the rotation center for a tomographic reconstruction?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy", "faq"], "category": "center"},
+  {"question": "How do I normalize projections against flats and darks?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy"], "category": "normalize"},
+  {"question": "Does TomoPy support GPU acceleration?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["faq", "about", "install"], "category": "gpu"},
+  {"question": "How do I apply Paganin phase retrieval in TomoPy?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy"], "category": "phase"},
+  {"question": "What data formats can TomoPy read?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["faq", "about", "api"], "category": "io"},
+  {"question": "How do I remove ring artifacts in a tomographic reconstruction?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["api", "tomopy", "faq"], "category": "artifacts"},
+  {"question": "Where can I find a TomoPy example workflow or tutorial?", "domain": "tomo-doc", "expect_type": "tomo-doc", "ground_truth": ["tomopy", "index", "about"], "category": "overview"}
+]

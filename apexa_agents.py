@@ -2891,6 +2891,37 @@ class AgentRunner:
         return out
 
     @staticmethod
+    @staticmethod
+    def _autoscope_knowledge(tool_name: str, arguments: Dict,
+                             injected_techniques: set) -> None:
+        """Auto-route a knowledge query to the active technique's corpus.
+
+        The mis-routing bug: query_knowledge is HEDM-dominant, so a BCDI/GSAS-II
+        question searched MIDAS. When the model calls the knowledge tool WITHOUT a
+        domain/technique/source_type, scope it to the session's active technique (the
+        last capsule injected this turn) so it looks in the right place. The model can
+        still pass domain=/technique= explicitly (we never override those), and
+        domain="all" opts out. Fail-open: no active technique → unchanged (all)."""
+        if tool_name not in ("query_knowledge", "query_hedm_knowledge"):
+            return
+        if not isinstance(arguments, dict):
+            return
+        # Respect an explicit scope the model already chose.
+        if any(arguments.get(k) for k in ("domain", "technique", "source_type")):
+            return
+        # `injected_techniques` is an unordered set, so "most recent" isn't knowable.
+        # Scope only when the session is unambiguously about ONE technique — picking
+        # the wrong one is worse than not scoping (then it searches all, as before).
+        techs = [t for t in injected_techniques if t]
+        if len(techs) == 1:
+            # query_knowledge takes `domain`; the back-compat alias takes `technique`.
+            # Use the arg the called tool actually declares, so the unknown-arg gate
+            # never trips on an auto-injected key.
+            if tool_name == "query_knowledge":
+                arguments["domain"] = techs[0]
+            else:
+                arguments["technique"] = techs[0]
+
     def _maybe_capsule_msg(tool_name: str, injected_techniques: set,
                            result: Optional[str] = None,
                            arguments: Optional[Dict] = None) -> Optional[Dict]:
@@ -3477,6 +3508,7 @@ class AgentRunner:
                                                   injected_techniques=_injected_techniques) \
                             if _disclosure else None
                     if result is None:
+                        self._autoscope_knowledge(tc.name, tc.arguments, _injected_techniques)
                         result = await self._execute(tc.name, tc.arguments)
                     dur = int((time.monotonic() - t0) * 1000)
                     ok = "error" not in result.lower()[:100]
@@ -3954,6 +3986,7 @@ class AgentRunner:
                     if _diag is not None and tc.name == "record_hypothesis":
                         result = _diag.record(tc.arguments)
                     else:
+                        self._autoscope_knowledge(tc.name, tc.arguments, _injected_techniques)
                         result = await self._execute(tc.name, tc.arguments)
                     duration = time.monotonic() - t0
                     ledger.complete(call_id, result, elapsed_s=duration)

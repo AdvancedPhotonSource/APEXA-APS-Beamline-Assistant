@@ -1,0 +1,196 @@
+A video version of this tutorial is available athttps://anl.box.com/v/LaboratoryX-Exercise files are foundhere A video version of this tutorial is available athttps://anl.box.com/v/LaboratoryX- Exercise files are foundhere In this tutorial you will refine the structure offluoroapatite,Ca5F(PO4)3,
+using constant wavelength laboratory X-ray powder diffraction data. At the
+completion of the refinement you will then prepare a drawing of thefluoroapatitestructure. The structure is hexagonal with
+four different kinds of atoms spread over seven different sites. The data was
+taken on a conventional Bragg-Brentano powder diffractometer usingCuKaradiation. If you have not done so already, start GSAS-II. We suggest that you do theNeutron CW Powder Dataexercise first before doing this one. Some things are covered there in more
+detail that we will not cover here.
+
+1.Use
+theImport/Import Powder Data/from GSAS powder data filemenu item to read the data file into GSAS-II. This option reads 
+all of the powder data formats (except neutron TOF time map files)
+used in the GSAS program (with angles incentidegrees). If the data files are not
+downloaded with the tutorial, download them fromhttps://advancedphotonsource.github.io/GSAS-II-tutorials/LabData/data/)
+otherwise, if needed, change the file directory toLabData/datato find the file; you will need to change the file type toany file (*.*)to find the desired
+file. 2.Select
+theFAP.XRAdatafile in the first dialog and pressOpen. There will be a Dialog box askingIsthis the file you want?PressYesbutton to proceed. 3.Select
+theINST_XRY.PRMinstrument parameter file in the second
+dialog and pressOpen. At this point theGSAS-II data
+treewindow will have several entries and the plot window will show
+the powder pattern
+
+ern
+
+For this step we will take advantage of having an old GSAS
+experiment file with all the parameters forfluroapatiteotherwise you’ll have to follow the steps used for theCW neutron example on garnetwith
+the following information: Phase name = ‘fap’, Space group =
+P 63/m, unit cell a = 9.372, c = 6.886 Atom coordinates: TYPE TYPE X X Y Y Z Z Ca Ca 0.333333 0.333333 0.666667 0.666667 0.001 0.001 Ca Ca 0.242 0.242 0.992 0.992 0.25 0.25 P P 0.397 0.397 0.367 0.367 0.25 0.25 F F 0.0 0.0 0.0 0.0 0.25 0.25 O O 0.325 0.325 0.485 0.485 0.25 0.25 O O 0.591 0.591 0.469 0.469 0.25 0.25 O O 0.340 0.340 0.258 0.258 0.07 0.07 To import thefluroapatitephase
+information from the file FAP.EXP use theImport/Import
+Phasemenu to see a pulldown menu. Selectfrom
+GSAS .EXP file.The file selection dialog will still be set to the
+directory the data was found; click onFAP.EXPandOpento open it. You will see anIsthis the
+file you want?dialog; pressYesto proceed. A small dialog box with a phase name of ‘fap’ will app
+
+the
+file you want?dialog; pressYesto proceed. A small dialog box with a phase name of ‘fap’ will appear. We didn’t change it so pressOKto accept it. Next anAdd histogram(s)dialog will appear; select thePWDR FAP.XRAitem and pressOK.
+
+TheGSAS-II data
+treeshould now have aPhaseentry offap;
+thefapphase information will be shown You can see that the number of each kind of atom gives 2
+formula units per cell. TheDatatab will show the sample broadening information, etc. associated with the
+powder data set we just loaded. We will return to this window later when we consider the
+effect of crystallite size andmustrainbroadening.
+
+You may have noticed that the background in this powder
+pattern rises significantly at low angles; there is also a less apparent rise
+at the high angle end as well. The default background function doesn’t handle
+this very well so find theBackgrounditem underPWDR FAP.XRA: BANK1in
+theGSAS-II data treeand press it. TheBackgroundwindow will appear Change the background function tolog
+interpolateand the number of coefficients to9.This will put background points at the two limits and at equal
+spaces inlog(2Q)
+in between so there are more where the background is changing most rapidly. A
+linear interpolation is then used to compute the background for all points in
+the pattern during the Rietveld refinement.
+
+You are now ready for the 1stRietveld
+refinement; the histogram scale (found inSample
+Parameters) and background will be refined. PressCalculate/Refinein theGSAS-II
+data treemenu. You will be asked for a project file name, we used ‘fap’ and made the
+filefap.gpx.
+The refinement proceeds and when complete (Rwp~45.2%) a small dialog box will appear askingLoad
+new result?PressOK;
+the windows will be updated and a new plot is displayed. Expanding the plot shows that much of the difference is that
+the calculated peaks are out of place. This is due to lattice parameters and
+also that in this Bragg-Brentano experiment the sample position is offset from the
+focusing circle.Important: this is
+the most likely reason for peaks displacement errors in laboratory data, not
+the zero point. The lattice parameter flag (this is the checkbox next to the
+lattice parameters determines if the lattice parameters will be
+refined and is called the refinement flag) is on theGeneraltab for thePhasefapand the
+samp
+
+s will be
+refined and is called the refinement flag) is on theGeneraltab for thePhasefapand the
+sample displacement is found on theSample Parametersitem underPWDR FAP.XRA: BANK1in
+theGSAS-II data tree. Go to both places and set those
+flags (checkboxes); make sure that theDiffractometer typeisBragg-Brentano.
+
+Now do the Rietveld refinement byCalculate/Refinemenu onGSAS-II data treewindow. The plot will be noticeablyimproved (Rwp~14.5%). Close inspection (see inset) shows that most
+of the differences are in the widths of the peaks so we should refine
+crystallite size andmustrainparameters next.
+
+Select thePhases/fapitem in theGSAS-II
+data treeand then select theDatatab and set the refine flags for both size andmustrain.
+The window should look like Now do the refinement; press theCalculate/Refinemenu item on theGSAS-II data window. Do
+not be alarmed about how theRwpjumps around on the
+progress bar; that is a consequence of how theLevenberg-Marquardt
+algorithm does a least squares minimization. The result in the end is
+noticeably better than before (Rwp=11.2%)
+
+Now we can refine atom parameters. SelectPhases/fapand theAtomstab; thePhase data
+forfapwindow will display Double click therefinecolumn header; a new window will showRefinement
+controls SelectX -
+coordinatesandU - thermal
+parametersand pressOK.
+TheAtomstab will show newrefineflags Now run the refinement; press theCalculate/Refinemenu item on theGSAS-II data treewindow. The result is a bit better (Rwp=10.4%)
+and the plot is pretty much the same as before andthe atom parameters are The refinement is now essentially complete. The filefap.lsthas the result of the last cycle of refinement with
+values andesdsfor all the parameters
+
+What we like to show is the unit cell contents with the PO4-3ions astetrahedraand the Ca and F atoms as balls.
+Begin by findingPhases/fapinGSAS-II data treeand selecting theDraw Optionstab. ThePhase
+data forfapwindow showsDrawing Options The plot will show a new tab markedfapshowing some balls in various colors. A unit
+cell box is drawn with 3 colored edges (Red, Green & Blue for a, b, c axes,
+respectively). A multicolored (RGB, again) 3D cross is at the center of the
+plot. Notice the slider controls inDrawing
+controls;you can change them to change the how the structure is
+displayed. Press theDraw Atomstab; this will show the list of atoms that are drawn in the picture. This is a copy of what is in theAtomstable; there are columns that allow you to change how the atoms are displayed,
+their labels and their color all controlled on an atom-by-atom basis. Now if
+the contents of theAtomstable change (e.g. by refinement) then you must manually update theDraw Atomstable by erasing all theDra
+
+e change (e.g. by refinement) then you must manually update theDraw Atomstable by erasing all theDraw Atoms. They are then automatically refreshed from
+theAtomstable with the new values. Do this by selecting
+all theDraw Atoms; double click the blank in the upper left
+corner of the table. All atoms will be highlighted in dark gray; they will all
+be green on the plot. Then pressEdit/Delete
+atomsin theDraw Atomsmenu. All the atoms will vanish and then reappear with updated values. Now we
+can draw the structure assured that we are using the final result from the
+refinement. To build the structure model we want to show with PO4tetrahedraand balls for the F and Ca atoms in a unit
+cell box (the box should already be visible) do the following steps: 1.Select
+all the atoms in theDraw Atomstab by double clicking in upper left corner box of the table. All atoms in the
+table are then displayed in dark gray and they all are green on the drawing
+indicating their selection. 2.SelectEdit Figure/Fill u
+
+rk gray and they all are green on the drawing
+indicating their selection. 2.SelectEdit Figure/Fill unit cellfrom the menu. The drawing
+will show the unit cell filled with atoms in positions equivalent to the
+original set and theDraw Atomstable will have all of them listed. TheSymOpcolumn in the table shows the symmetry operator
+number and unit cell translation used to generate that position. 3.Double
+click on the column labelType.
+A small dialog window will appear with a list of element types in this
+structure. SelectPby checking the box and then pressOK.
+All thePatoms will be bright green and they will be
+highlighted in dark gray in the table 4.SelectEdit Figure/Fill CN-spherein the menu. EachPatom will now have its full complement of 4 O atoms. 5.Repeat
+step 3 to select all thePatoms
+again. 6.SelectEdit Figure/Atom stylefrom theDraw
+Atomsmenu. A small dialog bow will appear with a list of possible
+atom drawing styles. Notice the first one is blank; that will cause the atom to
+not be
+
+of possible
+atom drawing styles. Notice the first one is blank; that will cause the atom to
+not be drawn. Selectpolyhedraand pressOK. EachPatom will be drawn as a brass colored polyhedron (with too many faces to be a
+tetrahedron because a nearby Ca atom was included – this will be fixed in a
+moment). 7.Now
+do step 3 yet again but this time select theOatoms. 8.SelectEdit Figure/Atom styleand pick the blank entry and
+pressOK; the O atoms will vanish leaving some oddpolyhedraand the Ca and F atoms. 9.Select
+theDrawing Optionstab and change theBond
+search factorto0.80and pressEnter; the oddpolyhedrawill
+immediately change totetrahedra. 10.You
+can adjust thevan der Waals scaleto
+make all the balls any size you desire. 11.If
+you don’t like the fact that both Ca and F are in a very similar green, you can
+change this. Select theDraw Atomstab, then do step 3 selecting theCaatoms. 12.SelectEdit/Atom colorin theDraw
+Atomsmenu. A color selection dialog box will appear (NB: this
+dialog is operatin
+
+tom colorin theDraw
+Atomsmenu. A color selection dialog box will appear (NB: this
+dialog is operating system dependent – we will assume you are using a Windows7
+machine). The dialog box looks like (I pressedDefine
+Custom Colors) The steps for changing a color is
+to either a) choose your color by finding it inBasic
+colorsand then pressOKor b) pressDefine Custom Colors, move
+the cross around on the spectrum display, set the vertical slider for the
+luminosity (ColorSolidwill show the result), and then pressOK.
+The drawing will now show that color for the atoms and the color will appear in
+theDraw Atomstable. If you don’t like your colors selectEdit/Reset atom colorsto put them back to their
+default colors. In my drawing I’ve made the Ca atoms a medium gray
+
+GSAS-II will compute all the distances and angles among all
+the atoms you select in the Atoms table with controls on the range of atom-atom
+distances to consider either globally or by atom type. 1.To
+start select theAtomstab inPhases/fap. 2.Select
+the first Ca atoms by clicking on its row label (an“0”). Add to the selection the other Ca atom and the P
+atom in the same way with the Ctrl key down; all will be highlighted in blue. 3.SelectCompute/Show Distances & Anglesfrom theAtomsmenu. A small dialog box will appear Here you have individual controls
+on various atom radii to consider for both distance and angle calculations as
+well as global search factors. Considering our experience with drawing the PO4tetrahedratheBondandAngle search factorsmay be too large for this case.
+Change both to0.8and pressOK. GSAS-II will then display on the console formatted
+tables of individual atom distances and angles withesdsas appropriate for the two Ca atoms and the P atom. *****************************
+
+and angles withesdsas appropriate for the two Ca atoms and the P atom. ******************************************************************************** Interatomic Distances and Angles for phasefap ******************************************************************************** Space Group: P 63/m The lattice is centrosymmetric primitive
+hexagonal The Laue symmetry is 6/m The lattice point group is 6/m Multiplicity of a general site is 12 The inversion center is located at 0,0,0 The equivalent positions are: ( 1)X,Y,Z( 2)X-Y,X, 1/2+Z ( 3)-Y,X-Y,Z( 4)-X,-Y, 1/2+Z ( 5)Y-X,-X,Z( 6)Y,Y-X, 1/2+Z Unit cell: a = 9.37189(19) b = 9.37189 c =
+6.88591(4) alpha = 90 beta = 90 gamma = 120 Volume = 523.777(8) Distances & angles for CA1 at0.333330.666670.00202 ******************************************************************************** Tocell+(sym. op.)dist.CA1CA1CA1CA1CA1CA1 O6O6 CA1[ 01 0]+(-2)3.471(4) CA1[ 01 1]+(-2)3.415(4) CA1[ 00 0]+(-4)3.471(4) CA1[ 00 1]+(-4)3.415(4) CA1[ 11 0]+(-6)3.471(
+
+471(4) CA1[ 01 1]+(-2)3.415(4) CA1[ 00 0]+(-4)3.471(4) CA1[ 00 1]+(-4)3.415(4) CA1[ 11 0]+(-6)3.471(4) CA1[ 11 1]+(-6)3.415(4) O5[ 00 0]+(1)2.3860(28) O5[ 11 0]+(3)2.3860(28) O5[ 01 0]+(5)2.3860(28) O6[ 00-1]+(2)2.4620(31) O6[ 11-1]+(4)2.4620(31) O6[ 01-1]+(6)2.4620(31) Distances & angles for CA2 at0.241610.992310.25 ******************************************************************************** Tocell+(sym. op.)dist.F4O6O7O7O7 F4[ 01 0]+(1)2.3012(11) O6[ 11 0]+(3)2.350(4) O7[ 01 0]+(1)2.5128(30) O7[ 01 0]+(6)2.3434(24) O7[ 01 0]+(-3)2.3434(24) O7[ 01 1]+(-4)2.5128(30) Distances & angles for P3 at0.397150.367810.25 ******************************************************************************** Tocell+(sym. op.)dist.O5O6O7 O5[ 00 0]+(1)1.548(4) O6[ 00 0]+(1)1.569(4)110.37(23) O7[ 00 0]+(1)1.5167(27)110.07(15)108.77(15) O7[ 00 1]+(-4)1.5167(27)110.07(15)108.77(15)108.74(23) There is probably too many bonds shown for the Ca1 atom and
+no angles given; you can repeat the calculation with
+
+ably too many bonds shown for the Ca1 atom and
+no angles given; you can repeat the calculation with somewhat smaller Ca radii
+to fix this. Setting theBondandAngleCa radii to2.1and1.9, respectively, and
+theAngle search
+factorto0.95gave ******************************************************************************** Interatomic Distances and Angles for phasefap ******************************************************************************** Space Group: P 63/m The lattice is centrosymmetric primitive
+hexagonal The Laue symmetry is 6/m The lattice point group is 6/m Multiplicity of a general site is 12 The inversion center is located at 0,0,0 The equivalent positions are: ( 1)X,Y,Z( 2)X-Y,X, 1/2+Z ( 3)-Y,X-Y,Z( 4)-X,-Y, 1/2+Z ( 5)Y-X,-X,Z( 6)Y,Y-X, 1/2+Z Unit cell: a = 9.37189(19) b = 9.37189 c =
+6.88591(4) alpha = 90 beta = 90 gamma = 120 Volume = 523.777(8) Distances & angles for CA1 at0.333330.666670.00202 ********************************************************************************
+
+333330.666670.00202 ******************************************************************************** Tocell+(sym. op.)dist.O5O5O5O6O6 O5[ 00 0]+(1)2.3860(28) O5[ 11 0]+(3)2.3860(28)74.44(11) O5[ 01 0]+(5)2.3860(28)74.44(11)74.44(11) O6[ 00-1]+(2)2.4620(31)124.40(11)154.16(12)92.77(9) O6[ 11-1]+(4)2.4620(31)92.77(9)124.40(11)154.16(12)75.80(12) O6[ 01-1]+(6)2.4620(31)154.16(12)92.77(9)124.40(11)75.80(12)75.80(12) Distances & angles for CA2 at0.241610.992310.25 ******************************************************************************** Tocell+(sym. op.)dist.F4O6O7O7O7 F4[ 01 0]+(1)2.3012(11) O6[ 11 0]+(3)2.350(4)152.07(12) O7[ 01 0]+(1)2.5128(30)81.10(7)74.63(11) O7[ 01 0]+(6)2.3434(24)102.85(8)85.36(8)135.15(12) O7[ 01 0]+(-3)2.3434(24)102.85(8)85.36(8)77.50(6)141.17(14) O7[ 01 1]+(-4)2.5128(30)81.10(7)74.63(11)58.76(12)77.50(6)135.15(12) Distances & angles for P3 at0.397150.367810.25 ******************************************************************************** Tocell+(sym. op.)
+
+5 ******************************************************************************** Tocell+(sym. op.)dist.O5O6O7 O5[ 00 0]+(1)1.548(4) O6[ 00 0]+(1)1.569(4)110.37(23) O7[ 00 0]+(1)1.5167(27)110.07(15)108.77(15) O7[ 00 1]+(-4)1.5167(27)110.07(15)108.77(15)108.74(23) whichis probably more reasonable. This concludes this tutorial for Rietveld refinement offluroapatite.

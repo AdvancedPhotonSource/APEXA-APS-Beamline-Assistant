@@ -469,9 +469,74 @@ def index_capsule(technique: str, cap_dir: Path, collection, embedder) -> int:
     return total
 
 
+def _html_to_text(raw: str) -> str:
+    """Strip HTML to readable text. Prefers BeautifulSoup; falls back to a regex so
+    the indexer stays offline-clean and dependency-light."""
+    try:
+        from bs4 import BeautifulSoup  # type: ignore
+        soup = BeautifulSoup(raw, "html.parser")
+        for tag in soup(["script", "style", "nav", "footer"]):
+            tag.decompose()
+        return soup.get_text("\n")
+    except Exception:
+        import re as _re
+        txt = _re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+        txt = _re.sub(r"(?s)<[^>]+>", " ", txt)
+        import html as _html
+        return _html.unescape(txt)
+
+
+# Tool/technique documentation sets vendored as local files under
+# knowledge_base/docs/<domain>/ (.md/.rst/.txt/.html). Offline-clean to INDEX; a
+# separate web-tier fetch script populates the dirs (GSAS-II from Query-GSAS, TomoPy
+# from readthedocs). Each domain maps to a `type` the `domain` router scopes to.
+_DOC_SETS = {
+    "gsas-ii":  {"type": "gsas-ii",  "label": "GSAS-II documentation"},
+    "tomo-doc": {"type": "tomo-doc", "label": "TomoPy documentation"},
+}
+
+
+def index_doc_set(domain: str, docs_dir: Path, collection, embedder) -> int:
+    """Index one vendored documentation set (GSAS-II, TomoPy, …) as its own
+    retrieval subcategory. Each chunk is tagged with the set's `type` so a
+    `domain`-scoped query reaches exactly this corpus, with inline-citable sources."""
+    spec = _DOC_SETS.get(domain, {"type": domain, "label": domain})
+    files: List[Path] = []
+    for ext in ("*.md", "*.rst", "*.txt", "*.html", "*.htm"):
+        files.extend(sorted(docs_dir.rglob(ext)))
+    total = 0
+    for f in files:
+        raw = f.read_text(encoding="utf-8", errors="ignore")
+        text = _html_to_text(raw) if f.suffix.lower() in (".html", ".htm") else raw
+        if not text.strip():
+            continue
+        h = file_hash(f)
+        rel = f.relative_to(docs_dir)
+        source = f"{domain}/{rel.as_posix()}"
+        for i, chunk in enumerate(chunk_flat_text(text, chunk_size=400)):
+            collection.add(
+                documents=[chunk],
+                embeddings=[embed_doc(embedder, chunk)],
+                metadatas=[{
+                    "source": source,
+                    "type": spec["type"],
+                    "technique": "",
+                    "page": 0,
+                    "chunk_index": i,
+                    "file_hash": h,
+                    "citation": f"{spec['label']}: {rel.as_posix()}",
+                    "bibkey": "", "title": f.stem, "authors": "",
+                    "year": "", "journal": "", "doi": "", "topics": "",
+                }],
+                ids=[f"doc_{domain}_{rel.as_posix().replace('/', '_')}_c{i}"],
+            )
+            total += 1
+    return total
+
+
 def _populate_documents(kb_path: Path, collection, embedder):
     stats = {"papers": 0, "logbooks": 0, "books": 0, "capsules": 0,
-             "total_chunks": 0, "papers_with_bib": 0}
+             "doc_sets": 0, "total_chunks": 0, "papers_with_bib": 0}
 
     papers_dir = kb_path / "papers"
     if papers_dir.exists():
@@ -542,6 +607,25 @@ def _populate_documents(kb_path: Path, collection, embedder):
                 raise ValueError("A selected source produced no searchable text; active index retained")
             print(f"      ✓ Indexed {n} chunks")
             stats["capsules"] += 1
+            stats["total_chunks"] += n
+
+    # Tool/technique documentation sets (GSAS-II, TomoPy, …) under docs/<domain>/.
+    # Offline-clean: indexes whatever local files a web-tier fetch step vendored.
+    docs_root = kb_path / "docs"
+    if docs_root.exists():
+        print()
+        print("\U0001f4d6 Indexing documentation sets...")
+        for domain in sorted(_DOC_SETS):
+            dset = docs_root / domain
+            if not dset.is_dir():
+                continue
+            print(f"   Processing: {domain}")
+            n = index_doc_set(domain, dset, collection, embedder)
+            if n <= 0:
+                print(f"      (no indexable files in {dset}; skipped)")
+                continue
+            print(f"      ✓ Indexed {n} chunks")
+            stats["doc_sets"] += 1
             stats["total_chunks"] += n
 
     return stats

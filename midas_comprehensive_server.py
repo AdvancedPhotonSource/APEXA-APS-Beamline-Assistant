@@ -9352,14 +9352,40 @@ def get_typical_parameters():
 
 
 @mcp.tool()
-async def query_hedm_knowledge(
+async def query_knowledge(
     question: str,
     max_results: int = 3,
+    domain: Optional[str] = None,
     source_type: Optional[str] = None,
     technique: Optional[str] = None,
-    retrieval_mode: str = "dense"
+    retrieval_mode: str = "dense",
+    min_similarity: float = 0.6,
 ) -> str:
-    """Query the HEDM knowledge base using semantic search across papers, logbooks, books, and technique capsules.
+    """Search APEXA's beamline knowledge base — papers, logbooks, books, vendored
+    MIDAS technique capsules, and tool docs (GSAS-II, TomoPy) — and answer with inline
+    [N] citations. Covers ALL techniques, not just HEDM.
+
+    ROUTING — go to the right corpus, not the HEDM-dominant default:
+      domain: the technique/tool to scope the search to, e.g. "gsas-ii", "tomo",
+              "bcdi", "ff-hedm", "nf-hedm", "pf-hedm", "dfxm", "xrd-ct", "pdf",
+              "calibrate-integrate". Use it so a GSAS-II question searches GSAS-II docs
+              and a BCDI question searches BCDI content — not MIDAS/HEDM by default.
+              Pass "all" to search every domain. When omitted, APEXA scopes to the
+              session's ACTIVE technique if one is known (auto-routing), else all.
+      (domain is the friendly name for the technique/source_type filters below; an
+       explicit technique= or source_type= still composes and wins.)
+
+    Args:
+        question: Natural language question about the technique, crystallography, etc.
+        max_results: Number of relevant excerpts to return (default: 3)
+        domain: Technique/tool to scope to (see ROUTING above), or "all".
+        source_type: Filter by document type: "paper", "logbook", "book", "capsule",
+                 "gsas-ii", "tomo-doc", or None.
+        technique: Explicit technique-capsule id (composes with/overrides domain).
+        min_similarity: Confidence floor (default 0.6). Excerpts below it are dropped;
+                 if none clear it, the tool returns status="no_match" rather than
+                 marginal chunks — so an out-of-corpus question is answered honestly,
+                 not with a low-confidence citation. Set 0 to disable the floor.
 
     This tool searches through indexed research papers, experimental logbooks,
     crystallography textbooks, and vendored MIDAS technique capsules to answer
@@ -9388,10 +9414,58 @@ async def query_hedm_knowledge(
                  apply to both retrievers.
 
     Returns:
-        JSON string with relevant excerpts, sources, and confidence scores
+        JSON with excerpts, [N] markers, a references list, and sources/scores.
     """
-    from apexa_knowledge_service import query_knowledge
-    return await asyncio.to_thread(query_knowledge, question, max_results,
+    from apexa_knowledge_service import query_knowledge as _kb_query
+    # Resolve the friendly `domain` into the engine's source_type/technique filters.
+    # An explicit technique=/source_type= wins; domain="all" clears any scope.
+    st, tq = source_type, technique
+    d = (domain or "").strip().lower()
+    if d and d != "all" and not technique and not source_type:
+        st2, tq2 = _resolve_knowledge_domain(d)
+        st, tq = st2, tq2
+    elif d == "all":
+        st, tq = None, None
+    return await asyncio.to_thread(_kb_query, question, max_results, st, tq,
+                                   retrieval_mode, min_similarity)
+
+
+# domain → (source_type, technique). A domain is either a document class the indexer
+# tags (gsas-ii docs, tomo-doc) or a capsule technique id. One place to add a domain.
+_DOMAIN_MAP = {
+    "gsas-ii": ("gsas-ii", None), "gsas2": ("gsas-ii", None), "gsasii": ("gsas-ii", None),
+    "tomo-doc": ("tomo-doc", None), "tomopy": ("tomo-doc", None),
+}
+# Capsule-technique domains resolve to a technique filter (the chunk's `technique` tag).
+_CAPSULE_DOMAINS = {
+    "tomo", "bcdi", "ff-hedm", "nf-hedm", "pf-hedm", "dfxm", "xrd-ct", "dct-tt",
+    "pdf", "defect", "calibrate-integrate", "solve-cell", "sx", "snapshot-xrd",
+    "column-content", "powder-refinement", "beamline-alignment",
+}
+
+
+def _resolve_knowledge_domain(domain: str):
+    """Map a friendly domain name to (source_type, technique). Unknown → technique
+    filter (fail-open: a capsule id we don't list still scopes correctly)."""
+    if domain in _DOMAIN_MAP:
+        return _DOMAIN_MAP[domain]
+    if domain in _CAPSULE_DOMAINS:
+        return (None, domain)
+    return (None, domain)   # treat any other token as a technique id
+
+
+@mcp.tool()
+async def query_hedm_knowledge(
+    question: str,
+    max_results: int = 3,
+    source_type: Optional[str] = None,
+    technique: Optional[str] = None,
+    retrieval_mode: str = "dense",
+) -> str:
+    """Back-compat alias for query_knowledge (the KB is no longer HEDM-only). Prefer
+    query_knowledge with a `domain` to route to the right corpus."""
+    from apexa_knowledge_service import query_knowledge as _kb_query
+    return await asyncio.to_thread(_kb_query, question, max_results,
                                    source_type, technique, retrieval_mode)
 
 

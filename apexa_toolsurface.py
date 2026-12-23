@@ -66,7 +66,8 @@ CORE_TOOLS: tuple[str, ...] = (
     "open_science_view",
     # midas server — discovery / orientation
     "recommend_workflow",
-    "query_hedm_knowledge",
+    "query_knowledge",         # routed, multi-domain RAG (gsas-ii/tomo/bcdi/… + HEDM)
+    "query_hedm_knowledge",    # back-compat alias; same engine
     "inspect_dataset_file",
 )
 

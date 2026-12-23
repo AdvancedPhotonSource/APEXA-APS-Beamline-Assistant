@@ -193,7 +193,8 @@ def query_knowledge(
     max_results: int = 3,
     source_type: Optional[str] = None,
     technique: Optional[str] = None,
-    retrieval_mode: str = "dense"
+    retrieval_mode: str = "dense",
+    min_similarity: float = 0.6,
 ) -> str:
     """Query the HEDM knowledge base using semantic search across papers, logbooks, books, and technique capsules.
 
@@ -354,19 +355,60 @@ def query_knowledge(
             ex.update(extra)
             excerpts.append(ex)
 
-        # Compact reference list (deduped by source) for the LLM to cite cleanly
-        seen = set()
+        # Abstention floor: drop low-confidence dense hits so the KB does NOT return
+        # marginal chunks for a question it has no real answer to (measured failure: an
+        # out-of-scope "melting point of Inconel 718" came back at sim 0.59 and the
+        # agent could cite it as authoritative). Sparse-only hybrid hits (similarity
+        # None) matched on keywords, a different signal, so they are kept. If nothing
+        # clears the floor, abstain explicitly — a clear "not in the KB" beats a
+        # confident-looking wrong citation. min_similarity<=0 disables the floor.
+        _dropped = []
+        if min_similarity and min_similarity > 0:
+            kept = []
+            for ex in excerpts:
+                s = ex.get("similarity")
+                if s is None or s >= min_similarity:
+                    kept.append(ex)
+                else:
+                    _dropped.append(round(s, 3))
+            excerpts = kept
+            for i, ex in enumerate(excerpts, 1):
+                ex["rank"] = i
+
+        if not excerpts:
+            return json.dumps({
+                "status": "no_match",
+                "question": question,
+                "results_count": 0,
+                "min_similarity": min_similarity,
+                "best_similarity_below_floor": max(_dropped) if _dropped else None,
+                "message": (
+                    "No knowledge-base excerpt cleared the confidence floor "
+                    f"(min_similarity={min_similarity}). This question may be outside "
+                    "the indexed corpus. Do NOT cite a low-confidence chunk as an "
+                    "answer; say the KB has no confident source, or retry with a "
+                    "different domain= / lower min_similarity if you expect a weak match."
+                ),
+            }, indent=2)
+
+        # Inline-citation UX: number the distinct sources [1], [2], … and stamp each
+        # excerpt with its marker, so an answer can carry [N] inline and the N maps to
+        # a reference below — the Query-GSAS-II style, generalized to every domain.
+        seen = {}
         references = []
         for ex in excerpts:
-            if ex['source'] in seen:
-                continue
-            seen.add(ex['source'])
-            references.append({
-                "source": ex['source'],
-                "citation": ex['citation'],
-                "bibkey": ex['bibkey'],
-                "doi": ex['doi'],
-            })
+            src = ex['source']
+            if src not in seen:
+                seen[src] = len(references) + 1
+                references.append({
+                    "n": seen[src],
+                    "marker": f"[{seen[src]}]",
+                    "source": src,
+                    "citation": ex['citation'],
+                    "bibkey": ex['bibkey'],
+                    "doi": ex['doi'],
+                })
+            ex["cite"] = f"[{seen[src]}]"   # the inline marker to use for this excerpt
 
         return json.dumps({
             "status": "success",
@@ -377,10 +419,11 @@ def query_knowledge(
             "references": references,
             "excerpts": excerpts,
             "instruction_to_assistant": (
-                "When answering, cite each excerpt inline using the 'citation' field "
-                "(e.g. 'Sharma et al. (2012). J. Appl. Cryst. 45:693–704. DOI:...') and, "
-                "when available, reference the page number. Use get_bibtex(source) to "
-                "retrieve the BibTeX entry for any cited source."
+                "Answer with INLINE CITATIONS: put each excerpt's 'cite' marker (e.g. [1]) "
+                "right after the sentence it supports, and end with a 'References' list of "
+                "the 'references' entries (marker → citation). Every factual claim must carry "
+                "a marker; do not state anything the excerpts don't support. Use "
+                "get_bibtex(source) for a full BibTeX entry if needed."
             )
         }, indent=2)
 

@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+  <meta charset="utf-8" /><meta name="generator" content="Docutils 0.17.1: http://docutils.sourceforge.net/" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reconstruction with TomoPy &mdash; TomoPy d96d857e37bcbd94b20db5b99a1c47275db83fbd documentation</title>
+      <link rel="stylesheet" href="../_static/pygments.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/css/theme.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/nbsphinx-code-cells.css" type="text/css" />
+    <link rel="shortcut icon" href="../_static/tomopy-logo.svg"/>
+  <!--[if lt IE 9]>
+    <script src="../_static/js/html5shiv.min.js"></script>
+  <![endif]-->
+  
+        <script data-url_root="../" id="documentation_options" src="../_static/documentation_options.js"></script>
+        <script src="../_static/jquery.js"></script>
+        <script src="../_static/underscore.js"></script>
+        <script src="../_static/_sphinx_javascript_frameworks_compat.js"></script>
+        <script src="../_static/doctools.js"></script>
+        <script src="../_static/sphinx_highlight.js"></script>
+        <script crossorigin="anonymous" integrity="sha256-Ae2Vz/4ePdIu6ZyI/5ZGsYnb+m0JlOmKPjt6XZ9JJkA=" src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.4/require.min.js"></script>
+        <script>window.MathJax = {"tex": {"inlineMath": [["$", "$"], ["\\(", "\\)"]], "processEscapes": true}, "options": {"ignoreHtmlClass": "tex2jax_ignore|mathjax_ignore|document", "processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+        <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="author" title="About these documents" href="../about.html" />
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="TomoPy with the ASTRA toolbox" href="astra.html" />
+    <link rel="prev" title="Loading tomographic data" href="data.html" /> 
+<script async type="text/javascript" src="/_/static/javascript/readthedocs-addons.js"></script><meta name="readthedocs-project-slug" content="tomopy" /><meta name="readthedocs-version-slug" content="latest" /><meta name="readthedocs-resolver-filename" content="/ipynb/tomopy.html" /><meta name="readthedocs-http-status" content="200" /></head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search"  style="background: #4f8fb8ff" >
+
+          
+          
+          <a href="../index.html">
+            
+              <img src="../_static/tomopy-logo-wide-mono.svg" class="logo" alt="Logo"/>
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../about.html">About</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../faq.html">Frequently asked questions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#how-can-i-report-bugs">How can I report bugs?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#are-there-any-video-tutorials">Are there any video tutorials?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#are-there-any-segmentation-routines">Are there any segmentation routines?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#are-there-any-tools-for-aligning-projections">Are there any tools for aligning projections?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#what-is-the-astra-toolbox">What is the ASTRA toolbox?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#why-were-tomopy-and-astra-integrated">Why were TomoPy and ASTRA integrated?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#what-is-ufo">What is UFO?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#which-platforms-are-supported">Which platforms are supported?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#do-tomopy-astra-and-ufo-support-all-gpus">Do TomoPy, ASTRA, and UFO support all GPUs?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#can-i-run-this-on-a-hpc-cluster">Can I run this on a HPC cluster?</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../faq.html#why-can-t-i-install-tomopy-from-pypi-using-pip">Why can’t I install TomoPy from PyPI using pip?</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../api.html">API reference</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.misc.corr.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.misc.corr</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.adjust_range"><code class="docutils literal notranslate"><span class="pre">adjust_range()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.circ_mask"><code class="docutils literal notranslate"><span class="pre">circ_mask()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.enhance_projs_aps_1id"><code class="docutils literal notranslate"><span class="pre">enhance_projs_aps_1id()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.gaussian_filter"><code class="docutils literal notranslate"><span class="pre">gaussian_filter()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.inpainter_morph"><code class="docutils literal notranslate"><span class="pre">inpainter_morph()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.median_filter"><code class="docutils literal notranslate"><span class="pre">median_filter()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.median_filter3d"><code class="docutils literal notranslate"><span class="pre">median_filter3d()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.median_filter_cuda"><code class="docutils literal notranslate"><span class="pre">median_filter_cuda()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.median_filter_nonfinite"><code class="docutils literal notranslate"><span class="pre">median_filter_nonfinite()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_nan"><code class="docutils literal notranslate"><span class="pre">remove_nan()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_neg"><code class="docutils literal notranslate"><span class="pre">remove_neg()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_outlier"><code class="docutils literal notranslate"><span class="pre">remove_outlier()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_outlier1d"><code class="docutils literal notranslate"><span class="pre">remove_outlier1d()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_outlier3d"><code class="docutils literal notranslate"><span class="pre">remove_outlier3d()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_outlier_cuda"><code class="docutils literal notranslate"><span class="pre">remove_outlier_cuda()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.remove_ring"><code class="docutils literal notranslate"><span class="pre">remove_ring()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.corr.html#tomopy.misc.corr.sobel_filter"><code class="docutils literal notranslate"><span class="pre">sobel_filter()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.misc.morph.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.misc.morph</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.downsample"><code class="docutils literal notranslate"><span class="pre">downsample()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.pad"><code class="docutils literal notranslate"><span class="pre">pad()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.sino_360_t0_180"><code class="docutils literal notranslate"><span class="pre">sino_360_t0_180()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.sino_360_to_180"><code class="docutils literal notranslate"><span class="pre">sino_360_to_180()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.trim_sinogram"><code class="docutils literal notranslate"><span class="pre">trim_sinogram()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.morph.html#tomopy.misc.morph.upsample"><code class="docutils literal notranslate"><span class="pre">upsample()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.misc.phantom.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.misc.phantom</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.baboon"><code class="docutils literal notranslate"><span class="pre">baboon()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.barbara"><code class="docutils literal notranslate"><span class="pre">barbara()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.cameraman"><code class="docutils literal notranslate"><span class="pre">cameraman()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.checkerboard"><code class="docutils literal notranslate"><span class="pre">checkerboard()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.lena"><code class="docutils literal notranslate"><span class="pre">lena()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.peppers"><code class="docutils literal notranslate"><span class="pre">peppers()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.phantom"><code class="docutils literal notranslate"><span class="pre">phantom()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.shepp2d"><code class="docutils literal notranslate"><span class="pre">shepp2d()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.misc.phantom.html#tomopy.misc.phantom.shepp3d"><code class="docutils literal notranslate"><span class="pre">shepp3d()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.prep.alignment.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.prep.alignment</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.add_jitter"><code class="docutils literal notranslate"><span class="pre">add_jitter()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.add_noise"><code class="docutils literal notranslate"><span class="pre">add_noise()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.align_joint"><code class="docutils literal notranslate"><span class="pre">align_joint()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.align_seq"><code class="docutils literal notranslate"><span class="pre">align_seq()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.blur_edges"><code class="docutils literal notranslate"><span class="pre">blur_edges()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.calc_slit_box_aps_1id"><code class="docutils literal notranslate"><span class="pre">calc_slit_box_aps_1id()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.distortion_correction_proj"><code class="docutils literal notranslate"><span class="pre">distortion_correction_proj()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.distortion_correction_sino"><code class="docutils literal notranslate"><span class="pre">distortion_correction_sino()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.find_slits_corners_aps_1id"><code class="docutils literal notranslate"><span class="pre">find_slits_corners_aps_1id()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.load_distortion_coefs"><code class="docutils literal notranslate"><span class="pre">load_distortion_coefs()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.remove_slits_aps_1id"><code class="docutils literal notranslate"><span class="pre">remove_slits_aps_1id()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.scale"><code class="docutils literal notranslate"><span class="pre">scale()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.shift_images"><code class="docutils literal notranslate"><span class="pre">shift_images()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.alignment.html#tomopy.prep.alignment.tilt"><code class="docutils literal notranslate"><span class="pre">tilt()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.prep.normalize.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.prep.normalize</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.normalize.html#tomopy.prep.normalize.minus_log"><code class="docutils literal notranslate"><span class="pre">minus_log()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.normalize.html#tomopy.prep.normalize.normalize"><code class="docutils literal notranslate"><span class="pre">normalize()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.normalize.html#tomopy.prep.normalize.normalize_bg"><code class="docutils literal notranslate"><span class="pre">normalize_bg()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.normalize.html#tomopy.prep.normalize.normalize_nf"><code class="docutils literal notranslate"><span class="pre">normalize_nf()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.normalize.html#tomopy.prep.normalize.normalize_roi"><code class="docutils literal notranslate"><span class="pre">normalize_roi()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.prep.phase.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.prep.phase</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.phase.html#tomopy.prep.phase.retrieve_phase"><code class="docutils literal notranslate"><span class="pre">retrieve_phase()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.prep.stripe.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.prep.stripe</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_all_stripe"><code class="docutils literal notranslate"><span class="pre">remove_all_stripe()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_dead_stripe"><code class="docutils literal notranslate"><span class="pre">remove_dead_stripe()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_large_stripe"><code class="docutils literal notranslate"><span class="pre">remove_large_stripe()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_based_filtering"><code class="docutils literal notranslate"><span class="pre">remove_stripe_based_filtering()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_based_fitting"><code class="docutils literal notranslate"><span class="pre">remove_stripe_based_fitting()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_based_interpolation"><code class="docutils literal notranslate"><span class="pre">remove_stripe_based_interpolation()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_based_sorting"><code class="docutils literal notranslate"><span class="pre">remove_stripe_based_sorting()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_fw"><code class="docutils literal notranslate"><span class="pre">remove_stripe_fw()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_sf"><code class="docutils literal notranslate"><span class="pre">remove_stripe_sf()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.remove_stripe_ti"><code class="docutils literal notranslate"><span class="pre">remove_stripe_ti()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.stripes_detect3d"><code class="docutils literal notranslate"><span class="pre">stripes_detect3d()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.prep.stripe.html#tomopy.prep.stripe.stripes_mask3d"><code class="docutils literal notranslate"><span class="pre">stripes_mask3d()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.recon.algorithm.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.recon.algorithm</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.algorithm.html#tomopy.recon.algorithm.init_tomo"><code class="docutils literal notranslate"><span class="pre">init_tomo()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.algorithm.html#tomopy.recon.algorithm.recon"><code class="docutils literal notranslate"><span class="pre">recon()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.recon.rotation.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.recon.rotation</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.rotation.html#tomopy.recon.rotation.find_center"><code class="docutils literal notranslate"><span class="pre">find_center()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.rotation.html#tomopy.recon.rotation.find_center_pc"><code class="docutils literal notranslate"><span class="pre">find_center_pc()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.rotation.html#tomopy.recon.rotation.find_center_vo"><code class="docutils literal notranslate"><span class="pre">find_center_vo()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.rotation.html#tomopy.recon.rotation.mask_empty_slice"><code class="docutils literal notranslate"><span class="pre">mask_empty_slice()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.recon.rotation.html#tomopy.recon.rotation.write_center"><code class="docutils literal notranslate"><span class="pre">write_center()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.sim.project.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.sim.project</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_drift"><code class="docutils literal notranslate"><span class="pre">add_drift()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_focal_spot_blur"><code class="docutils literal notranslate"><span class="pre">add_focal_spot_blur()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_gaussian"><code class="docutils literal notranslate"><span class="pre">add_gaussian()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_poisson"><code class="docutils literal notranslate"><span class="pre">add_poisson()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_rings"><code class="docutils literal notranslate"><span class="pre">add_rings()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_salt_pepper"><code class="docutils literal notranslate"><span class="pre">add_salt_pepper()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.add_zingers"><code class="docutils literal notranslate"><span class="pre">add_zingers()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.angles"><code class="docutils literal notranslate"><span class="pre">angles()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.fan_to_para"><code class="docutils literal notranslate"><span class="pre">fan_to_para()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.para_to_fan"><code class="docutils literal notranslate"><span class="pre">para_to_fan()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.project"><code class="docutils literal notranslate"><span class="pre">project()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.project2"><code class="docutils literal notranslate"><span class="pre">project2()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.project.html#tomopy.sim.project.project3"><code class="docutils literal notranslate"><span class="pre">project3()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../api/tomopy.sim.propagate.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">tomopy.sim.propagate</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.propagate.html#tomopy.sim.propagate.calc_intensity"><code class="docutils literal notranslate"><span class="pre">calc_intensity()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.propagate.html#tomopy.sim.propagate.probe_gauss"><code class="docutils literal notranslate"><span class="pre">probe_gauss()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/tomopy.sim.propagate.html#tomopy.sim.propagate.propagate_tie"><code class="docutils literal notranslate"><span class="pre">propagate_tie()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../install.html">Install directions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../install.html#installing-from-conda">Installing from Conda</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../install.html#updating-the-installation">Updating the installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../install.html#build-from-source">Build from Source</a></li>
+</ul>
+</li>
+<li class="toctree-l1 current"><a class="reference internal" href="../examples.html">Examples</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="data.html">Loading tomographic data</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Reconstruction with TomoPy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="astra.html">TomoPy with the ASTRA toolbox</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lprec.html">TomoPy with LPrec</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ufo.html">TomoPy with UFO</a></li>
+<li class="toctree-l2"><a class="reference internal" href="vector.html">Vector Reconstruction</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../gpu.html">GPU Support</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../gpu.html#supported-gpus">Supported GPUs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../gpu.html#building-tomopy-with-cuda">Building TomoPy with CUDA</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../gpu.html#reconstructing-with-gpu-offloading">Reconstructing with GPU offloading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../gpu.html#multithreading">Multithreading</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../devguide.html">Development Guide</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../devguide.html#working-with-github">Working with GitHub</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../devguide.html#cloning-the-repository">Cloning the repository</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../devguide.html#committing-changes">Committing changes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../devguide.html#publishing-your-changes">Publishing your changes</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../devguide.html#building-tomopy">Building TomoPy</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../devguide.html#installing-dependencies">Installing dependencies</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../devguide.html#additional-windows-requirements">Additional Windows Requirements</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../devguide.html#additional-cuda-requirements">Additional CUDA Requirements</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../devguide.html#compiling-tomopy">Compiling TomoPy</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../devguide.html#tomopy-the-python-only-modules">TomoPy (the python-only modules)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../devguide.html#libtomo-the-compiled-shared-libraries">libtomo (the compiled shared libraries)</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../devguide.html#running-the-tests">Running the Tests</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devguide.html#coding-conventions">Coding conventions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devguide.html#package-versioning">Package versioning</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../zcredits.html">Credits</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../zcredits.html#references">References</a></li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu"  style="background: #4f8fb8ff" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../index.html">TomoPy</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../index.html" class="icon icon-home" aria-label="Home"></a></li>
+          <li class="breadcrumb-item"><a href="../examples.html">Examples</a></li>
+      <li class="breadcrumb-item active">Reconstruction with TomoPy</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../_sources/ipynb/tomopy.ipynb.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <div class="admonition note">
+<p>This page was generated from <a class="reference external" href="https://github.com/tomopy/tomopy/blob/d96d857e37bcbd94b20db5b99a1c47275db83fbd/doc/source/ipynb/tomopy.ipynb">/doc/source/ipynb/tomopy.ipynb</a>.
+Interactive online version:
+<span class="raw-html"><a href="https://mybinder.org/v2/gh/tomopy/tomopy/d96d857e37bcbd94b20db5b99a1c47275db83fbd?filepath=/doc/source/ipynb/tomopy.ipynb"><img alt="Binder badge" src="https://mybinder.org/badge_logo.svg" style="vertical-align:text-bottom"></a></span></p>
+</div>
+<section id="Reconstruction-with-TomoPy">
+<h1>Reconstruction with TomoPy<a class="headerlink" href="#Reconstruction-with-TomoPy" title="Permalink to this heading">¶</a></h1>
+<p>Here is an example of how to use the gridrec <span id="id2">[<a class="reference internal" href="../zcredits.html#id22" title="Dowd BA, Campbell GH, Marr RB, Nagarkar VV, Tipnis SV, Axe L, and Siddons DP. Developments in synchrotron x-ray computed microtomography at the national synchrotron light source. In Proc. SPIE, volume 3772, 224–236. 1999. URL: https://doi.org/10.1117/12.363725, doi:10.1117/12.363725.">B5</a>]</span> reconstruction algorithm with <a class="reference external" href="https://tomopy.readthedocs.io/en/latest">TomoPy</a> <span id="id3">[<a class="reference internal" href="../zcredits.html#id6" title="Gürsoy D, De Carlo F, Xiao X, and Jacobsen C. Tomopy: a framework for the analysis of synchrotron tomographic data. Journal of Synchrotron Radiation, 21(5):1188–1193, 2014.">A1</a>]</span>.</p>
+<p>First <a class="reference external" href="https://tomopy.readthedocs.io/en/latest/install.html">install</a> TomoPy.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[1]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">tomopy</span>
+</pre></div>
+</div>
+</div>
+<p>Tomographic data input in TomoPy is supported by <a class="reference external" href="https://dxchange.readthedocs.io">DXchange</a>.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[2]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">dxchange</span>
+</pre></div>
+</div>
+</div>
+<p><a class="reference external" href="https://matplotlib.org/">Matplotlib</a> provides plotting of the result in this notebook. <a class="reference external" href="https://www.paraview.org">Paraview</a> or other tools are available for more sophisticated 3D rendering.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+</pre></div>
+</div>
+</div>
+<p>Import and activate Python’s built in logging module if desired. It may print something helpful.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span><span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<p>This <a class="reference external" href="https://github.com/tomopy/tomopy/blob/master/source/tomopy/data/tooth.h5">data set</a> file format follows the <a class="reference external" href="http://www.aps.anl.gov">APS</a> beamline <a class="reference external" href="https://www1.aps.anl.gov/Imaging">2-BM and 32-ID</a> <a class="reference external" href="https://dxfile.readthedocs.io">data-exchange</a> definition. Other file format readers for other synchrotrons are also available with <a class="reference external" href="https://dxchange.readthedocs.io/en/latest/source/api/dxchange.exchange.html">DXchange</a>.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">proj</span><span class="p">,</span> <span class="n">flat</span><span class="p">,</span> <span class="n">dark</span><span class="p">,</span> <span class="n">theta</span> <span class="o">=</span> <span class="n">dxchange</span><span class="o">.</span><span class="n">read_aps_32id</span><span class="p">(</span>
+    <span class="n">fname</span><span class="o">=</span><span class="s1">'../../../source/tomopy/data/tooth.h5'</span><span class="p">,</span>
+    <span class="n">sino</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>  <span class="c1"># Select the sinogram range to reconstruct.</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:dxchange.reader:Data successfully imported: /home/dching/Documents/tomopy/source/tomopy/data/tooth.h5
+INFO:dxchange.reader:Data successfully imported: /home/dching/Documents/tomopy/source/tomopy/data/tooth.h5
+INFO:dxchange.reader:Data successfully imported: /home/dching/Documents/tomopy/source/tomopy/data/tooth.h5
+INFO:dxchange.reader:Data successfully imported: /home/dching/Documents/tomopy/source/tomopy/data/tooth.h5
+</pre></div></div>
+</div>
+<p>Plot the sinogram</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">plt</span><span class="o">.</span><span class="n">imshow</span><span class="p">(</span><span class="n">proj</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:])</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/ipynb_tomopy_11_0.png" src="../_images/ipynb_tomopy_11_0.png" />
+</div>
+</div>
+<p>If the angular information is not avaialable from the raw data you need to set the data collection angles. In this case, <code class="docutils literal notranslate"><span class="pre">theta</span></code> is set as equally spaced between 0-180 degrees.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">theta</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">theta</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">angles</span><span class="p">(</span><span class="n">proj</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+<p>Perform the flat-field correction of raw data:</p>
+<div class="math notranslate nohighlight">
+\[\frac{proj - dark} {flat - dark}\]</div>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[8]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">proj</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="n">proj</span><span class="p">,</span> <span class="n">flat</span><span class="p">,</span> <span class="n">dark</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<p>Calculate $ -log(proj) $ to linearize transmission tomography data.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">proj</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">minus_log</span><span class="p">(</span><span class="n">proj</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<p>Tomopy provides various methods (<span id="id4">[<a class="reference internal" href="../zcredits.html#id21" title="Tilman D, Felix B, and Andreas S. Automated determination of the center of rotation in tomography data. Journal of the Optical Society of America A, 23(5):1048–1057, 2006.">B12</a>]</span>, <span id="id5">[<a class="reference internal" href="../zcredits.html#id34" title="Vo N, Drakopoulos M, Atwood RC, and Reinhard C. Reliable method for calculating the center of rotation in parallel-beam tomography. Optics Express, 22(16):19078–19086, 2014.">B25</a>]</span>, <span id="id6">[<a class="reference internal" href="../zcredits.html#id23" title="Manuel GS, Thurman ST, and Fienup JR. Efficient subpixel image registration algorithms. Optics Letters, 33(2):156–158, 2008.">B16</a>]</span>) to <a class="reference external" href="http://tomopy.readthedocs.io/en/latest/api/tomopy.recon.rotation.html">find the rotation center</a>.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[10]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">rot_center</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">find_center</span><span class="p">(</span><span class="n">proj</span><span class="p">,</span> <span class="n">theta</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="mi">290</span><span class="p">,</span> <span class="n">ind</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:tomopy.recon.rotation:Trying rotation center: [290.]
+INFO:tomopy.recon.rotation:Function value = 2.014651
+INFO:tomopy.recon.rotation:Trying rotation center: [304.5]
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:tomopy.recon.rotation:Function value = 2.076837
+INFO:tomopy.recon.rotation:Trying rotation center: [275.5]
+INFO:tomopy.recon.rotation:Function value = 2.259117
+INFO:tomopy.recon.rotation:Trying rotation center: [297.25]
+INFO:tomopy.recon.rotation:Function value = 1.920647
+INFO:tomopy.recon.rotation:Trying rotation center: [304.5]
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:tomopy.recon.rotation:Function value = 2.076837
+INFO:tomopy.recon.rotation:Trying rotation center: [293.625]
+INFO:tomopy.recon.rotation:Function value = 1.939667
+INFO:tomopy.recon.rotation:Trying rotation center: [300.875]
+INFO:tomopy.recon.rotation:Function value = 1.997986
+INFO:tomopy.recon.rotation:Trying rotation center: [295.4375]
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:tomopy.recon.rotation:Function value = 1.908336
+INFO:tomopy.recon.rotation:Trying rotation center: [293.625]
+INFO:tomopy.recon.rotation:Function value = 1.939667
+INFO:tomopy.recon.rotation:Trying rotation center: [296.34375]
+INFO:tomopy.recon.rotation:Function value = 1.906685
+INFO:tomopy.recon.rotation:Trying rotation center: [297.25]
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+Reconstructing 1 slice groups with 1 master threads...
+</pre></div></div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area stderr docutils container">
+<div class="highlight"><pre>
+INFO:tomopy.recon.rotation:Function value = 1.920647
+INFO:tomopy.recon.rotation:Trying rotation center: [295.890625]
+INFO:tomopy.recon.rotation:Function value = 1.906942
+</pre></div></div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 1 slice groups with 1 master threads...
+</pre></div></div>
+</div>
+<p>Reconstruct using the gridrec algorithm. Tomopy provides various <a class="reference external" href="http://tomopy.readthedocs.io/en/latest/api/tomopy.recon.algorithm.html">reconstruction</a> and provides wrappers for other libraries such as the <a class="reference external" href="https://sourceforge.net/p/astra-toolbox/wiki/Home/">ASTRA toolbox</a>.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[11]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">recon</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">recon</span><span class="p">(</span><span class="n">proj</span><span class="p">,</span> <span class="n">theta</span><span class="p">,</span> <span class="n">center</span><span class="o">=</span><span class="n">rot_center</span><span class="p">,</span> <span class="n">algorithm</span><span class="o">=</span><span class="s1">'gridrec'</span><span class="p">,</span> <span class="n">sinogram_order</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+Reconstructing 2 slice groups with 2 master threads...
+</pre></div></div>
+</div>
+<p>Mask each reconstructed slice with a circle.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[12]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">recon</span> <span class="o">=</span> <span class="n">tomopy</span><span class="o">.</span><span class="n">circ_mask</span><span class="p">(</span><span class="n">recon</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ratio</span><span class="o">=</span><span class="mf">0.95</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[13]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">plt</span><span class="o">.</span><span class="n">imshow</span><span class="p">(</span><span class="n">recon</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:])</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/ipynb_tomopy_24_0.png" src="../_images/ipynb_tomopy_24_0.png" />
+</div>
+</div>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[ ]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span>
+</pre></div>
+</div>
+</div>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="data.html" class="btn btn-neutral float-left" title="Loading tomographic data" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="astra.html" class="btn btn-neutral float-right" title="TomoPy with the ASTRA toolbox" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2013-2019, Argonne National Laboratory.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

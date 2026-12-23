@@ -1,0 +1,196 @@
+·Exercise files are foundhere. The data files are also used in the 3rd section of
+theFit
+Peaks/Autoindexing tutorial.
+
+In a Rietveld fit, a number of different items are fit,
+potentially at the same time. These include the lattice parameters, atomic positions
+and displacement (aka “temperature”,UisoandUij) parameters for one or more
+phases, as well as peak shapes parameters either for broadening from either the
+sample or the instrument (avoid doing both together), background fitting terms
+and one or two correction terms needed to describe peak shifts due to apparent
+sample placement. In addition, there could be other terms needed to describe
+additional experimental conditions such as for absorption, preferred
+orientation or extinction. These parameters can be divided into four
+categories: experimental (peak shapes, peak shifts and background), lattice
+parameters, structural parameters (atom positions and U values) and intensity
+correction terms (absorption, preferred orientation and extinction). In Rietveld, the reflection intensities are generated from the
+structural and intensity correction parameter
+
+eld, the reflection intensities are generated from the
+structural and intensity correction parameters, but there are two approaches to
+full-pattern fitting that treat reflection intensities as arbitrary: (1) Pawley
+fitting, developed by Stuart Pawley [Pawley, G. S. (1981). "Unit-Cell
+Refinement from Powder Diffraction Scans." Journal of Applied
+Crystallography 14: 357-361.], where peak intensities are treated as
+least-squares variables. (2) Le Bail fitting, from Armel Le Bail [Le Bail, A.
+(2005). "Whole powder pattern decomposition methods and applications: A
+retrospection." Powder Diffraction 20(4): 316-326.] The Le Bail approach,
+demonstrated by this tutorial, takes advantage of the fact that Hugo Rietveld
+developed a rather ingenious approach to estimating reflection intensities: the
+idea behind this is that for every point in a pattern where one or more
+reflections contribute, one can estimate the relative contribution from each
+reflection from the structure factor magnitude, F2cal
+
+n estimate the relative contribution from each
+reflection from the structure factor magnitude, F2calc,
+from the approximate crystal structure model, adjusted for reflection
+multiplicity (m), preferred orientation and various other geometric
+corrections. Simply apportioning the observed powder pattern intensities point
+by point to each reflection provides an estimate for the observed structure
+factors, F2obs. The quality of this estimate improves as
+the crystal structure model approaches reality. Le Bail’s method cleverly
+appropriates Rietveld’s intensity extraction, but assuming the crystal
+structure model is unknown, sets all F2calcvalues to an
+initial value (e.g. 1.0). After the intensity extraction is performed, a set of
+F2obsvalues is obtained. These initially treat every F2obs/mratio as equivalent and will not be very accurate, but they are much better
+reflection estimates than the initial F2calcvalues (all
+unity). The F2calcvalues are set to the extracted F2obsand the Le Bail fit
+
+initial F2calcvalues (all
+unity). The F2calcvalues are set to the extracted F2obsand the Le Bail fit can be repeated, giving even better intensity estimates.
+This process is equivalent to a steepest descents minimization and it will converge
+to a self-consistent set of intensities that will give best possible agreement
+to the observed pattern. Note that the apportionment of intensity for
+reflections that are very closely overlapped will tend to make their F2calcvalues approximately equal. (Note that the Pawley approach will tend makem*F2obsvalues equal for complete reflection overlap; neither is likely to be
+accurate.) Note that when either Pawley or Le Bail intensity extraction are
+used, the structural and intensity correction parameters no longer affect the
+intensity computations. Such parameters should not be included in the fit as
+they will produce singularities in the refinement. If included inadvertently,
+GSAS-II will usually remove them from the fit along with providing annoying
+
+included inadvertently,
+GSAS-II will usually remove them from the fit along with providing annoying warning
+messages, but it is possible that this parameter removal process could fail and
+the refinement may not run properly. After the LeBail option has been invoked, the Calculate/Refine
+menu command will execute a preliminary LeBail only “zero cycles” refinement in
+which only F2obsis adjusted via the LeBail method. It is
+cycled 10 times or until a minimum is reached. After that completes, the
+Rietveld/LeBail refinement proceeds allowing least-squares minimization of
+non-intensity dependent parameters toward a more global fit to the data.
+Successive runs allowing other parameters to be varied can then be used to
+progressively improve the fit and produce a best estimate of the F2obs. There are many reasons to use Le Bail fitting. The technique was
+developed to obtain a set of reflection intensities for structure solution. It
+can also be used to treat an impurity, where lattice parameter
+
+ntensities for structure solution. It
+can also be used to treat an impurity, where lattice parameters are known but
+the structural details are not or for fitting lattice parameters where likewise
+the structure is not known. Le Bail fitting is also useful prior to a
+structural fit. It can allow determination of reasonable starting values for
+the background, peak shapes and unit cell parameters so they can be fixed until
+the late stages of the refinement, although the freedom in peak intensities may
+bias some parameters (e.g. background and profile coefficients) if there is a
+large number of overlapping reflections. Another use is to see when artifacts
+in the background or peak shapes limit how well the pattern can be fit. A Le Bail
+or Pawley fit provides an estimate for the best possibleRwpand reducedχ2values that can be expected for a dataset. For complex patterns, where it is
+difficult to discern where allowed reflections are present, comparison of Le
+Bail or Pawley fits can provide i
+
+to discern where allowed reflections are present, comparison of Le
+Bail or Pawley fits can provide insight on extinction conditions. A lower
+symmetry space group with fewer extinctions should provide a better fit to
+warrant its consideration.
+
+In this exercise you we will use Le Bail fitting to extract
+approximate reflection intensities. This is similar to what is done in the
+beginning of the “Charge Flipping in GSAS-II - sucrose” tutorial, which instead
+uses Pawley fitting. It follows logically from the third example in the “Fit
+Peaks/Autoindexing in GSAS-II” tutorial, from where the sucrose unit cell was
+determined. Alternately, a project (start.gpx) file is provided in theexercise filesto start without the previous tutorial.
+
+From the final project file, after completing the indexing
+and creating the phase, make the the following changes: ·Controls: Set the “Max cycles”
+value to 5 ·Limits: Raise the upper data limit from 8
+to24degrees ·Background: Add a background peak at5.5deg with sigma=10,000,
+set the flag to refine the peak intensity. This is to accommodate a broad peak
+in the background from the Kapton capillary used to hold the sucrose sample. ·Instrument parameters: Use theOperations/Reset
+profilemenu command to return to the beamline-supplied terms; turn
+off refinement of all terms ·Sample parameters: turn off refinement of
+thehistogram
+scale factorand make sure the goniometer radius is1000mm. ·Phase Sucrose/Data tab: UseEdit phase/Add
+powder histogramsto link this phase to the powder dataset; set the
+refine flag on for thesizeterm and themicrostrainterm. ·Phase Sucrose/General tab: Set theRefine unit
+cellflag. These changes have been applied to a GSAS-II project file
+from the conclusion of the 3rd
+
+cellflag. These changes have been applied to a GSAS-II project file
+from the conclusion of the 3rd Example within “Fit Peaks/Autoindexing in GSAS-II”
+tutorial and is provided as for this tutorial as filestart.gpx.
+
+On the phase Data tab, press theStart Le Bail extraction?button to put the refinement into Le Bail mode. The window will be redrawn with all intensity dependent
+variables removed from view and the LeBail button has changed to “Stop LeBail
+extraction?”.
+
+Do theCalculate/Refinemenu command. A popup message will
+appear informing you that it will do the initial zero cycle LeBail fit of the
+intensities. pressOk. The refinement will proceed and yieldRwp~34%. The popup has an Ok and Cancel buttons. The plot
+has been updated with this fit. You should have a look to be sure that the peaks are in the
+right places and that some calculated intensity is present under them.
+Otherwise you should press Cancel & adjust things as appropriate (e.g.
+lattice parameters). PressOkto save this & proceed to the 1stfull Rietveld/LeBail refinement. The next refinement will include those
+parameters you selected for a full Rietveld/LeBail refinement. The initial
+residual should be where the initial LeBail fit finished.This will run through five cycles of Rietveld/Le Bail fitting and
+the residual will drop toRwp~12.6% and the fit will be much improved PressOKto accept these results.
+
+pt these results.
+
+Clearly, further improvement in the fit is desirable. Closely
+examining the fit shows issues with background, profile shape and peak
+positions. Plotting the (obs-cal)/sigma curve
+(press thewkey) and enlarging it (use the crossed-arrows button and drag the right mouse
+button upwards inside the lower box), as shown above, shows that further
+background improvement might be expected with more background terms. ·Change to use6chebyschev-1 parameters. ·Also refinesigandposfor the single background peak. The peak positions are probably offset from a sample
+position error (it is almost always present) ·SelectSample Xdisplin Sample
+Parameters The peak shape shows perhaps (in this case) inadequately
+determined instrumental U, V & W parameters ·In Instrument Parameters selectU, V & Wfor refinement. DoCalculate/Refine; there will be a high residual for the
+initial steps but will quickly settle down toRwp~
+6.0% Pretty clearly, this sucrose sample gave an instrumental
+profile that was better than wh
+
+toRwp~
+6.0% Pretty clearly, this sucrose sample gave an instrumental
+profile that was better than what the provided instrument parameter file
+indicated The solid line is from the default set of instrument
+parameters, the crosses are from the single peak fits done in the peak fitting
+tutorial and the dashed curve is from the results of this fit.
+
+At this point the fit is still poorer than what would be
+expected based on counting statistics (which would yield a reducedχ2value close to 1.)
+Looking closely at the data and computed pattern, as shown below for example,
+leads one to believe that the profile is still not being well-fit. A Le Bail fit provides a good way to explore different peak
+shape broadening options. Moreover, if the intended use of the extracted
+structure factors is structure solution, then one wants the best LeBail fit
+possible. Investigation of a number of models for anisotropic peak broadening
+finds that theRwpcan be reduced to 5.23%,
+through use of the Popa/Stephens model formicrostrain(refining 9 terms in the generalized mustrain model), with a plausiblemicrostraindirectional plot, as below. A fit that uses
+fewer terms that is almost as good uses uniaxial crystallite domain size
+broadening along the 010 axis and uniaxialmicrostrainbroadening along the 010 axis, my residual wasRwp= 5.38%. This adds 2 only par
+
+nd uniaxialmicrostrainbroadening along the 010 axis, my residual wasRwp= 5.38%. This adds 2 only parameters. We will continue with the isotropic size
+and generalized mustrain models; my finalRwpafter several sets of LeBail/Rietveld refinement wasRwp= 5.197%. The important result here is that this sample exhibit
+non-ideal broadening artifacts. This could be due to milling of the sucrose
+during manufacture creating defects that cannot be well-fit with a conventional
+peak shape. From this fit, it is now clear that best possible fit to be
+expected from any structural model will have aRwpon the order of 5% and a reducedχ2value on the order of 1.5, since no crystal
+structure model could give a better intensity fit than a Le Bail or Pawley fit.
+
+A perhaps further improvement in the extracted structure factors
+with the aim of using then in structure solution can be obtained by
+reinitializing the LeBail extraction using the now better parameter set. Go to
+the Data tab. Notice the message on the righthand status line; to reset
+the LeBail intensities, “cycle” the Le Bail button. PressStop Le Bail
+extraction(NB: this will set the refinement into normal Rietveld mode
+– impossible because the model contains no atoms!). The window will be redrawn
+to include the intensity dependent parameters. Now press it again (Start Le bail
+extraction?). The window will be redrawn again. The next refinement
+will start with new initial structure factor values (=1.0) and will do the
+preliminary “zero cycle” Le Bail refinement. You may leave the refinement
+parameters alone. The refinement will start out high (Rwp~67%) but will quickly
+drop to ~5.7% because all the other parameters are near their optimal values. PressOKto continue with the Rietveld/LeBa
+
+se all the other parameters are near their optimal values. PressOKto continue with the Rietveld/LeBail part of the
+refinement; a popup will show the status of this part. PressOK. Set the number of cycles to20and repeatCalculate/Refineuntil the fit has converged (it may take several repeats as this part of a Le
+Bail refinement does converge slowly). I gotRwp=
+5.26% when I quit recycling the refinement. You can now use these extracted
+intensities to see if they can be used for a charge flipping structure solution
+(I did get it to work once – otherwise many failures).
