@@ -1,0 +1,14 @@
+[
+  {"question": "How do I choose per-ring RingThresh values for an FF-HEDM run?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure", "README"], "category": "parameters"},
+  {"question": "What MinPeakSNR should I set and why?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure"], "category": "parameters"},
+  {"question": "How is the Wedge determined for far-field HEDM?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-1-geometry", "README"], "category": "geometry"},
+  {"question": "How do I set the omega sign / rotation convention for the aero stage?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-1-geometry", "README"], "category": "geometry"},
+  {"question": "Does SkipFrame apply to GE far-field data and what does it do?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-1-geometry"], "category": "parameters"},
+  {"question": "How do I survey an FF dataset before configuring a run?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-0-survey"], "category": "workflow"},
+  {"question": "How do I read and trust the FF grain reconstruction report?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-4-read-report", "phase-5-trust"], "category": "trust"},
+  {"question": "How good is the grain position accuracy and how do I validate against EBSD or NF?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-5-trust"], "category": "trust"},
+  {"question": "What is RhoD and in what units is it written?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure"], "category": "parameters"},
+  {"question": "Why does my FF run return zero peaks or an empty grain list?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["DIAGNOSIS", "phase-2-configure"], "category": "diagnosis"},
+  {"question": "What are the fixed vs configured parameters for an FF-HEDM experiment?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["ENVELOPE"], "category": "parameters"},
+  {"question": "How do I run the full FF reconstruction pipeline end to end?", "domain": "ff-hedm", "expect_type": "capsule", "ground_truth": ["phase-3-run", "README"], "category": "workflow"}
+]

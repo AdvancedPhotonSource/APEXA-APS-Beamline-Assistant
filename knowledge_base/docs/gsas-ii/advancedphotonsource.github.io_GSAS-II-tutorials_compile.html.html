@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>1.7.1. Compiling GSAS-II &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="1.8.1. Installing Externally-developed Software" href="install-external.html" />
+    <link rel="prev" title="1.6.1. GSAS-II Installation after Installing Python" href="install-python.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="install-external.html" title="1.8.1. Installing Externally-developed Software"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="install-python.html" title="1.6.1. GSAS-II Installation after Installing Python"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+          <li class="nav-item nav-item-1"><a href="install.html" accesskey="U"><span class="section-number">1. </span>Installing GSAS-II: Overview</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">1.7.1. </span>Compiling GSAS-II</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <style> .clear {clear: both;}</style><a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="compiling-gsas-ii">
+<span id="index-0"></span><span id="id1"></span><h1><span class="section-number">1.7.1. </span>Compiling GSAS-II<a class="headerlink" href="#compiling-gsas-ii" title="Link to this heading">¶</a></h1>
+<p>The vast majority of GSAS-II’s code is written in Python, but where
+speed or complex analysis is
+needed a small amount of code is written in other languages. There are
+several small routines in Fortran used for speed, as well as the
+complex codes for space group
+analysis code (taken from the original GSAS package) and the DIFFaX
+code, for faulted materials, has also been incorporated.
+There is also one routine
+for image analysis written in C and one for magnetic k-vector
+analysis, written in Cython. There are also two small stand-alone
+programs used for the NIST*LATTICE unit cell analysis capability.
+All of these routines must be compiled to provide dynamic-link
+libraries and executable programs, which we refer to collectively as the GSAS-II
+binaries. Versions of these must match the operating system where they
+will be run and must also match the version of Python and numpy module
+that they will be used with. Most users will install versions of the GSAS-II
+binaries that have been distributed with GSAS-II, but they can be
+compiled by users and in some cases that will be necessary. The
+documentation here discusses these files.</p>
+<p>Note that GSAS-II is compiled using a utility called <code class="docutils literal notranslate"><span class="pre">meson</span></code>.
+For Python prior to 3.10, a build process with a utility called
+<code class="docutils literal notranslate"><span class="pre">Scons</span></code> may be needed, but this
+stopped working for GSAS-II with Python 3.12.
+The now obsolete <code class="docutils literal notranslate"><span class="pre">master</span></code> branch uses Scons and the
+<code class="docutils literal notranslate"><span class="pre">main</span></code> branch uses meson.</p>
+<p>Most people will not need this, but some specific
+installation details are discussed in the source code documentation,
+<a class="reference external" href="https://advancedphotonsource.github.io/GSAS-II-tutorials/compile.html">on compiling GSAS-II</a>.</p>
+<section id="supplied-binary-files">
+<h2><span class="section-number">1.7.1.1. </span>Supplied Binary Files<a class="headerlink" href="#supplied-binary-files" title="Link to this heading">¶</a></h2>
+<p>The GSAS-II binaries are supplied on GitHub as “release” files, in
+<a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/latest">https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/latest</a>. In
+that location, the files are in tar archives named as
+<code class="docutils literal notranslate"><span class="pre">prefix</span></code>_p<code class="docutils literal notranslate"><span class="pre">X.X</span></code>_n<code class="docutils literal notranslate"><span class="pre">Y.Y</span></code> where
+<code class="docutils literal notranslate"><span class="pre">prefix</span></code> is noted below and <code class="docutils literal notranslate"><span class="pre">X.X</span></code> is the Python version and <code class="docutils literal notranslate"><span class="pre">Y.Y</span></code> is
+the numpy version:</p>
+<p>Prefix naming:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>Windows-10: 64-bit Intel-compatible processors. [Prefix <code class="docutils literal notranslate"><span class="pre">win_64_</span></code>]</p></li>
+<li><p>MacOS: Intel processors. [Prefix <code class="docutils literal notranslate"><span class="pre">mac_64_</span></code>]</p></li>
+<li><p>MacOS: ARM processors, aka Apple Silicon (M1, etc). [Prefix <code class="docutils literal notranslate"><span class="pre">mac_arm_</span></code>]</p></li>
+<li><p>Linux: 64-bit Intel-compatible processors. [Prefix <code class="docutils literal notranslate"><span class="pre">linux_64_</span></code>]</p></li>
+<li><p>Linux: ARM processors (64-bit and 32-bit Raspberry Pi OS only).
+[Prefixes <code class="docutils literal notranslate"><span class="pre">linux_arm32_</span></code> and <code class="docutils literal notranslate"><span class="pre">linux_arm64_</span></code>]</p></li>
+</ul>
+</div></blockquote>
+<p>Some older binary files with combinations of older Python and
+NumPy versions can be found in the older svn repository for GSAS-II:
+<a class="reference external" href="https://subversion.xray.aps.anl.gov/trac/pyGSAS/browser/Binaries">https://subversion.xray.aps.anl.gov/trac/pyGSAS/browser/Binaries</a></p>
+</section>
+<section id="compiling-with-meson-for-linux-macos">
+<h2><span class="section-number">1.7.1.2. </span>Compiling with meson for Linux/MacOS<a class="headerlink" href="#compiling-with-meson-for-linux-macos" title="Link to this heading">¶</a></h2>
+<p>Compiling GSAS-II binaries is quite simple on Linux and MacOS and a
+bit more complex on Windows.
+One needs to install the
+Python meson and cython packages and a C compiler and the GFortran
+compiler.</p>
+<p>On Linux it probably best to use compilers supplied with the
+dist using a commands such as <code class="docutils literal notranslate"><span class="pre">apt-get</span></code> or <code class="docutils literal notranslate"><span class="pre">yum</span></code>,
+but it is also possible to install these compilers via conda
+from conda-forge. The conda route has the advantage of not requiring admin privs.
+For Linux, one can add the extra packages needed for compilation to
+the Python environment used by GSAS-II. Below it is assumed that the
+Python environment is managed with conda, but on Linux it is also
+possible to utilize the distribution-supplied packages and/or PyPi
+(pip). It is also possible to use separate environments for
+compilation and for running GSAS-II.</p>
+<p>For Mac, while there are several ways to potentially install the tools
+needed for compilation (for example homebrew) and one can use separate
+environments for compilation and for running GSAS-II, below a single
+environment is used and all software is loaded via conda.</p>
+<p>Note that if the gsas2main installer is used, this can replace
+steps (1) and (3), below. In that case use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">source</span> <span class="o">.../</span><span class="n">g2main</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+</pre></div>
+</div>
+<p>to activate Python/conda, where <code class="docutils literal notranslate"><span class="pre">.../g2main</span></code> is the location where gsas2main was
+installed. And in place of step (3) use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">.../</span><span class="n">g2main</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span>
+</pre></div>
+</div>
+<p>where again <code class="docutils literal notranslate"><span class="pre">.../g2main</span></code> is the location where gsas2main was installed.</p>
+<p>1.
+Install an initial, bare-bones Python environment</p>
+<blockquote>
+<div><p>This can be installed
+using the miniforge installer from conda-forge at
+<a class="reference external" href="https://github.com/conda-forge/miniforge/releases/latest">https://github.com/conda-forge/miniforge/releases/latest</a>. Then
+activate Python/conda as instructed by the installer (or use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">source</span> <span class="o">~/</span><span class="n">miniforge3</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+</pre></div>
+</div>
+<p>where <code class="docutils literal notranslate"><span class="pre">~/miniforge3</span></code> is the location where miniforge was installed.)
+Then use the conda command to install the following packages to run GSAS-II:</p>
+<blockquote>
+<div><p>python, numpy, matplotlib-base, scipy, wxpython, pyopengl, imageio, h5py,
+hdf5, pillow, requests, pycifrw, pybaselines, git, gitpython, conda</p>
+</div></blockquote>
+<p>(see <a class="reference external" href="https://gsas-ii.readthedocs.io/en/latest/packages.html#gui-requirements">the GUI requirement section of the Developers manual</a>.)</p>
+</div></blockquote>
+<p>2.
+Install the Python build routines and the compilers:</p>
+<blockquote>
+<div><p>MacOS:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">install</span> <span class="n">python</span> <span class="n">numpy</span> <span class="n">meson</span> <span class="n">cython</span> <span class="n">clang</span> <span class="n">compilers</span> <span class="n">git</span> <span class="o">-</span><span class="n">c</span> <span class="n">conda</span><span class="o">-</span><span class="n">forge</span>
+</pre></div>
+</div>
+<p>Linux:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">apt</span><span class="o">-</span><span class="n">get</span> <span class="n">gcc</span> <span class="n">gfortran</span> <span class="n">git</span>
+</pre></div>
+</div>
+</div></blockquote>
+<p>or use the dnf command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">dnf</span> <span class="n">install</span> <span class="n">gcc</span><span class="o">-</span><span class="n">gfortran</span> <span class="n">git</span>
+</pre></div>
+</div>
+<p>Also for Linux make sure that meson and cython are installed (using
+conda or pip):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   conda install python numpy meson cython -c conda-forge
+
+Note that the GSAS-II binaries will be compiled to work with a
+specific version of Python and numpy, if you have more than one conda
+environment, and will use a different environment to compile vs. run
+GSAS-II, you may want to pin the Python and numpy versions above by
+specifying them in the conda command (such as using ``python=3.13`` and
+``numpy=2.2`` in place of ``python`` and ``numpy`` above) to match the
+environment where GSAS-II will be run.
+</pre></div>
+</div>
+<p>3.
+Download the GSAS-II sources (if not already done) and move to the directory:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">&lt;...&gt;</span> <span class="c1"># select where you wish to install GSAS-II</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="o">-</span><span class="n">b</span> <span class="n">main</span> <span class="n">G2</span>
+<span class="n">cd</span> <span class="n">G2</span>
+</pre></div>
+</div>
+<p>4.
+Create a scratch directory to compile GSAS-II into:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">meson</span> <span class="n">setup</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">GSASIIc</span>
+</pre></div>
+</div>
+<p>Note that this command will fail if cython, GFortran and a c
+complier is not found. If the flang compiler is found, meson will
+use it, but the resulting binaries may not work properly.</p>
+<p>5.
+Move to the setup directory and compile:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">GSASIIc</span>
+<span class="n">meson</span> <span class="nb">compile</span>
+</pre></div>
+</div>
+<p>6.
+Install GSAS-II Binaries</p>
+<blockquote>
+<div><p>There are two choices for how to install the GSAS-II binaries to
+where they can be found by the software. If only one user will use
+GSAS-II, use option (A), which also allows multiple GSAS-II
+installations to share a
+single set of binaries (should a user wish to keep multiple
+versions available). When GSAS-II is installed on a server
+or possibly multiple versions of GSAS-II will be installed that
+need to have different versions of the binaries, use option (B) and
+the GSAS-II binaries will be placed with the GSAS-II source files.</p>
+<blockquote>
+<div><ul>
+<li><p>Install the GSAS-II binaries so they can be used by the
+current user (A):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">meson</span> <span class="nb">compile</span> <span class="n">local</span><span class="o">-</span><span class="n">install</span>
+</pre></div>
+</div>
+<p>This command will copy the compiled files to
+<code class="docutils literal notranslate"><span class="pre">~/.GSASII/bin</span></code>, which is appropriate for when one user
+will access the GSAS-II program. It also allows multiple
+GSAS-II installations (should a user wish to keep multiple
+versions available).</p>
+</li>
+<li><p>Or when GSAS-II is installed on a server, the GSAS-II
+binaries can be placed with the GSAS-II source files
+installed with the git command (into …/G2) (B):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">meson</span> <span class="nb">compile</span> <span class="n">system</span><span class="o">-</span><span class="n">install</span>
+</pre></div>
+</div>
+<p>If the first command used was <code class="docutils literal notranslate"><span class="pre">cd</span> <span class="pre">~/software</span></code> then GSAS-II was
+installed into <code class="docutils literal notranslate"><span class="pre">~/software/G2</span></code> and the binaries will be installed into
+<code class="docutils literal notranslate"><span class="pre">~/software/G2/GSASII/bin</span></code>.</p>
+</li>
+</ul>
+</div></blockquote>
+</div></blockquote>
+<p>7.
+(Optional) Clean up:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">activate</span> <span class="n">base</span>
+<span class="n">rm</span> <span class="o">-</span><span class="n">rf</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">GSASIIc</span>
+</pre></div>
+</div>
+<p>Note that <code class="docutils literal notranslate"><span class="pre">base</span></code> above may need to be replaced with the name of the
+environment that was used if not base and <code class="docutils literal notranslate"><span class="pre">.../G2</span></code> here and below will be the
+location used to install GSAS-II in step (2).</p>
+<p>8.
+(Optional) Create shortcuts:</p>
+<blockquote>
+<div><p>Linux:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">.../</span><span class="n">G2</span><span class="o">/</span><span class="n">GSASII</span><span class="o">/</span><span class="n">install</span><span class="o">/</span><span class="n">makeLinux</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>MacOS:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">.../</span><span class="n">G2</span><span class="o">/</span><span class="n">GSASII</span><span class="o">/</span><span class="n">install</span><span class="o">/</span><span class="n">makeMacApp</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+</div></blockquote>
+<p>9.
+(Recommended) Run Self-tests:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">activate</span> <span class="n">base</span>
+<span class="n">conda</span> <span class="n">install</span> <span class="n">pytest</span>
+<span class="n">cd</span> <span class="o">.../</span><span class="n">G2</span>
+<span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">pytest</span> <span class="o">.../</span><span class="n">G2</span><span class="o">/</span><span class="n">tests</span>
+</pre></div>
+</div>
+<p id="example-pytest-output">The output from the self-tests will appear as below, where each
+period (“.”) represents a successfully run test. A “F” will appear in
+place of the period, if a test fails. The tests will usually complete
+in a minute or two.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">=================================================</span> <span class="n">test</span> <span class="n">session</span> <span class="n">starts</span> <span class="o">=================================================</span>
+<span class="n">platform</span> <span class="n">win32</span> <span class="o">--</span> <span class="n">Python</span> <span class="mf">3.13.1</span><span class="p">,</span> <span class="n">pytest</span><span class="o">-</span><span class="mf">8.3.4</span><span class="p">,</span> <span class="n">pluggy</span><span class="o">-</span><span class="mf">1.5.0</span>
+<span class="n">rootdir</span><span class="p">:</span> <span class="n">C</span><span class="p">:</span>\<span class="n">Users</span>\<span class="n">toby</span>\<span class="n">G2</span>
+<span class="n">configfile</span><span class="p">:</span> <span class="n">pyproject</span><span class="o">.</span><span class="n">toml</span>
+<span class="n">collected</span> <span class="mi">27</span> <span class="n">items</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_diffax</span><span class="o">.</span><span class="n">py</span> <span class="o">.</span>                                                                                        <span class="p">[</span>  <span class="mi">3</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_elm</span><span class="o">.</span><span class="n">py</span> <span class="o">.</span>                                                                                           <span class="p">[</span>  <span class="mi">7</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_image</span><span class="o">.</span><span class="n">py</span> <span class="o">..</span>                                                                                        <span class="p">[</span> <span class="mi">14</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_kvec</span><span class="o">.</span><span class="n">py</span> <span class="o">.....</span>                                                                                      <span class="p">[</span> <span class="mi">33</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_lattice</span><span class="o">.</span><span class="n">py</span> <span class="o">........</span>                                                                                <span class="p">[</span> <span class="mi">62</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_nistlat</span><span class="o">.</span><span class="n">py</span> <span class="o">....</span>                                                                                    <span class="p">[</span> <span class="mi">77</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_scriptref</span><span class="o">.</span><span class="n">py</span> <span class="o">.</span>                                                                                     <span class="p">[</span> <span class="mi">81</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_spg</span><span class="o">.</span><span class="n">py</span> <span class="o">....</span>                                                                                        <span class="p">[</span> <span class="mi">96</span><span class="o">%</span><span class="p">]</span>
+<span class="o">..</span>\<span class="n">tests</span>\<span class="n">test_tofref</span><span class="o">.</span><span class="n">py</span> <span class="o">.</span>                                                                                        <span class="p">[</span><span class="mi">100</span><span class="o">%</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+<section id="compiling-with-meson-for-windows">
+<h2><span class="section-number">1.7.1.3. </span>Compiling with meson for Windows<a class="headerlink" href="#compiling-with-meson-for-windows" title="Link to this heading">¶</a></h2>
+<p>Compiling GSAS-II binaries is bit more complex on Windows because
+separate Python environments <em>must</em> be used for compilation and
+running GSAS-II (it appears that inclusion of git and GFortran in the
+same installation causes problems with accessing libraries needed by the compiler).
+There are other ways potentially to install the tools
+needed for compilation, but use of conda will be much simpler, but
+will require use of command-line commands (in a cmd.exe window, the
+commands have not been tested with PowerShell).</p>
+<p>Note that if the gsas2main installer is used, this can replace
+steps (1) and (2), below. In that case, use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">...</span>\<span class="n">g2main</span>\<span class="n">Scripts</span>\<span class="n">activate</span>
+</pre></div>
+</div>
+<p>to activate Python/conda, where <code class="docutils literal notranslate"><span class="pre">...\g2main</span></code> is the location where gsas2main was
+installed. And in place of step (3) use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">...</span>\<span class="n">g2main</span>\<span class="n">GSAS</span><span class="o">-</span><span class="n">II</span>
+</pre></div>
+</div>
+<p>where again <code class="docutils literal notranslate"><span class="pre">...\g2main</span></code> is the location where gsas2main was installed.</p>
+<p>1.
+Install miniforge</p>
+<blockquote>
+<div><p>An initial, bare-bones Python environment can be installed
+using the miniforge installer from conda-forge at
+<a class="reference external" href="https://github.com/conda-forge/miniforge/releases/latest">https://github.com/conda-forge/miniforge/releases/latest</a>. Run the
+downloaded <code class="docutils literal notranslate"><span class="pre">.exe</span></code> file. Once that has completed use command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">...</span>\<span class="n">miniforge3</span>\<span class="n">Scripts</span>\<span class="n">activate</span>
+</pre></div>
+</div>
+<p>where <code class="docutils literal notranslate"><span class="pre">...\miniforge3</span></code> is the location where miniforge was
+installed to enable the Python/conda environment. Or in the start
+menu use the “Start miniforge prompt” command which does the same
+thing.</p>
+<p>Use this command to install the following packages to run GSAS-II
+(note this is a very long line):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">install</span> <span class="n">python</span> <span class="n">numpy</span> <span class="n">matplotlib</span><span class="o">-</span><span class="n">base</span> <span class="n">wxpython</span> <span class="n">pyopengl</span> <span class="n">scipy</span> <span class="n">git</span> <span class="n">gitpython</span> <span class="n">PyCifRW</span> <span class="n">pillow</span> <span class="n">conda</span> <span class="n">requests</span> <span class="n">hdf5</span> <span class="n">h5py</span> <span class="n">imageio</span> <span class="n">zarr</span> <span class="n">xmltodict</span> <span class="n">pybaselines</span> <span class="n">seekpath</span> <span class="n">pywin32</span> <span class="o">-</span><span class="n">c</span> <span class="n">conda</span><span class="o">-</span><span class="n">forge</span> <span class="o">-</span><span class="n">y</span>
+</pre></div>
+</div>
+<p>(see <a class="reference external" href="https://gsas-ii.readthedocs.io/en/latest/packages.html#gui-requirements">the GUI requirement section of the Developers manual</a>
+for more info.)</p>
+</div></blockquote>
+<p>2.
+Download the GSAS-II sources (if not already done) and move to the directory:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">&lt;...&gt;</span> <span class="c1"># select where you wish to install GSAS-II</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="o">-</span><span class="n">b</span> <span class="n">main</span> <span class="n">G2</span>
+<span class="n">cd</span> <span class="n">G2</span>
+</pre></div>
+</div>
+<p>3.
+Install the Python build routines and the compilers:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">create</span> <span class="o">-</span><span class="n">p</span> <span class="o">..</span>\<span class="n">cmpl</span> <span class="n">meson</span> <span class="n">cython</span> <span class="n">gcc</span> <span class="n">gfortran</span> <span class="n">python</span> <span class="n">numpy</span> <span class="o">-</span><span class="n">c</span> <span class="n">conda</span><span class="o">-</span><span class="n">forge</span> <span class="o">-</span><span class="n">y</span>
+</pre></div>
+</div>
+<p>Note that this is done in separate environment that is located in
+directory <code class="docutils literal notranslate"><span class="pre">..\cmpl</span></code> relative to GSAS-II.</p>
+<p>4.
+Create a scratch directory to compile GSAS-II into:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">activate</span> <span class="o">..</span>\<span class="n">cmpl</span>
+<span class="n">meson</span> <span class="n">setup</span> <span class="o">..</span>\<span class="n">tmp</span>
+</pre></div>
+</div>
+<p>5.
+Move to the setup directory and compile:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">..</span>\<span class="n">tmp</span>
+<span class="n">meson</span> <span class="nb">compile</span>
+</pre></div>
+</div>
+<p>6.
+Install the GSAS-II binaries</p>
+<blockquote>
+<div><p>There are two choices for how to install the GSAS-II binaries to
+where they can be found by the software. If only one user will use
+GSAS-II, use option (A), which also allows multiple GSAS-II installations to share a
+single set of binaries (should a user wish to keep multiple
+versions available). When GSAS-II is installed on a server
+or possibly multiple versions of GSAS-II will be installed that
+need to have different versions of the binaries, use option (B) and
+the GSAS-II binaries will be placed with the GSAS-II source files.</p>
+<blockquote>
+<div><ul>
+<li><p>Install the GSAS-II binaries so they can be used by the
+current user (A):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">meson</span> <span class="nb">compile</span> <span class="n">local</span><span class="o">-</span><span class="n">install</span>
+</pre></div>
+</div>
+</li>
+</ul>
+<blockquote>
+<div><p>This command will copy the compiled files to <code class="docutils literal notranslate"><span class="pre">.GSASII\bin</span></code> in the
+Home directory (usually <code class="docutils literal notranslate"><span class="pre">c:\Users\&lt;your-name&gt;</span></code>), which
+is appropriate for when one user will access the GSAS-II
+program.</p>
+</div></blockquote>
+<ul>
+<li><p>Or when GSAS-II is installed on a server, the GSAS-II binaries
+can be placed with the GSAS-II source files (B):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">meson</span> <span class="nb">compile</span> <span class="n">system</span><span class="o">-</span><span class="n">install</span>
+</pre></div>
+</div>
+</li>
+</ul>
+<blockquote>
+<div><p>If the first command used was <code class="docutils literal notranslate"><span class="pre">cd</span> <span class="pre">software</span></code> then GSAS-II was
+installed into <code class="docutils literal notranslate"><span class="pre">software\G2</span></code> and the binaries will be installed into
+<code class="docutils literal notranslate"><span class="pre">software\G2\GSASII\bin</span></code>.</p>
+</div></blockquote>
+</div></blockquote>
+</div></blockquote>
+<p>7.
+Clean up:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">..</span>
+<span class="n">rmdir</span> <span class="o">/</span><span class="n">s</span> <span class="n">tmp</span>
+<span class="n">rmdir</span> <span class="o">/</span><span class="n">s</span> <span class="n">cmpl</span>
+</pre></div>
+</div>
+<p>8.
+Create shortcuts:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">activate</span> <span class="n">base</span>
+<span class="n">python</span> <span class="n">G2</span>\<span class="n">GSASII</span>\<span class="n">install</span>\<span class="n">makeBat</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>9.
+(Recommended) Run Self-tests:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">activate</span> <span class="n">base</span>
+<span class="n">conda</span> <span class="n">install</span> <span class="n">pytest</span>
+<span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">pytest</span> <span class="n">G2</span>\<span class="n">tests</span>
+</pre></div>
+</div>
+<p>See above for an example of what to expect from the self tests.</p>
+<section id="a-script-to-install-compile-gsas-ii">
+<h3><span class="section-number">1.7.1.3.1. </span>A script to Install &amp; Compile GSAS-II<a class="headerlink" href="#a-script-to-install-compile-gsas-ii" title="Link to this heading">¶</a></h3>
+<p>A simple way to install and compile GSAS-II uses the supplied
+<code class="docutils literal notranslate"><span class="pre">gitcompile.py</span></code> script. See <a class="reference internal" href="install-python.html#gitcompile"><span class="std std-ref">Using the gitcompile.py installer</span></a> for details.</p>
+</section>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">1.7.1. Compiling GSAS-II</a><ul>
+<li><a class="reference internal" href="#supplied-binary-files">1.7.1.1. Supplied Binary Files</a></li>
+<li><a class="reference internal" href="#compiling-with-meson-for-linux-macos">1.7.1.2. Compiling with meson for Linux/MacOS</a></li>
+<li><a class="reference internal" href="#compiling-with-meson-for-windows">1.7.1.3. Compiling with meson for Windows</a><ul>
+<li><a class="reference internal" href="#a-script-to-install-compile-gsas-ii">1.7.1.3.1. A script to Install &amp; Compile GSAS-II</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+  <li><a href="install.html"><span class="section-number">1. </span>Installing GSAS-II: Overview</a><ul>
+      <li>Previous: <a href="install-python.html" title="previous chapter"><span class="section-number">1.6.1. </span>GSAS-II Installation after Installing Python</a></li>
+      <li>Next: <a href="install-external.html" title="next chapter"><span class="section-number">1.8.1. </span>Installing Externally-developed Software</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>1. Installing GSAS-II: Overview &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="1.1.1. Windows: Detailed GSAS2MAIN Installation Instructions" href="install-g2f-win.html" />
+    <link rel="prev" title="GSAS-II Home Page" href="index.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="install-g2f-win.html" title="1.1.1. Windows: Detailed GSAS2MAIN Installation Instructions"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="index.html" title="GSAS-II Home Page"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">1. </span>Installing GSAS-II: Overview</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="installing-gsas-ii-overview">
+<h1><span class="section-number">1. </span>Installing GSAS-II: Overview<a class="headerlink" href="#installing-gsas-ii-overview" title="Link to this heading">¶</a></h1>
+<p id="index-0">GSAS-II requires a number of coordinated installation actions and there are many
+different ways this can be accomplished. One needs – not only the necessary Python source
+code for GSAS-II – but also a Python interpreter that includes a
+<a class="reference external" href="https://gsas-ii.readthedocs.io/en/latest/packages.html#python-requirements">number of “add-on” Python packages</a>
+for additional capabilities. The Python and add-on modules
+much match the operating system for the
+computer where the software will be run. Further, GSAS-II requires that a small amount
+of its code be compiled, typically for speed, and these files must
+match both the computer OS and to the Python/numpy versions.
+Here I outline different a few different installation approaches.</p>
+<p>Most users of GSAS-II, particularly those using Windows and MacOS, are seeking
+a simple way to install and run the software and can live
+with the idea that they may have duplicated Python installations (several hundreds of MB each)
+on their computer. The GSAS2MAIN self-installer provides for that
+simple installation. It can be
+<a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/latest">downloaded from here</a>. The
+GSAS2MAIN self-installer also has the advantage that once GSAS-II is
+installed, updates can be obtained from a command in the Help menu.
+More details on the GSAS2MAIN installation process are
+summarized by operating systems in the next few sections of this web
+page, with links to more detailed instructions should those be
+needed. Links to alternate
+installation options follow after that, along with information needed
+for anyone wishing to help develop GSAS-II.</p>
+<section id="gsas2main-installer-for-windows">
+<span id="index-1"></span><h2><span class="section-number">1.1. </span>GSAS2MAIN installer for Windows<a class="headerlink" href="#gsas2main-installer-for-windows" title="Link to this heading">¶</a></h2>
+<p>For Windows download file <a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-Windows-x86_64.exe">https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-Windows-x86_64.exe</a> and run it.
+After the installer is started, you will have a choice for where to
+install the software (the default is usually OK, but something like
+<code class="docutils literal notranslate"><span class="pre">c:\software</span></code> might be better, if your computer security allows that.)</p>
+<p>You do not need to have administrator access to your computer to
+install GSAS-II, and installing from an admin account is not
+recommended, but apparently the newest windows security makes it
+hard to install software that is not registered with Microsoft: I am
+told you have to first right click, go to Properties, and check the “Unblock” box.</p>
+<p>More complete installation instructions on the
+installation process with GSAS2MAIN on windows are linked below.</p>
+<div class="toctree-wrapper compound" id="index-2">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-g2f-win.html">1.1.1. Windows: Detailed GSAS2MAIN Installation Instructions</a></li>
+</ul>
+</div>
+</section>
+<section id="gsas2main-installer-for-macos">
+<h2><span class="section-number">1.2. </span>GSAS2MAIN installer for MacOS<a class="headerlink" href="#gsas2main-installer-for-macos" title="Link to this heading">¶</a></h2>
+<p>For ARM (M1,…) MacOS use a command such as:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">g2</span><span class="o">=</span><span class="s2">"https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-MacOSX-arm64.sh"</span>
+<span class="n">curl</span> <span class="o">-</span><span class="n">L</span> <span class="s2">"$g2"</span> <span class="o">&gt;</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span><span class="p">;</span> <span class="n">bash</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span> <span class="o">-</span><span class="n">b</span> <span class="o">-</span><span class="n">p</span> <span class="o">~/</span><span class="n">g2main</span>
+</pre></div>
+</div>
+<p>For older Intel MacOS use a command such as:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">g2</span><span class="o">=</span><span class="s2">"https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-MacOSX-x86_64.sh"</span>
+<span class="n">curl</span> <span class="o">-</span><span class="n">L</span> <span class="s2">"$g2"</span> <span class="o">&gt;</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span><span class="p">;</span> <span class="n">bash</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span> <span class="o">-</span><span class="n">b</span> <span class="o">-</span><span class="n">p</span> <span class="o">~/</span><span class="n">g2main</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>This <code class="docutils literal notranslate"><span class="pre">MacOSX-x86_64.sh</span></code> installer will also run on “Apple
+Silicon” processors, but runs significantly more slowly.</p></li>
+</ul>
+<p>Note that in the above, <code class="docutils literal notranslate"><span class="pre">~/g2main</span></code> is where the GSAS-II files will be
+installed where <code class="docutils literal notranslate"><span class="pre">~/g2main</span></code> is a subdirectory named <code class="docutils literal notranslate"><span class="pre">g2main</span></code> in
+your home directory. You can change this to any location you prefer.
+After installation is complete,you will be given a chance to place a
+shortcut for running GSAS-II into the MacOS dock.</p>
+<p>More complete installation instructions on the GSAS2MAIN
+installation process on MacOS are linked below.</p>
+<div class="toctree-wrapper compound" id="index-3">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-g2f-mac.html">1.2.1. MacOS: Detailed GSAS2MAIN Installation Instructions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install-g2f-mac.html#command-line-options">1.2.1.1. Command-line options</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="gsas2main-installer-for-linux">
+<h2><span class="section-number">1.3. </span>GSAS2MAIN installer for Linux<a class="headerlink" href="#gsas2main-installer-for-linux" title="Link to this heading">¶</a></h2>
+<p>Linux turns out to be the hardest system to provide pre-built
+installers. Binary compatibility between Linux systems is not all that
+good, due to incomtabilities in system libraries between
+different Linux dists. Two GSAS2MAIN
+installers are provided for Linux, with
+one built on an APS Redhat Enterprise server,  and the other
+on an Ubuntu GitHub runner (24.04.2 LTS, last I
+checked). Neither may be compatible with other Linux versions.</p>
+<p>There are several other installation options, described in later sections of
+this page, that should work with any Linux distribution. These include
+use of <a class="reference internal" href="install_pixi.html#pixi-installation"><span class="std std-ref">pixi</span></a>, <a class="reference internal" href="install-pip.html#pip-installation"><span class="std std-ref">pip</span></a>
+or installing GSAS-II after Python is installed locally.
+The disadvantage of pixi and pip is that you will need to
+update GSAS-II manually.</p>
+<p>To install GSAS2MAIN in Linux using the GitHub runner  version, use a command such as:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">g2</span><span class="o">=</span><span class="s2">"https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-Linux-x86_64.sh"</span>
+<span class="n">curl</span> <span class="o">-</span><span class="n">L</span> <span class="s2">"$g2"</span> <span class="o">&gt;</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span><span class="p">;</span> <span class="n">bash</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span> <span class="o">-</span><span class="n">b</span> <span class="o">-</span><span class="n">p</span> <span class="o">&lt;</span><span class="n">install</span><span class="o">-</span><span class="n">loc</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<p>That version will not run on APS Redhat Enterprise Linux systems, for
+RHEL install with the alternate installer using command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">g2</span><span class="o">=</span><span class="s2">"https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-rhel-Latest-Linux-x86_64.sh"</span>
+<span class="n">curl</span> <span class="o">-</span><span class="n">L</span> <span class="s2">"$g2"</span> <span class="o">&gt;</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span><span class="p">;</span> <span class="n">bash</span> <span class="o">/</span><span class="n">tmp</span><span class="o">/</span><span class="n">g2</span><span class="o">.</span><span class="n">sh</span> <span class="o">-</span><span class="n">b</span> <span class="o">-</span><span class="n">p</span> <span class="o">&lt;</span><span class="n">install</span><span class="o">-</span><span class="n">loc</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<p>where:</p>
+<blockquote>
+<div><p>&lt;install-loc&gt; is where you want to install the software. (Use of
+<code class="docutils literal notranslate"><span class="pre">~/g2main</span></code>, a subdirectory named <code class="docutils literal notranslate"><span class="pre">g2main</span></code> in your home directory
+is a good choice.)</p>
+</div></blockquote>
+<p>More complete installation instructions on the GSAS2MAIN
+installation process on linux are below.</p>
+<div class="toctree-wrapper compound" id="index-4">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-g2f-linux.html">1.3.1. Linux GSAS2MAIN Installation Details</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install-g2f-linux.html#command-line-options">1.3.1.1. Command-line options</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="installing-gsas-ii-via-pixi">
+<h2><span class="section-number">1.4. </span>Installing GSAS-II via pixi<a class="headerlink" href="#installing-gsas-ii-via-pixi" title="Link to this heading">¶</a></h2>
+<p>The pixi installation system runs quickly and has become quite
+popular. It is a good choice
+for Linux, as it compiles GSAS-II source code locally. The most
+significant disadvantage is that It interferes with GSAS-II’s
+self-updating process,
+unless the <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable</span></code> option is used.
+GSAS-II uses pixi internally to install the software to run
+self-tests every time a change is made to GSAS-II.</p>
+<div class="toctree-wrapper compound" id="index-5">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install_pixi.html">1.4.1. Overview: Installing GSAS-II with pixi</a></li>
+</ul>
+</div>
+</section>
+<section id="installing-gsas-ii-via-pip">
+<h2><span class="section-number">1.5. </span>Installing GSAS-II via pip<a class="headerlink" href="#installing-gsas-ii-via-pip" title="Link to this heading">¶</a></h2>
+<p>The “standard” method for installing Python and packages uses the
+Python package installer and downloads packages from the Python Package Index (PyPI)</p>
+<div class="toctree-wrapper compound" id="index-6">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-pip.html">1.5.1. Overview: Installing GSAS-II with pip</a></li>
+<li class="toctree-l1"><a class="reference internal" href="install-pip.html#examples-of-pip-installation-sequences">1.5.2. Examples of pip installation sequences</a></li>
+</ul>
+</div>
+</section>
+<section id="separate-python-gsas-ii-installation">
+<h2><span class="section-number">1.6. </span>Separate Python &amp; GSAS-II Installation<a class="headerlink" href="#separate-python-gsas-ii-installation" title="Link to this heading">¶</a></h2>
+<p>There are some users and sites that wish to use GSAS-II with Python
+that is installed independently of GSAS-II. This can save disk space and
+may provide some optimization. The web page below describes different
+mechanisms for installing Python and then
+options for installing GSAS-II after Python is installed.</p>
+<div class="toctree-wrapper compound">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-python.html">1.6.1. GSAS-II Installation after Installing Python</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install-python.html#overview">1.6.1.1. Overview</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install-python.html#python-installation-methods">1.6.1.2. Python Installation Methods</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install-python.html#gsas-ii-installation-after-python-installation">1.6.1.3. GSAS-II Installation after Python Installation</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="compiling-gsas-ii">
+<span id="index-7"></span><h2><span class="section-number">1.7. </span>Compiling GSAS-II<a class="headerlink" href="#compiling-gsas-ii" title="Link to this heading">¶</a></h2>
+<p>If using GSAS-II on some Linux dists, or with versions of Python/numpy other than
+what we support, it may be necessary (or a site policy) to compile the
+GSAS-II binaries locally rather than download them. A script is
+supplied (<code class="docutils literal notranslate"><span class="pre">gitcompile.py</span></code>) that downloads GSAS-II and
+compiles the GSAS-II source files (see <a class="reference internal" href="install-python.html#gitcompile"><span class="std std-ref">Using the gitcompile.py installer</span></a>). Alternately, it is possible to
+build and install GSAS-II with pixi (see <a class="reference internal" href="install_pixi.html#pixi-installation"><span class="std std-ref">Overview: Installing GSAS-II with pixi</span></a>) or
+pip (see <a class="reference internal" href="install-pip.html#pip-installation"><span class="std std-ref">Overview: Installing GSAS-II with pip</span></a>). This can also be done manually, as
+described in the page listed below.</p>
+<div class="toctree-wrapper compound">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="compile.html">1.7.1. Compiling GSAS-II</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="compile.html#supplied-binary-files">1.7.1.1. Supplied Binary Files</a></li>
+<li class="toctree-l2"><a class="reference internal" href="compile.html#compiling-with-meson-for-linux-macos">1.7.1.2. Compiling with meson for Linux/MacOS</a></li>
+<li class="toctree-l2"><a class="reference internal" href="compile.html#compiling-with-meson-for-windows">1.7.1.3. Compiling with meson for Windows</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="externally-developed-software">
+<span id="index-8"></span><h2><span class="section-number">1.8. </span>Externally-developed software<a class="headerlink" href="#externally-developed-software" title="Link to this heading">¶</a></h2>
+<p>GSAS-II provides interfaces to use a number of programs developed by
+others. Some are included with GSAS-II, some are accessed over the web
+and others must be installed
+separately. These are all discussed in some detail in the <a class="reference external" href="https://gsas-ii.readthedocs.io/en/latest/packages.html#supported-externally-developed-software">Developer’s Documentation</a>.
+Installation details for the programs that must be installed by users
+is included in the section below.</p>
+<div class="toctree-wrapper compound">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install-external.html">1.8.1. Installing Externally-developed Software</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install-external.html#dysnomia">1.8.1.1. <strong>Dysnomia</strong></a></li>
+<li class="toctree-l2"><a class="reference internal" href="install-external.html#rmcprofile">1.8.1.2. <strong>RMCProfile</strong></a></li>
+<li class="toctree-l2"><a class="reference internal" href="install-external.html#fullrmc">1.8.1.3. <strong>fullrmc</strong></a></li>
+<li class="toctree-l2"><a class="reference internal" href="install-external.html#pdffit2">1.8.1.4. <strong>PDFfit2</strong></a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="installation-info-for-developers">
+<h2><span class="section-number">1.9. </span>Installation Info for Developers<a class="headerlink" href="#installation-info-for-developers" title="Link to this heading">¶</a></h2>
+<p>While all of the above approaches will clone a copy of the GSAS-II
+repository from GitHub, software developers may find it more
+convenient to clone the repo themselves. This will typically be done
+as part of a process where a copy of GSAS-II is forked on
+GitHub. Details on doing this are described in a
+<a class="reference external" href="install_dev.html">separate page</a> (outlined below).</p>
+<div class="toctree-wrapper compound" id="index-9">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install_dev.html">1.9.1. Installing GSAS-II for code development</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#create-a-github-account">1.9.1.1. Create a GitHub account</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#create-a-fork-of-gsas-ii">1.9.1.2. Create a fork of GSAS-II</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#authorize-a-github-connection">1.9.1.3. Authorize a GitHub Connection</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#authenticating-with-ssh">1.9.1.3.1. Authenticating with ssh</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#running-gsas-ii-from-your-forked-copy">1.9.1.4. Running GSAS-II from your forked copy</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#switching-a-gsas-ii-installation">1.9.1.4.1. Switching a GSAS-II Installation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#install-gsas-ii-directly-from-your-forked-repo">1.9.1.4.2. Install GSAS-II directly from your forked repo</a></li>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#install-gsas-ii-directly-from-your-repo-after-installing-python">1.9.1.4.3. Install GSAS-II directly from your repo after installing Python</a></li>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#install-gsas-ii-directly-from-your-repo-using-gsas2main-python">1.9.1.4.4. Install GSAS-II directly from your repo using GSAS2MAIN Python</a></li>
+<li class="toctree-l3"><a class="reference internal" href="install_dev.html#running-the-development-version-of-gsas-ii">1.9.1.4.5. Running the development version of GSAS-II</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#converting-an-https-installation-to-ssh">1.9.1.5. Converting an https installation to ssh</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#making-branches-and-pull-requests">1.9.1.6. Making branches and pull requests</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install_dev.html#developer-tricks">1.9.1.7. Developer tricks</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+<section id="proxy-issues">
+<h2><span class="section-number">1.10. </span>Proxy Issues<a class="headerlink" href="#proxy-issues" title="Link to this heading">¶</a></h2>
+<p>Some sites funnel all web access through a special routing called
+a web proxy. For some details on how this needs to be addressed, see here:</p>
+<div class="toctree-wrapper compound">
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="proxy.html">1.10.1. Web Proxies</a></li>
+</ul>
+</div>
+</section>
+<section id="older-installers">
+<h2><span class="section-number">1.11. </span>Older Installers<a class="headerlink" href="#older-installers" title="Link to this heading">¶</a></h2>
+<p>Previously GSAS-II was provided via an Advanced Photon Source-maintained
+subversion (svn) server, with differing installation processes. GSAS-II
+is not longer being updated on the APS subversion server, so those installers
+should not be used. If GSAS-II is installed from subversion,
+you will not be able to update to the current GSAS-II version and
+you will be
+shown a message when trying to update that you should reinstall
+GSAS-II using one of the methods described above.</p>
+<p>Likewise, previously the <code class="docutils literal notranslate"><span class="pre">gsas2full</span></code> installer was used to install GSAS-II from the
+older <code class="docutils literal notranslate"><span class="pre">master</span></code> branch on GitHub. Use of this installer is strongly discouraged
+as it will also provide an out-of-date version of GSAS-II. If you
+have that older version of GSAS-II installed, you will be
+be offered the opportunity to add needed Python packages and switch to
+the <code class="docutils literal notranslate"><span class="pre">main</span></code> branch when trying to update GSAS-II from the help menu,
+but for new installation, please use one of the previously described
+methods.</p>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">1. Installing GSAS-II: Overview</a><ul>
+<li><a class="reference internal" href="#gsas2main-installer-for-windows">1.1. GSAS2MAIN installer for Windows</a></li>
+<li><a class="reference internal" href="#gsas2main-installer-for-macos">1.2. GSAS2MAIN installer for MacOS</a></li>
+<li><a class="reference internal" href="#gsas2main-installer-for-linux">1.3. GSAS2MAIN installer for Linux</a></li>
+<li><a class="reference internal" href="#installing-gsas-ii-via-pixi">1.4. Installing GSAS-II via pixi</a></li>
+<li><a class="reference internal" href="#installing-gsas-ii-via-pip">1.5. Installing GSAS-II via pip</a></li>
+<li><a class="reference internal" href="#separate-python-gsas-ii-installation">1.6. Separate Python &amp; GSAS-II Installation</a></li>
+<li><a class="reference internal" href="#compiling-gsas-ii">1.7. Compiling GSAS-II</a></li>
+<li><a class="reference internal" href="#externally-developed-software">1.8. Externally-developed software</a></li>
+<li><a class="reference internal" href="#installation-info-for-developers">1.9. Installation Info for Developers</a></li>
+<li><a class="reference internal" href="#proxy-issues">1.10. Proxy Issues</a></li>
+<li><a class="reference internal" href="#older-installers">1.11. Older Installers</a></li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+      <li>Previous: <a href="index.html" title="previous chapter">GSAS-II Home Page</a></li>
+      <li>Next: <a href="install-g2f-win.html" title="next chapter"><span class="section-number">1.1.1. </span>Windows: Detailed GSAS2MAIN Installation Instructions</a></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

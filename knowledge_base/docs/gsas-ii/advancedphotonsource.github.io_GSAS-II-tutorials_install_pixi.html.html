@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>1.4.1. Overview: Installing GSAS-II with pixi &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="1.5.1. Overview: Installing GSAS-II with pip" href="install-pip.html" />
+    <link rel="prev" title="1.3.1. Linux GSAS2MAIN Installation Details" href="install-g2f-linux.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="install-pip.html" title="1.5.1. Overview: Installing GSAS-II with pip"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="install-g2f-linux.html" title="1.3.1. Linux GSAS2MAIN Installation Details"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+          <li class="nav-item nav-item-1"><a href="install.html" accesskey="U"><span class="section-number">1. </span>Installing GSAS-II: Overview</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">1.4.1. </span>Overview: Installing GSAS-II with pixi</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <style> .clear {clear: both;}</style><a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="overview-installing-gsas-ii-with-pixi">
+<span id="pixi-installation"></span><span id="index-0"></span><h1><span class="section-number">1.4.1. </span>Overview: Installing GSAS-II with pixi<a class="headerlink" href="#overview-installing-gsas-ii-with-pixi" title="Link to this heading">¶</a></h1>
+<p>Due to royalty issues with use of Anaconda, Inc. conda packages (which
+GSAS-II does not use; GSAS-II only uses conda-forge packages, which are
+non-proprietary). Some sites are encouraging use of <a class="reference external" href="https://pixi.sh">pixi</a>, rather than
+conda. The pixi installer can be used directly after downloading
+GSAS-II from the GitHub site. The pixi program makes installation of
+GSAS-II very easy. It installs Python and all packages
+needed for GSAS-II and it also compiles GSAS-II locally, rather than
+downloading pre-built binaries, which is of particular value for
+Linux. It is also helpful for GSAS-II development (see below).</p>
+<p>Installation of GSAS-II with pixi requires a few prerequisite steps,
+depending on the platform. Note that on Windows and MacOS, pixi
+installs gfortran, but on Linux this must be done before running pixi (typically with a
+Linux package manager such as apt or dnf, etc.).</p>
+<p>These are the steps that are typically needed to install GSAS-II using
+pixi.:</p>
+<ul class="simple">
+<li><p>installation of the pixi program</p></li>
+<li><p>on Linux, installation of the gfortran (and gcc) compiler</p></li>
+<li><p>on MacOS, installation of Xcode command-line tools, needed to run compilers.</p></li>
+<li><p>installation of git (on MacOS this is accomplished via installation
+of Xcode command line tools)</p></li>
+</ul>
+<p>Once the above is done, git is used to install the GSAS-II files, which
+contain setup files needed by pixi. These commands will then install
+GSAS-II, will run self-tests and will start the GUI:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">&lt;</span><span class="n">install</span><span class="o">-</span><span class="n">location</span><span class="o">&gt;</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="n">GSASII</span>
+<span class="n">cd</span> <span class="n">GSASII</span>
+<span class="n">cd</span> <span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+<p>Note that <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable</span></code> (Linux/MacOS) or <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span>
+<span class="pre">install-editable-win</span></code> (on Windows) is frequently a better choice than
+<code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install</span></code>,  as discussed in the next section.</p>
+<section id="gsas-ii-pixi-commands">
+<h2><span class="section-number">1.4.1.1. </span>GSAS-II pixi commands<a class="headerlink" href="#gsas-ii-pixi-commands" title="Link to this heading">¶</a></h2>
+<p>More detailed descriptions of some commonly used pixi commands follow:</p>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install</span></code></p>
+<blockquote>
+<div><p>This will install GSAS-II into the <code class="docutils literal notranslate"><span class="pre">pixi/.pixi</span></code> directory where it will be
+used by exclusively by pixi. The GSAS-II Fortran, etc. files will be compiled
+and will be placed with other executable files used by Python.</p>
+</div></blockquote>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable</span></code> (Linux/MacOS)</p>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable-win</span></code> (on Windows)</p>
+<blockquote>
+<div><p>These commands will set up to run GSAS-II in the directory where
+the files are originally
+located. This is ideal for code development, as changes made in Python code will
+immediately effect operation, as soon as GSAS-II is restarted and git commands can
+be used to upload changes to GitHub. Likewise, git can be used to
+download updates, potentially using the self-update menu commands
+(Help/Update) that are part of GSAS-II’s GUI. When the <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span>
+<span class="pre">install</span></code> command is used, one must after making changes or after
+use a manual update with git in order to access the changed
+files.</p>
+</div></blockquote>
+<p>After one of the above install commands is used, the following commands can be used:</p>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">test</span></code></p>
+<blockquote>
+<div><p>Runs the GSAS-II self-test suite (takes 1-2 minutes typically to complete.)
+See <a class="reference internal" href="compile.html#example-pytest-output"><span class="std std-ref">example output here</span></a>.</p>
+</div></blockquote>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">ui</span></code></p>
+<blockquote>
+<div><p>Starts the GSAS-II GUI.</p>
+</div></blockquote>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">python</span></code></p>
+<blockquote>
+<div><p>Starts Python with the GSAS-II environment established.</p>
+</div></blockquote>
+<p><code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">shell</span></code></p>
+<blockquote>
+<div><p>Starts a shell (bash, cmd.exe,…) where conda, python, etc. are available to run.
+The GSAS-II environment is setup. This is a useful command for developing
+or running GSASIIscriptable scripts.</p>
+</div></blockquote>
+</section>
+<section id="use-of-non-default-pixi-environments">
+<h2><span class="section-number">1.4.1.2. </span>Use of non-default pixi environments<a class="headerlink" href="#use-of-non-default-pixi-environments" title="Link to this heading">¶</a></h2>
+<p>By default, the commands above will install and run GSAS-II with
+Python 3.13 (at the time this is written), but pixi can also set up
+GSAS-II to run with alternate Python versions. Available options are
+<code class="docutils literal notranslate"><span class="pre">py310</span></code>, <code class="docutils literal notranslate"><span class="pre">py311</span></code>, and <code class="docutils literal notranslate"><span class="pre">py312</span></code>. To use an alternate environment,
+it should be added to every command, such as:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pixi</span> <span class="n">run</span> <span class="o">-</span><span class="n">e</span> <span class="n">py311</span> <span class="n">install</span><span class="o">-</span><span class="n">editable</span><span class="o">-</span><span class="n">win</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="o">-</span><span class="n">e</span> <span class="n">py311</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="o">-</span><span class="n">e</span> <span class="n">py311</span> <span class="n">ui</span>
+<span class="n">pixi</span> <span class="n">shell</span> <span class="o">-</span><span class="n">e</span> <span class="n">py311</span>
+</pre></div>
+</div>
+</section>
+<section id="updating-gsas-ii-after-pixi-installation">
+<h2><span class="section-number">1.4.1.3. </span>Updating GSAS-II After pixi Installation<a class="headerlink" href="#updating-gsas-ii-after-pixi-installation" title="Link to this heading">¶</a></h2>
+<p>GSAS-II is updated very frequently, both to address bugs and to add
+new features. You are recommended to update at least monthly and if
+you encounter problems, before reporting that problem as a potential
+issue. (It may have already been fixed.)</p>
+<p>If you use the <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install</span></code> command, you will need to issue the
+following commands in a terminal window (Linux/Mac) or cmd.exe window
+(Windows) to update GSAS-II:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">&lt;</span><span class="n">install</span><span class="o">-</span><span class="n">location</span><span class="o">&gt;</span>
+<span class="n">cd</span> <span class="n">GSASII</span>
+<span class="n">cd</span> <span class="n">pixi</span>
+<span class="n">git</span> <span class="n">pull</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+</pre></div>
+</div>
+<p>If you used <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable-win</span></code> or <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span>
+<span class="pre">install-editable</span></code>  to install GSAS-II, the <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run...</span></code> command
+does not need to be repeated.</p>
+</section>
+<section id="use-of-pixi-for-gsas-ii-development">
+<h2><span class="section-number">1.4.1.4. </span>Use of pixi for GSAS-II Development<a class="headerlink" href="#use-of-pixi-for-gsas-ii-development" title="Link to this heading">¶</a></h2>
+<p>If you are interested in developing GSAS-II, where you will contribute
+bug fixes and/or improvements to the codebase, you will likely want to make some
+relatively minor changes to the above installation process: For git:</p>
+<ul class="simple">
+<li><p>Depending on how you set up authorization to write to GitHub, you
+wish to use ssh rather than https access (<code class="docutils literal notranslate"><span class="pre">git&#64;github.com:&lt;repo&gt;</span></code>
+rather than <code class="docutils literal notranslate"><span class="pre">https://github.com/&lt;repo&gt;</span></code>).</p></li>
+<li><p>You will want to clone from your own fork of the GSAS-II repo
+rather than the main repository
+(<code class="docutils literal notranslate"><span class="pre">https://github.com/&lt;your-fork&gt;/GSAS-II.git</span></code>. or
+<code class="docutils literal notranslate"><span class="pre">git&#64;github.com:&lt;your-fork&gt;/GSAS-II.git</span></code> rather than the
+AdvancedPhotonSource repo.)</p></li>
+<li><p>You may want to increase the <code class="docutils literal notranslate"><span class="pre">--depth</span></code> value or
+even omit that option, if you don’t mind the increased amount of
+download time,</p></li>
+</ul>
+<p>With the pixi command:</p>
+<ul class="simple">
+<li><p>use <code class="docutils literal notranslate"><span class="pre">install-editable</span></code> (Windows, <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install-editable-win</span></code>) command
+rather than the <code class="docutils literal notranslate"><span class="pre">install</span></code> command. This means that the git-installed
+code is used to run GSAS-II, a copy made by pixi to the Python
+tree. With this “editable” option any changes you make to the
+GSAS-II codebase will be utilized as soon as the code is rerun. With
+use of <code class="docutils literal notranslate"><span class="pre">install</span></code>, the <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">install</span></code> step must be rerun for any
+changes to be tested.
+Likewise, when the <code class="docutils literal notranslate"><span class="pre">install-editable</span></code> or <code class="docutils literal notranslate"><span class="pre">install-editable-win</span></code>
+options are used, GSAS-II can be updated from the Help menu.</p></li>
+</ul>
+<p>Thus, for development, variants on the following commands are
+recommended:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">&lt;</span><span class="n">install</span><span class="o">-</span><span class="n">location</span><span class="o">&gt;</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">500</span> <span class="n">git</span><span class="nd">@github</span><span class="o">.</span><span class="n">com</span><span class="p">:</span><span class="o">&lt;</span><span class="n">your</span><span class="o">-</span><span class="n">fork</span><span class="o">&gt;/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="n">GSASII</span>
+<span class="n">cd</span> <span class="n">GSASII</span>
+<span class="n">cd</span> <span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span><span class="o">-</span><span class="n">editable</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+</section>
+<section id="example-use-of-pixi-on-different-operating-systems">
+<h2><span class="section-number">1.4.1.5. </span>Example use of pixi on different Operating Systems<a class="headerlink" href="#example-use-of-pixi-on-different-operating-systems" title="Link to this heading">¶</a></h2>
+<section id="macos">
+<h3><span class="section-number">1.4.1.5.1. </span>MacOS<a class="headerlink" href="#macos" title="Link to this heading">¶</a></h3>
+<p>Note that pixi is now configured both for newer “Apple Silicon” (ARM)
+processor computers (M1, M2,…) as well as older Intel Macs.</p>
+<p>In a terminal window run the next command. It will open a window
+asking you to confirm that you want to download and install the xcode
+command-line tools. I believe if you run this from a non-admin account
+you will be asked for to authorize this with an admin password:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">xcode</span><span class="o">-</span><span class="n">select</span> <span class="o">--</span><span class="n">install</span>
+</pre></div>
+</div>
+<p>The following commands should also be run in a terminal window, but do
+not require admin access:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">curl</span> <span class="o">-</span><span class="n">fsSL</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">pixi</span><span class="o">.</span><span class="n">sh</span><span class="o">/</span><span class="n">install</span><span class="o">.</span><span class="n">sh</span> <span class="o">|</span> <span class="n">bash</span>
+<span class="n">exec</span> <span class="n">zsh</span>
+</pre></div>
+</div>
+<p>With the above complete, use these commands to install GSAS-II:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span><span class="o">/</span><span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+</section>
+<section id="windows-11">
+<h3><span class="section-number">1.4.1.5.2. </span>Windows 11<a class="headerlink" href="#windows-11" title="Link to this heading">¶</a></h3>
+<p>To install GSAS-II for windows with pixi, two tools are needed as
+prerequisites, pixi and git.</p>
+<ul>
+<li><p>Install git, using
+<a class="reference external" href="https://github.com/git-for-windows/git/releases/download/v2.51.2.windows.1/Git-2.51.2-64-bit.exe">https://github.com/git-for-windows/git/releases/download/v2.51.2.windows.1/Git-2.51.2-64-bit.exe</a>
+or more recent from <a class="reference external" href="https://git-scm.com/download/win">https://git-scm.com/download/win</a>. Run the
+downloaded .exe file. The default installation options should all be
+fine. This can be done using a browser or the following commands can
+be used in a cmd.exe window:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">curl</span> <span class="o">-</span><span class="n">O</span> <span class="o">-</span><span class="n">L</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">git</span><span class="o">-</span><span class="k">for</span><span class="o">-</span><span class="n">windows</span><span class="o">/</span><span class="n">git</span><span class="o">/</span><span class="n">releases</span><span class="o">/</span><span class="n">download</span><span class="o">/</span><span class="n">v2</span><span class="mf">.51.2</span><span class="o">.</span><span class="n">windows</span><span class="mf">.1</span><span class="o">/</span><span class="n">Git</span><span class="o">-</span><span class="mf">2.51.2</span><span class="o">-</span><span class="mi">64</span><span class="o">-</span><span class="n">bit</span><span class="o">.</span><span class="n">exe</span>
+<span class="o">.</span>\<span class="n">Git</span><span class="o">-</span><span class="mf">2.51.2</span><span class="o">-</span><span class="mi">64</span><span class="o">-</span><span class="n">bit</span><span class="o">.</span><span class="n">exe</span>
+</pre></div>
+</div>
+</li>
+<li><p>install pixi. From a browser pixi it should be possible to download
+and install this file:
+<a class="reference external" href="https://github.caom/prefix-dev/pixi/releases/latest/download/pixi-x86_64-pc-windows-msvc.msi">https://github.caom/prefix-dev/pixi/releases/latest/download/pixi-x86_64-pc-windows-msvc.msi</a>
+but I was unable to do this due to Windows security “features”, but
+the following commands in a cmd.exe window did work:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">powershell</span> <span class="o">-</span><span class="n">ExecutionPolicy</span> <span class="n">ByPass</span> <span class="o">-</span><span class="n">Command</span> <span class="s2">"irm -useb https://pixi.sh/install.ps1 | iex"</span>
+</pre></div>
+</div>
+</li>
+<li><p>Close the cmd.exe window (to get access to the newly-installed git
+and pixi programs) and open new cmd.exe window where these commands are entered:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="n">G2</span>
+<span class="n">cd</span> <span class="n">G2</span>\<span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+</li>
+</ul>
+</section>
+<section id="linux-mint-21-2">
+<h3><span class="section-number">1.4.1.5.3. </span>Linux Mint 21.2<a class="headerlink" href="#linux-mint-21-2" title="Link to this heading">¶</a></h3>
+<p>These commands should be run in a terminal, The first two require admin
+access (sudo authorization). If you need to login to a separate
+account to run sudo commands (which I consider a good security practice), you will
+want to run only those first two commands from the admin account. The
+<code class="docutils literal notranslate"><span class="pre">curl</span></code> command to install pixi should be run from the account where
+you will run GSAS-II:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">apt</span><span class="o">-</span><span class="n">get</span> <span class="n">update</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">gfortran</span> <span class="n">git</span>
+<span class="n">curl</span> <span class="o">-</span><span class="n">fsSL</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">pixi</span><span class="o">.</span><span class="n">sh</span><span class="o">/</span><span class="n">install</span><span class="o">.</span><span class="n">sh</span> <span class="o">|</span> <span class="n">bash</span>
+</pre></div>
+</div>
+<p>Close the terminal window (to get access to the newly-installed pixi
+program) and open a new terminal window where these commands are
+entered:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span><span class="o">/</span><span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+<section id="ubuntu-22-04-2">
+<h4><span class="section-number">1.4.1.5.3.1. </span>Ubuntu 22.04.2<a class="headerlink" href="#ubuntu-22-04-2" title="Link to this heading">¶</a></h4>
+<p>See the instructions above for Linux Mint 21.2, except that curl needs
+to be installed, so the second command should be changed to:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">gfortran</span> <span class="n">git</span> <span class="n">curl</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="linux-rhel-9-6">
+<h3><span class="section-number">1.4.1.5.4. </span>Linux RHEL 9.6<a class="headerlink" href="#linux-rhel-9-6" title="Link to this heading">¶</a></h3>
+<p>The first command requires admin access (sudo authorization).  If you
+need to login to a separate account to run sudo commands (which I
+consider a good security practice), you will
+want to run this command from the admin account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">gfortran</span>
+</pre></div>
+</div>
+<p>The second command that downloads and installs pixi should be run from
+the account where you will run GSAS-II:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">curl</span> <span class="o">-</span><span class="n">fsSL</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">pixi</span><span class="o">.</span><span class="n">sh</span><span class="o">/</span><span class="n">install</span><span class="o">.</span><span class="n">sh</span> <span class="o">|</span> <span class="n">bash</span>
+</pre></div>
+</div>
+<p>Close the terminal window (to get access to the newly-installed pixi
+program) and open a new terminal window where these commands are
+entered:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span><span class="o">/</span><span class="n">pixi</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">install</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">test</span>
+<span class="n">pixi</span> <span class="n">run</span> <span class="n">ui</span>
+</pre></div>
+</div>
+</section>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">1.4.1. Overview: Installing GSAS-II with pixi</a><ul>
+<li><a class="reference internal" href="#gsas-ii-pixi-commands">1.4.1.1. GSAS-II pixi commands</a></li>
+<li><a class="reference internal" href="#use-of-non-default-pixi-environments">1.4.1.2. Use of non-default pixi environments</a></li>
+<li><a class="reference internal" href="#updating-gsas-ii-after-pixi-installation">1.4.1.3. Updating GSAS-II After pixi Installation</a></li>
+<li><a class="reference internal" href="#use-of-pixi-for-gsas-ii-development">1.4.1.4. Use of pixi for GSAS-II Development</a></li>
+<li><a class="reference internal" href="#example-use-of-pixi-on-different-operating-systems">1.4.1.5. Example use of pixi on different Operating Systems</a><ul>
+<li><a class="reference internal" href="#macos">1.4.1.5.1. MacOS</a></li>
+<li><a class="reference internal" href="#windows-11">1.4.1.5.2. Windows 11</a></li>
+<li><a class="reference internal" href="#linux-mint-21-2">1.4.1.5.3. Linux Mint 21.2</a><ul>
+<li><a class="reference internal" href="#ubuntu-22-04-2">1.4.1.5.3.1. Ubuntu 22.04.2</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#linux-rhel-9-6">1.4.1.5.4. Linux RHEL 9.6</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+  <li><a href="install.html"><span class="section-number">1. </span>Installing GSAS-II: Overview</a><ul>
+      <li>Previous: <a href="install-g2f-linux.html" title="previous chapter"><span class="section-number">1.3.1. </span>Linux GSAS2MAIN Installation Details</a></li>
+      <li>Next: <a href="install-pip.html" title="next chapter"><span class="section-number">1.5.1. </span>Overview: Installing GSAS-II with pip</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

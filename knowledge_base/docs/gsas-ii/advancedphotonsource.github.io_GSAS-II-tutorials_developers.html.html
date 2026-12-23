@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>7. Notes for GSAS-II Developers &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="8. Miscellaneous GSAS-II Links" href="misc.html" />
+    <link rel="prev" title="6. Help: GSAS-II will not start" href="help.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="misc.html" title="8. Miscellaneous GSAS-II Links"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="help.html" title="6. Help: GSAS-II will not start"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">7. </span>Notes for GSAS-II Developers</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="notes-for-gsas-ii-developers">
+<h1><span class="section-number">7. </span>Notes for GSAS-II Developers<a class="headerlink" href="#notes-for-gsas-ii-developers" title="Link to this heading">¶</a></h1>
+<p>We welcome cooperation from people interested in developing or
+extending GSAS-II. The code is open source and we are happy to review
+submitted code or consider collaborations. The ideal mechanism for
+contributions is to clone the
+<a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II">GitHub repo</a> and
+then create a pull request, but small changes can be considered via
+e-mail.</p>
+<p>Note that you can have multiple copies of GSAS-II installed on your
+computer so that you can compare running a local development version
+against the latest distribution. See the web page on
+<a class="reference external" href="install_dev.html">Installing GSAS-II for code development</a> for more
+details.</p>
+<section id="developer-s-documentation">
+<h2><span class="section-number">7.1. </span>Developer’s documentation<a class="headerlink" href="#developer-s-documentation" title="Link to this heading">¶</a></h2>
+<p>The Sphinx documentation for the GSAS-II source code will be of
+significant value for people attempting to work their way through the
+codebase. This is found on the wonderful “Read The Docs” web
+site. These documents are available in a number of ways:</p>
+<ul class="simple">
+<li><p><a class="reference external" href="https://gsas-ii.readthedocs.io">Access online</a> (HTML)</p></li>
+<li><p><a class="reference external" href="https://gsas-ii.readthedocs.io/_/downloads/en/latest/pdf/">Download as a PDF document</a> (~450 pages)</p></li>
+<li><p><a class="reference external" href="https://gsas-ii.readthedocs.io/_/downloads/en/latest/epub/">Download as an electronic book</a> (Epub format).</p></li>
+</ul>
+<p>If you use any of the self-installer options (gsas2main, gsas2pkg or gitstrap.py), GSAS-II will be installed using https from <a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II.git">https://github.com/AdvancedPhotonSource/GSAS-II.git</a>. This is fine for downloading, but to be able to write to the repository, you will probably need to switch to using ssh,
+the command for this is:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">remote</span> <span class="nb">set</span><span class="o">-</span><span class="n">url</span> <span class="n">origin</span> <span class="n">git</span><span class="nd">@github</span><span class="o">.</span><span class="n">com</span><span class="p">:</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span>
+</pre></div>
+</div>
+<p>More on this is in the <a class="reference external" href="install_dev.html">Installing GSAS-II for code development</a>
+web page, which discusses changing the origin to your forked copy of GSAS-II.</p>
+</section>
+<section id="developing-gsas-ii-inside-vscode">
+<h2><span class="section-number">7.2. </span>Developing GSAS-II inside VSCode<a class="headerlink" href="#developing-gsas-ii-inside-vscode" title="Link to this heading">¶</a></h2>
+<p>Visual Studio Code (VSCode) is a code development environment that is
+freely distributed on all major platforms where GSAS-II runs.
+Yuanpeng Zhang (ORNL) has written some notes on how to
+<a class="reference external" href="https://iris2020.net/2025-04-21-gsasii_dev_new/">make GSAS-II run in the VSCode debugger</a>.</p>
+<p>Note that if you have used the gsas2main installer to place GSAS-II at <code class="docutils literal notranslate"><span class="pre">~/g2main</span></code> then you can use the Python installation there (examples:
+Mac/Linux, <code class="docutils literal notranslate"><span class="pre">/Users/toby/G2/g2main/bin/python</span></code>;
+Windows, <code class="docutils literal notranslate"><span class="pre">c:\Users\toby\g2main\python.exe</span></code>)
+to run the debugger, rather than install a new conda environment as he does.</p>
+</section>
+<section id="debug-mode-ipython-code-development">
+<h2><span class="section-number">7.3. </span>Debug mode/IPython Code development<a class="headerlink" href="#debug-mode-ipython-code-development" title="Link to this heading">¶</a></h2>
+<p>One nice trick for working with GSAS-II is that if you locate a place
+where you want to insert code into the program, you can run commands
+in that namespace environment. To do this, two prerequisite steps are
+needed. First, use the conda command to install iPython (this assumes
+you have already used the activate command, as above):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">conda</span> <span class="n">install</span> <span class="n">ipython</span>
+</pre></div>
+</div>
+<p>Then run GSAS-II and use the Preferences command (File menu or on
+MacOs on the first menu, named GSAS-II or python) and <cite>set the debug
+option to True</cite>. One can then place a <code class="docutils literal notranslate"><span class="pre">breakpoint()</span></code> statement into
+GSAS-II at a location where one wants to develop code. When that
+statement is executed, GSAS-II will enter iPython but in the local
+environment where your code will be executed, so you can see what
+variables and functions are defined and try running code that can then
+be placed into GSAS-II. Remember to remove the breakpoint statement
+when you are done.</p>
+<p>Note that when the <code class="docutils literal notranslate"><span class="pre">debug</span></code> configuration setting is set to True, that
+also turns on some potentially useful print statements.</p>
+</section>
+<section id="coding-tricks">
+<h2><span class="section-number">7.4. </span>Coding tricks<a class="headerlink" href="#coding-tricks" title="Link to this heading">¶</a></h2>
+<section id="testing-code-without-restarting">
+<h3><span class="section-number">7.4.1. </span>Testing code without restarting<a class="headerlink" href="#testing-code-without-restarting" title="Link to this heading">¶</a></h3>
+<p>One trick that can sometimes be used to test new GSAS-II routines without restarting GSAS-II is to insert code like this:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">reload</span>
+<span class="n">reload</span><span class="p">(</span><span class="n">G2mod</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s1">'Reloading'</span><span class="p">,</span><span class="n">G2mod</span><span class="p">)</span>
+<span class="n">G2mod</span><span class="o">.</span><span class="n">NewRoutine</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>into the location where a module is being called. This will cause the
+GSAS-II module “<code class="docutils literal notranslate"><span class="pre">G2mod</span></code>” (for example <code class="docutils literal notranslate"><span class="pre">G2sc</span></code> for GSASIIscriptable
+or <code class="docutils literal notranslate"><span class="pre">G2G</span></code> for GSASIIctrlGUI, etc.) to be reread from its Python file
+just before it is run. In this way, code can be modified, saved and
+tested without even needing to restart GSAS-II. Where this is not
+possible (usually because one is testing with an object or because
+global variables inside the module are reset by the reload), it is
+still often quick to restart and retest development code.</p>
+<p>It should be noted that this can occasionally cause problems in that
+anything saved in that module (for example global variables) will be
+reset to initial values when the module is reloaded.</p>
+<p>For safety, just in case one forgets to remove this, it is best to
+have this code be executed only in debug mode:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">GSASIIpath</span><span class="o">.</span><span class="n">GetConfigValue</span><span class="p">(</span><span class="s1">'debug'</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s1">'Debug: reloading'</span><span class="p">,</span><span class="n">G2gr</span><span class="p">,</span> <span class="n">G2pwpl</span><span class="p">)</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">reload</span>
+    <span class="n">reload</span><span class="p">(</span><span class="n">G2pwpl</span><span class="p">)</span>
+    <span class="n">reload</span><span class="p">(</span><span class="n">G2gr</span><span class="p">)</span>
+<span class="n">G2gr</span><span class="o">.</span><span class="n">UpdateGroup</span><span class="p">(</span><span class="n">G2frame</span><span class="p">,</span><span class="n">item</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="spyder-start-with-last-gpx-file">
+<h3><span class="section-number">7.4.2. </span>Spyder: Start with last .gpx file<a class="headerlink" href="#spyder-start-with-last-gpx-file" title="Link to this heading">¶</a></h3>
+<p>For debugging in Spyder, the “File/Reopen recent” command is run
+automatically when Spyder starts GSAS-II (via the <cite>G2.py</cite>
+file). If the <cite>GSASII-REOPEN-LAST</cite> environment variable is set, then
+the dialog is not opened, but instead the first file in the list
+(which should be the last .gpx file that has been used) is opened
+automagically. From inside Python, use these commands:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span><span class="p">;</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s1">'GSASII-REOPEN-LAST'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'True'</span>
+</pre></div>
+</div>
+<p>(Perhaps this capability should be implemented into other debuggers.)</p>
+</section>
+<section id="adding-startup-code">
+<h3><span class="section-number">7.4.3. </span>Adding startup code<a class="headerlink" href="#adding-startup-code" title="Link to this heading">¶</a></h3>
+<p>When doing repetitive testing, it can be time consuming to have to run
+the same commands from the GUI each time that GSAS-II is started. In
+debug mode, GSAS-II can run specific code when the program is started
+or when a .gpx file is loaded (in routine
+<code class="docutils literal notranslate"><span class="pre">GSASIIdataGUI.GSASII.StartProject</span></code>).</p>
+<section id="run-at-startup">
+<h4><span class="section-number">7.4.3.1. </span>Run at startup<a class="headerlink" href="#run-at-startup" title="Link to this heading">¶</a></h4>
+<p>To run code at startup, creating a file named <code class="docutils literal notranslate"><span class="pre">debug_startup.py</span></code>
+that is placed in the directory with the rest of the GSAS-II files. An
+example that tests a section of code from an exporter:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="se">\n</span><span class="s1">running debug_startup.py</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">App</span><span class="o">.</span><span class="n">GetMainTopWindow</span><span class="p">()</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.imports</span><span class="w"> </span><span class="kn">import</span> <span class="n">G2img_HDF5</span>
+<span class="n">reader</span> <span class="o">=</span> <span class="n">G2img_HDF5</span><span class="o">.</span><span class="n">HDF5_Reader</span><span class="p">()</span>
+<span class="n">reader</span><span class="o">.</span><span class="n">ContentsValidator</span><span class="p">(</span><span class="s1">'/Users/toby/Scratch/MPE_H5/test.h5'</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>and this code loads an image file when GSAS-II starts:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="se">\n</span><span class="s1">running debug_startup.py</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="bp">self</span> <span class="o">=</span> <span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">App</span><span class="o">.</span><span class="n">GetMainTopWindow</span><span class="p">()</span>
+<span class="bp">self</span><span class="o">.</span><span class="n">CheckNotebook</span><span class="p">()</span>
+<span class="n">rdlist</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">OnImportGeneric</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">ImportImageReaderlist</span><span class="p">,</span>
+          <span class="s1">'image'</span><span class="p">,</span><span class="n">multiple</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span><span class="n">Preview</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span><span class="n">load2Tree</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+          <span class="n">filename</span><span class="o">=</span><span class="s1">'/tmp/MPE_H5/Cr3_Zry4_Temp_2cps_650C_016665.ge1.h5'</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">rdlist</span><span class="p">:</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">GPXtree</span><span class="o">.</span><span class="n">SelectItem</span><span class="p">(</span><span class="n">GetGPXtreeItemId</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">Image</span><span class="p">,</span><span class="s1">'Image Controls'</span><span class="p">))</span>
+</pre></div>
+</div>
+</section>
+<section id="run-after-reading-a-project">
+<h4><span class="section-number">7.4.3.2. </span>Run after reading a project<a class="headerlink" href="#run-after-reading-a-project" title="Link to this heading">¶</a></h4>
+<p>Provide Python commands that will be run after a project is read by
+creating a file named <code class="docutils literal notranslate"><span class="pre">debug_setup.py</span></code> that is placed in the
+directory with the rest of the GSAS-II files. Some examples follow.</p>
+<p>This triggers refinement of a .gpx file that is placed on the command
+line:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">App</span><span class="o">.</span><span class="n">GetMainTopWindow</span><span class="p">()</span>
+<span class="n">G2frame</span><span class="o">.</span><span class="n">OnRefine</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>This will cause the GSAS-II notebook entries to be loaded into array
+<code class="docutils literal notranslate"><span class="pre">data</span></code> and be displayed using routine <code class="xref py py-func docutils literal notranslate"><span class="pre">GSASIIdataGUI.UpdateNotebook()</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="se">\n</span><span class="s1">running debug_setup.py</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">App</span><span class="o">.</span><span class="n">GetMainTopWindow</span><span class="p">()</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.GSASIIdataGUI</span><span class="w"> </span><span class="kn">import</span> <span class="n">UpdateNotebook</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">G2frame</span><span class="o">.</span><span class="n">GPXtree</span><span class="o">.</span><span class="n">GetItemPyData</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="n">UpdateNotebook</span><span class="p">(</span><span class="n">G2frame</span><span class="p">,</span><span class="n">data</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>This will also cause the GSAS-II notebook entries to be displayed,
+but by selection of the Notebook entry in the data tree:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="se">\n</span><span class="s1">running debug_setup.py</span><span class="se">\n</span><span class="si">{</span><span class="mi">70</span><span class="o">*</span><span class="s2">"="</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">App</span><span class="o">.</span><span class="n">GetMainTopWindow</span><span class="p">()</span>
+<span class="n">nId</span> <span class="o">=</span> <span class="n">GetGPXtreeItemId</span><span class="p">(</span><span class="n">G2frame</span><span class="p">,</span><span class="n">G2frame</span><span class="o">.</span><span class="n">root</span><span class="p">,</span><span class="s1">'Notebook'</span><span class="p">)</span>
+<span class="n">G2frame</span><span class="o">.</span><span class="n">GPXtree</span><span class="o">.</span><span class="n">SelectItem</span><span class="p">(</span><span class="n">nId</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="running-stand-alone-code">
+<h3><span class="section-number">7.4.4. </span>Running stand-alone code<a class="headerlink" href="#running-stand-alone-code" title="Link to this heading">¶</a></h3>
+<p>While previously it was possible to test routines by sticking them at
+the end of a module, separated by a:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s1">'__main__'</span><span class="p">:</span>
+</pre></div>
+</div>
+<p>statement. It is no longer possible to run most modules with a
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">module.py</span></code> command, as the <code class="docutils literal notranslate"><span class="pre">from</span> <span class="pre">.</span> <span class="pre">import</span></code> statements
+fail. As an alternate, one can supply the name of a Python file as the
+first argument when invoking GSAS-II in debug mode, <em>e.g.</em></p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">&lt;</span><span class="n">path1</span><span class="o">&gt;</span><span class="n">G2</span><span class="o">.</span><span class="n">py</span> <span class="o">&lt;</span><span class="n">path2</span><span class="o">&gt;</span><span class="n">testme</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>If this is done, in <code class="docutils literal notranslate"><span class="pre">GSASIIGUI.main</span></code> the file <code class="docutils literal notranslate"><span class="pre">&lt;path2&gt;testme.py</span></code>
+will be imported after the GSAS-II environment has been established,
+this includes starting wx by creating a wxPython application, the
+GSAS-II binaries and setting up the  <code class="docutils literal notranslate"><span class="pre">breakpoint</span></code> command that will
+invoke an IPython shell. After the import has completed, GSAS-II will
+exit.</p>
+<p>As an example, here are some commands that test a routine in the
+<code class="docutils literal notranslate"><span class="pre">GSASIIctrlGUI</span></code> module if placed in a file, say <code class="docutils literal notranslate"><span class="pre">/tmp/testG2G.py</span></code>
+and GSAS-II is invoked with <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">G2.py</span> <span class="pre">/tmp/testG2G.py</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'running </span><span class="si">{</span><span class="vm">__file__</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">wx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">GSASII</span><span class="w"> </span><span class="kn">import</span> <span class="n">GSASIIctrlGUI</span> <span class="k">as</span> <span class="n">G2G</span>
+<span class="n">G2frame</span> <span class="o">=</span> <span class="n">wx</span><span class="o">.</span><span class="n">Frame</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+<span class="n">dlg</span> <span class="o">=</span> <span class="n">G2G</span><span class="o">.</span><span class="n">OpenTutorial</span><span class="p">(</span><span class="n">G2frame</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">dlg</span><span class="o">.</span><span class="n">ShowModal</span><span class="p">()</span> <span class="o">==</span> <span class="n">wx</span><span class="o">.</span><span class="n">ID_OK</span><span class="p">:</span>
+      <span class="nb">print</span><span class="p">(</span><span class="s2">"OK"</span><span class="p">)</span>
+<span class="k">else</span><span class="p">:</span>
+      <span class="nb">print</span><span class="p">(</span><span class="s2">"Cancel"</span><span class="p">)</span>
+<span class="n">dlg</span><span class="o">.</span><span class="n">Destroy</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>Alternately, modify the <cite>testModule.py</cite> file in the parent directory
+to <cite>GSASII</cite>. It contains lines like:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">runpy</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'/Users/toby/Scratch/GroupPWDR/2Px4G_copy2test.gpx'</span><span class="p">]</span>
+<span class="n">runpy</span><span class="o">.</span><span class="n">run_module</span><span class="p">(</span><span class="s2">"GSASII.GSASIIstrMain"</span><span class="p">,</span> <span class="n">run_name</span><span class="o">=</span><span class="s2">"__main__"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>which emulate running a command like:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">GSASII</span><span class="o">/</span><span class="n">GSASIIstrMain</span><span class="o">.</span><span class="n">py</span> <span class="o">/</span><span class="n">Users</span><span class="o">/.../</span><span class="mi">2</span><span class="n">Px4G_copy2test</span><span class="o">.</span><span class="n">gpx</span>
+</pre></div>
+</div>
+</section>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">7. Notes for GSAS-II Developers</a><ul>
+<li><a class="reference internal" href="#developer-s-documentation">7.1. Developer’s documentation</a></li>
+<li><a class="reference internal" href="#developing-gsas-ii-inside-vscode">7.2. Developing GSAS-II inside VSCode</a></li>
+<li><a class="reference internal" href="#debug-mode-ipython-code-development">7.3. Debug mode/IPython Code development</a></li>
+<li><a class="reference internal" href="#coding-tricks">7.4. Coding tricks</a><ul>
+<li><a class="reference internal" href="#testing-code-without-restarting">7.4.1. Testing code without restarting</a></li>
+<li><a class="reference internal" href="#spyder-start-with-last-gpx-file">7.4.2. Spyder: Start with last .gpx file</a></li>
+<li><a class="reference internal" href="#adding-startup-code">7.4.3. Adding startup code</a><ul>
+<li><a class="reference internal" href="#run-at-startup">7.4.3.1. Run at startup</a></li>
+<li><a class="reference internal" href="#run-after-reading-a-project">7.4.3.2. Run after reading a project</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#running-stand-alone-code">7.4.4. Running stand-alone code</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+      <li>Previous: <a href="help.html" title="previous chapter"><span class="section-number">6. </span>Help: GSAS-II will not start</a></li>
+      <li>Next: <a href="misc.html" title="next chapter"><span class="section-number">8. </span>Miscellaneous GSAS-II Links</a></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

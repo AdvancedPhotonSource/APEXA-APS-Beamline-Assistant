@@ -1,0 +1,14 @@
+[
+  {"question": "How do I set BoxSize for a near-field HEDM reconstruction?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-4-run", "PARAMETERS", "README"], "category": "parameters"},
+  {"question": "Why is confidence not a valid acceptance criterion for NF calibration?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["README", "phase-3-geometry"], "category": "trust"},
+  {"question": "How do I refine the NF geometry (Lsd, tilts, wedge) on a calibrant?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-3-geometry", "README"], "category": "geometry"},
+  {"question": "How do I preprocess NF frames before reconstruction?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-frames", "phase-0-setup"], "category": "workflow"},
+  {"question": "What metadata does an NF reconstruction need and where does it come from?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-1-metadata"], "category": "workflow"},
+  {"question": "Does the GE SkipFrame rule apply to near-field data?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["PARAMETERS", "DIAGNOSIS", "README"], "category": "parameters"},
+  {"question": "How do I convert an NF reconstruction to grains or DREAM3D?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-5-read-report", "README"], "category": "workflow"},
+  {"question": "Why do seeded refinements ratchet the tilts and how do I avoid it?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["README", "DIAGNOSIS"], "category": "diagnosis"},
+  {"question": "What NF parameter file keys matter and what are their units?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["PARAMETERS"], "category": "parameters"},
+  {"question": "How do I run the NF reconstruction pipeline?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["phase-4-run", "README"], "category": "workflow"},
+  {"question": "What are the fixed vs configured parameters for an NF experiment?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["ENVELOPE"], "category": "parameters"},
+  {"question": "Why does my NF reconstruction produce zero voxels?", "domain": "nf-hedm", "expect_type": "capsule", "ground_truth": ["DIAGNOSIS"], "category": "diagnosis"}
+]

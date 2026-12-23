@@ -1,14 +1,16 @@
 [
-  {"question": "How do I fit the background in a Rietveld refinement?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["BkgFit"], "category": "background"},
-  {"question": "What background function types does GSAS-II offer and when should I switch?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["BkgFit"], "category": "background"},
-  {"question": "How do I run a Le Bail fit on a powder pattern?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["LeBail"], "category": "lebail"},
-  {"question": "How is a Le Bail intensity extraction different from Rietveld?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["LeBail"], "category": "lebail"},
-  {"question": "How do I set up a sequential refinement across many datasets?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["SeqRefine", "Sequential"], "category": "sequential"},
-  {"question": "How do I do parametric fitting of a sequential refinement?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["SeqParametric", "Parametric"], "category": "sequential"},
-  {"question": "How do I refine laboratory X-ray powder data in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["LabData", "Laboratory"], "category": "instrument"},
-  {"question": "How do I refine constant-wavelength neutron powder data?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["CWNeutron", "Neutron"], "category": "instrument"},
-  {"question": "How do I script GSAS-II refinements in Python (GSASIIscriptable)?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["PythonScript", "Scripting"], "category": "scripting"},
-  {"question": "How do I run a GSAS-II refinement from a Python script without the GUI?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["Scripting", "PythonScript"], "category": "scripting"},
-  {"question": "How do I simulate a powder diffraction pattern in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["Simulation", "SimTutorial"], "category": "simulation"},
-  {"question": "What is the workflow to create a phase and read in data for a refinement?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["CWNeutron", "LabData"], "category": "workflow"}
+  {"question": "How do I script GSAS-II refinements with GSASIIscriptable?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["GSASIIscriptable"], "category": "scripting"},
+  {"question": "How do I run a GSAS-II refinement from a Python script without the GUI?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["GSASIIscriptable", "Scripting"], "category": "scripting"},
+  {"question": "How do I create a G2Project and add a histogram and phase in a script?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["GSASIIscriptable"], "category": "scripting"},
+  {"question": "How do I install GSAS-II with pip?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["install-pip", "install"], "category": "install"},
+  {"question": "How do I install GSAS-II on a Mac?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["install-g2f-mac", "install"], "category": "install"},
+  {"question": "What does the GSAS-II data tree contain and how is it organized?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["datatree", "commontreeitems"], "category": "gui-help"},
+  {"question": "How do I fit peaks in a powder pattern in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["peaks", "powder"], "category": "powder"},
+  {"question": "How do I set up atom positions and constraints for a phase?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["phaseatoms", "phaseconstraints", "phase"], "category": "phase"},
+  {"question": "How do I compute a pair distribution function (PDF) in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["pairdistribution", "pdf"], "category": "pdf"},
+  {"question": "How do I use rigid bodies in a GSAS-II refinement?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["phaseRB", "rigid"], "category": "phase"},
+  {"question": "What is GSAS-II and what analysis does it support?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["AboutGSASII", "documentation", "help"], "category": "overview"},
+  {"question": "How do I process a 2D detector image and integrate it in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["help_image", "image"], "category": "image"},
+  {"question": "How do I set up single-crystal data in GSAS-II?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["singlextal", "single"], "category": "singlecrystal"},
+  {"question": "How do I run a sequential refinement across many datasets with scripting?", "domain": "gsas-ii", "expect_type": "gsas-ii", "ground_truth": ["GSASIIscriptable", "seq"], "category": "sequential"}
 ]

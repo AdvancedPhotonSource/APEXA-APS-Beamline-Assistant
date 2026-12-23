@@ -1,0 +1,14 @@
+[
+  {"question": "What is point-focus (scanning) HEDM and when do I use it instead of FF?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["README"], "category": "overview"},
+  {"question": "How do I select which rings to index and refine on (RingNumbers) for PF?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure", "PF_PARAMETERS"], "category": "parameters"},
+  {"question": "What is the zip-baked parameter trap in PF and how do I avoid it?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure"], "category": "diagnosis"},
+  {"question": "How do I extract per-voxel strain in point-focus HEDM?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-4-strain", "README"], "category": "strain"},
+  {"question": "How do I set the scan geometry and seeding for a PF run?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-1-geometry", "phase-3-run"], "category": "geometry"},
+  {"question": "How do I define the sample boundary for a scanning grain map?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-1b-sample-boundary"], "category": "geometry"},
+  {"question": "How does the FF seed feed the PF per-voxel reconstruction?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-2-configure", "phase-3-run"], "category": "workflow"},
+  {"question": "How do I run the PF (scanning 3DXRD) workflow end to end?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-3-run", "README"], "category": "workflow"},
+  {"question": "What are the PF parameter file keys and their meanings?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["PF_PARAMETERS"], "category": "parameters"},
+  {"question": "Why does PF write intermediates into the raw data tree and how do I prevent it?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["phase-3-run", "DIAGNOSIS"], "category": "diagnosis"},
+  {"question": "What are the fixed vs configured parameters for a PF experiment?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["ENVELOPE"], "category": "parameters"},
+  {"question": "Why is my PF grain map empty or wrong?", "domain": "pf-hedm", "expect_type": "capsule", "ground_truth": ["DIAGNOSIS"], "category": "diagnosis"}
+]

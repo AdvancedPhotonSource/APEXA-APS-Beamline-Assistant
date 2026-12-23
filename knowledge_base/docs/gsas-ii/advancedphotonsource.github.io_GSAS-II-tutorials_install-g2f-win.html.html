@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>1.1.1. Windows: Detailed GSAS2MAIN Installation Instructions &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="1.2.1. MacOS: Detailed GSAS2MAIN Installation Instructions" href="install-g2f-mac.html" />
+    <link rel="prev" title="1. Installing GSAS-II: Overview" href="install.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="install-g2f-mac.html" title="1.2.1. MacOS: Detailed GSAS2MAIN Installation Instructions"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="install.html" title="1. Installing GSAS-II: Overview"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+          <li class="nav-item nav-item-1"><a href="install.html" accesskey="U"><span class="section-number">1. </span>Installing GSAS-II: Overview</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">1.1.1. </span>Windows: Detailed GSAS2MAIN Installation Instructions</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <style> .clear {clear: both;}</style><a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="windows-detailed-gsas2main-installation-instructions">
+<h1><span class="section-number">1.1.1. </span>Windows: Detailed GSAS2MAIN Installation Instructions<a class="headerlink" href="#windows-detailed-gsas2main-installation-instructions" title="Link to this heading">¶</a></h1>
+<ol class="arabic">
+<li><p>In your favorite browser click on the link to the download file, <a class="reference external" href="https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-Windows-x86_64.exe">https://github.com/AdvancedPhotonSource/GSAS-II-buildtools/releases/download/v1.0.1/gsas2main-Latest-Windows-x86_64.exe</a>.</p>
+<a class="reference internal image-reference" href="_images/12.png"><img alt="browser confirm safe" class="align-right" height="84" src="_images/12.png" width="186" />
+</a>
+</li>
+<li><p>You may need to confirm that the file you have just downloaded is
+safe to open.
+Apparently the newest windows security makes it hard to install
+software that is not registered with Microsoft: I am told you have
+to first right click, go to Properties, and check the “Unblock”
+box. If your employer’s or school’s security policy will not allow
+this file to be downloaded or run, seek help from your local
+computer assistance office.</p>
+<div class="clear"></div></li>
+<li><p>I needed to then rename the file to end in .exe (the rest of the
+name is not important) so that I could run it. Double-clicking on
+the file causes the window to the right to be displayed briefly and
+then the window below it opens.</p>
+<a class="reference internal image-reference" href="_images/3a.png"><img alt="please wait for setup" class="align-right" height="58" src="_images/3a.png" width="218" />
+</a>
+<div class="clear"></div><p>then this window appears:</p>
+<a class="reference internal image-reference" href="_images/22.png"><img alt="rename file to .exe" class="align-right" height="192" src="_images/22.png" width="251" />
+</a>
+<div class="clear"></div></li>
+<li><p>Click on next to start the installation process. You will be shown
+information on the installation process and software
+licensing. Please review it. You must click on “I Agree” to
+continue.</p>
+<a class="reference internal image-reference" href="_images/32.png"><img alt="read &amp; agree to software terms" class="align-right" height="190" src="_images/32.png" width="247" />
+</a>
+<div class="clear"></div></li>
+<li><p>Select “Just Me” for the installation type. It is not clear if “All
+Users” will even work for  computers shared between multiple users.</p>
+<a class="reference internal image-reference" href="_images/41.png"><img alt="select &quot;Just Me&quot;" class="align-right" height="193" src="_images/41.png" width="248" />
+</a>
+<div class="clear"></div></li>
+<li><p>The default installation folder is usually fine, but I often prefer
+to change this to <code class="docutils literal notranslate"><span class="pre">C:\G2</span></code> or something short. Some computers have
+been set so you must place the GSAS-II files within your account,
+however.</p>
+<a class="reference internal image-reference" href="_images/51.png"><img alt="Select installation folder" class="align-right" height="191" src="_images/51.png" width="248" />
+</a>
+<div class="clear"></div></li>
+<li><p>For the “Advanced Install Options”, I recommend unselecting the
+first option, leaving the first three options unchecked. Note that
+the start menu choice offered in the first option creates shortcuts
+for starting Python, not GSAS-II.</p>
+<a class="reference internal image-reference" href="_images/61.png"><img alt="Advanced options: unselect 1st" class="align-right" height="192" src="_images/61.png" width="250" />
+</a>
+<div class="clear"></div><p>Installation then starts and may take at least a few minutes to
+complete, depending on computer speed and in one section, internet
+speed (as GSAS-II is updated). You may see a cmd.exe screen briefly
+as some GSAS-II Python commands are executed.</p>
+<blockquote>
+<div><a class="reference internal image-reference" href="_images/71.png"><img alt="installation status window" class="align-right" height="192" src="_images/71.png" width="249" />
+</a>
+</div></blockquote>
+<div class="clear"></div></li>
+<li><p>Once installation is complete, the window to the right is shown.</p>
+<a class="reference internal image-reference" href="_images/10.png"><img alt="GSAS-II alternate desktop shortcut" class="align-right" height="193" src="_images/10.png" width="248" />
+</a>
+     <div class="clear"></div>
+
+Clicking on "Next" causes the window below it to open. Press "Finish" there.
+The GSAS-II installation is now complete. If the computer has internet access,
+then GSAS-II should have been updated to the most recent version. If not, no warning
+message is displayed, but GSAS-II can still be updated later, when internet access is
+available, using the Help->"Check for updates" command.<a class="reference internal image-reference" href="_images/111.png"><img alt="GSAS-II desktop shortcut" class="align-right" height="193" src="_images/111.png" width="248" />
+</a>
+<div class="clear"></div></li>
+</ol>
+<p>Note that this installer will associate the .gpx extension (used for GSAS-II projects)
+with the newly installed GSAS-II program. Clicking on a .gpx file will open that in GSAS-II.
+Also, a desktop icon for starting GSAS-II is created as seen below.</p>
+<a class="reference internal image-reference" href="_images/8.png"><img alt="GSAS-II desktop shortcut" class="align-right" height="96" src="_images/8.png" width="75" />
+</a>
+<div class="clear"></div><p>If GSAS-II has already been installed in a separate location, the icon will be named by the directory.</p>
+<a class="reference internal image-reference" href="_images/9.png"><img alt="GSAS-II desktop shortcut" class="align-right" height="212" src="_images/9.png" width="97" />
+</a>
+<div class="clear"></div><section id="installing-as-admin">
+<h2><span class="section-number">1.1.1.1. </span>Installing as admin<a class="headerlink" href="#installing-as-admin" title="Link to this heading">¶</a></h2>
+<p>It is not necessary to install GSAS-II from an admin account. As long
+as the user has write access to the location where the files will be
+written, it should be possible to install GSAS-II from an ordinary
+user account and this is what we recommend.</p>
+<p>Some users or system managers might prefer to install GSAS-II from an
+admin account, so they can write the files to an area of their disk
+where a normal user account my not have access or to prevent
+accidental modification of GSAS-II files. This strategy will usually
+work fine and does have some good reasoning behind it, but this choice
+will require that some options that require
+changing installed files, such as updating GSAS-II, installation of a
+GSASIIscriptable shortcut, or installing optional Python packages will
+fail unless run from the admin account as well.</p>
+</section>
+<section id="gsas2main-installation-for-servers-classrooms">
+<h2><span class="section-number">1.1.1.2. </span>GSAS2MAIN installation for servers/classrooms<a class="headerlink" href="#gsas2main-installation-for-servers-classrooms" title="Link to this heading">¶</a></h2>
+<p>If you want to install on multiple Windows computers, you can install GSAS-II
+into shared directory or a file server, but the path where the
+software is installed is recorded in files that are
+installed. This means that the path used to access GSAS-II
+should be the same on all systems
+where GSAS-II will be used. Likewise, it is possible to install GSAS-II
+on one computer and then copy the directory contents from where GSAS-II has been
+installed to other computers, but again the full path for installation
+should be the same on all computers. E.g., if GSAS-II is installed
+in <code class="docutils literal notranslate"><span class="pre">C:\software\GSASII</span></code> it can be copied to a directory with the
+same name on other computers and used from that location, but not to
+<code class="docutils literal notranslate"><span class="pre">E:\software\GSASII</span></code> or <code class="docutils literal notranslate"><span class="pre">C:\Users\someone\GSASII</span></code>. A supplied
+script (<code class="docutils literal notranslate"><span class="pre">...\GSASII\install\makeBat.py</span></code>) can be run to register the
+<code class="docutils literal notranslate"><span class="pre">.gpx</span></code> extension so that clicking on a GSAS-II project will open it in GSAS-II.</p>
+</section>
+<section id="command-line-options">
+<h2><span class="section-number">1.1.1.3. </span>Command-line options<a class="headerlink" href="#command-line-options" title="Link to this heading">¶</a></h2>
+<p>It should be possible to run the GSAS-II self-installer in NSIS “silent
+mode,” which would allow it to be run inside a script, but that does
+not seem to work and I am not sure why. Ref:
+<a class="reference external" href="https://github.com/conda/constructor/blob/main/CONSTRUCT.md#installer_type">https://github.com/conda/constructor/blob/main/CONSTRUCT.md#installer_type</a></p>
+<p>Potentially useful commands would be:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">/S</span></code> for “silent” (batch) mode, so that no questions are asked and</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">/D=&lt;path&gt;</span></code> which specifies the location where GSAS-II will be
+installed (<code class="docutils literal notranslate"><span class="pre">/D=E:\software\GSASII</span></code>)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">/?</span></code> displays the available options.</p></li>
+</ul>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">1.1.1. Windows: Detailed GSAS2MAIN Installation Instructions</a><ul>
+<li><a class="reference internal" href="#installing-as-admin">1.1.1.1. Installing as admin</a></li>
+<li><a class="reference internal" href="#gsas2main-installation-for-servers-classrooms">1.1.1.2. GSAS2MAIN installation for servers/classrooms</a></li>
+<li><a class="reference internal" href="#command-line-options">1.1.1.3. Command-line options</a></li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+  <li><a href="install.html"><span class="section-number">1. </span>Installing GSAS-II: Overview</a><ul>
+      <li>Previous: <a href="install.html" title="previous chapter"><span class="section-number">1. </span>Installing GSAS-II: Overview</a></li>
+      <li>Next: <a href="install-g2f-mac.html" title="next chapter"><span class="section-number">1.2.1. </span>MacOS: Detailed GSAS2MAIN Installation Instructions</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

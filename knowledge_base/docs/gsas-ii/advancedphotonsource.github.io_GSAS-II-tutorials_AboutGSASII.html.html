@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>9. GSAS-II Citations &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="prev" title="8. Miscellaneous GSAS-II Links" href="misc.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="misc.html" title="8. Miscellaneous GSAS-II Links"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">9. </span>GSAS-II Citations</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="gsas-ii-citations">
+<h1><span class="section-number">9. </span>GSAS-II Citations<a class="headerlink" href="#gsas-ii-citations" title="Link to this heading">¶</a></h1>
+<p id="index-0">The GSAS-II usage statistics must be considered in the context of the software that it replaced, GSAS/EXPGUI. It is difficult to catalog citations to GSAS, since it was
+only published as a Los Alamos document report starting in 1985. However, EXPGUI, a graphical user interface to GSAS, was published and captures a large fraction of the GSAS user base. While GSAS-II was started as a project in ~2008, it was far from complete until around 2013 when first published:</p>
+<blockquote>
+<div><p>Toby, B. H., &amp; Von Dreele, R. B. (2013). “GSAS-II: the genesis of a modern open-source all purpose crystallography software package”. <em>Journal of Applied Crystallography</em>, <strong>46</strong>(2), 544-549. <a class="reference external" href="https://doi.org/10.1107/S0021889813003531">doi: 10.1107/S0021889813003531</a></p>
+</div></blockquote>
+<p>Citations to this paper and the 2001 paper by B.H. Toby are tracked by the Web of Science and are our best way to track use of GSAS/EXPGUI and GSAS-II. Google Scholar citation rates are significantly higher, but their accuracy is unknown.
+While GSAS-II has been recommended as a replacement for GSAS/EXPGUI since ~2015, when GSAS-II incorporated pretty much all of the GSAS/EXPGUI capabilities judged still relevant, but for quite a few years after that, both EXPGUI and GSAS-II usage continued to grow, as shown in the citation rate plot below:</p>
+<img alt="Citations of EXPGUI and GSAS-II" class="align-right" src="_images/EG_Cites.pdf" />
+<p>Only in the past few years has EXPGUI use started to fall. GSAS-II use continues to grow and at a rate considerably higher than the fall-off in EXPGUI use.</p>
+</section>
+<section id="gsas-ii-code-statistics">
+<h1><span class="section-number">10. </span>GSAS-II Code Statistics<a class="headerlink" href="#gsas-ii-code-statistics" title="Link to this heading">¶</a></h1>
+<p id="index-1">As of October 2025, GSAS-II codebase contains:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>170,000 lines of Python code, of which 65,000 are used for the GUI.</p></li>
+<li><p>6,000 lines of Fortran code</p></li>
+<li><p>450 lines of C code</p></li>
+</ul>
+<p>Some of the compiled code (Fortran and C) provides computational kernels for that would be too slow if completed in Python. The majority of the Fortran code is a group theory analysis routine developed by Allen Larson to derive symmetry from Hermann-Mauguin space group symbols (short or long and including non-standard settings) developed for the NRCVAX program. This code was also used in GSAS, but has been updated to correct for errors.</p>
+</div></blockquote>
+<p>The documentation material consists of:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>14,000 words of web documentation</p></li>
+<li><p>50,000 words of context-specific help (~100 pages formatted)</p></li>
+<li><p>62 tutorials (140,000 lines of HTML and 500 words of MarkDown)</p></li>
+<li><p>~450 pages (as .pdf) of code documentation, generated by Sphinx from the Python source code</p></li>
+</ul>
+</div></blockquote>
+<p>Vendored (externally produced, but distributed with GSAS-II) utilities included are composed of:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>4,000 lines of Python code</p></li>
+<li><p>10,000 lines of Fortran code</p></li>
+<li><p>100 lines of Cython</p></li>
+</ul>
+</div></blockquote>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">9. GSAS-II Citations</a></li>
+<li><a class="reference internal" href="#gsas-ii-code-statistics">10. GSAS-II Code Statistics</a></li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+      <li>Previous: <a href="misc.html" title="previous chapter"><span class="section-number">8. </span>Miscellaneous GSAS-II Links</a></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

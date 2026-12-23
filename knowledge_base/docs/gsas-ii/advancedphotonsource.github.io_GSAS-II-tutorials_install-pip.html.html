@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>1.5.1. Overview: Installing GSAS-II with pip &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="1.6.1. GSAS-II Installation after Installing Python" href="install-python.html" />
+    <link rel="prev" title="1.4.1. Overview: Installing GSAS-II with pixi" href="install_pixi.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="install-python.html" title="1.6.1. GSAS-II Installation after Installing Python"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="install_pixi.html" title="1.4.1. Overview: Installing GSAS-II with pixi"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+          <li class="nav-item nav-item-1"><a href="install.html" accesskey="U"><span class="section-number">1. </span>Installing GSAS-II: Overview</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">1.5.1. </span>Overview: Installing GSAS-II with pip</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <style> .clear {clear: both;}</style><a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="overview-installing-gsas-ii-with-pip">
+<span id="pip-installation"></span><span id="index-0"></span><h1><span class="section-number">1.5.1. </span>Overview: Installing GSAS-II with pip<a class="headerlink" href="#overview-installing-gsas-ii-with-pip" title="Link to this heading">¶</a></h1>
+<p>The “standard” method for installing Python and packages uses the
+Python package installer and downloads packages from the Python
+Package Index (PyPI). GSAS-II is not available on PyPI, but can still
+be installed via pip. If you use pip, you are recommended to install GSAS-II into its
+own virtual environment, so that it is independent of any other
+software installations using Python.
+For the commands below, the  <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">venv</span> <span class="pre">~/G2-env</span></code>
+and the <code class="docutils literal notranslate"><span class="pre">source</span> <span class="pre">~/G2-env/bin/activate</span></code> create a virtual environment
+in file <cite>G2-env</cite> in the user’s home directory and then activate
+that.</p>
+<p>The advantage of installing GSAS-II with pip is that GSAS-II will be
+fully integrated with Python. Python command such as <code class="docutils literal notranslate"><span class="pre">import</span>
+<span class="pre">GSASII.GSASIIscriptable</span></code> will work without modifying the Python
+path. Also, pip creates a shell command (<code class="docutils literal notranslate"><span class="pre">GSAS-II</span></code>) to start the GSAS-II
+GUI. The disadvantage is that updating GSAS-II will require rerunning pip.</p>
+<p>For Linux, a pip installation works quite well for scripting use,
+particularly on HPC installations, where Python and compilers are
+likely already installed, but for GUI use this installation process
+will usually require considerable package downloads and then a build
+for wxpython, which can require an hour or more to run.
+Some Linux dists provide an install kit for wxpython,
+which would be quick and easy to install, but pip will not find that.
+Note that a possible alternative to the downloads and
+compilation requires finding a matching wxpython wheel for your Linux version (see
+<a class="reference external" href="https://extras.wxpython.org/wxPython4/extras/linux/">https://extras.wxpython.org/wxPython4/extras/linux/</a>) and use that to
+install (see <a class="reference external" href="https://wxpython.org/pages/downloads/">https://wxpython.org/pages/downloads/</a> for details).</p>
+<p>Note that the commands below download and install GSAS-II in multiple
+steps:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>There is a single-step alternative to this, which downloads GSAS-II
+with git and then performs the installation. This one step replaces the
+three commands above:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pip</span> <span class="n">install</span> <span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span> <span class="n">git</span><span class="o">+</span><span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span>
+</pre></div>
+</div>
+<p>I do not recommend using this because if the initial three steps are
+used, GSAS-II can quickly be updated with the following commands. The
+<cite>git pull</cite>
+command will then only download the files that need an update not the
+entire package:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">git</span> <span class="n">pull</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">~/</span><span class="n">G2</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>Note that the default pip installation of GSAS-II installs the minimum
+number of packages needed to run for scripting. As described in
+the developers manual [Python requirements section]
+(<a class="reference external" href="https://gsas-ii.readthedocs.io/en/latest/packages.html#python-requirements">https://gsas-ii.readthedocs.io/en/latest/packages.html#python-requirements</a>),
+there are several optional packages that GSAS-II uses for some of its
+functionality and without these additional packages certain commands or options
+will not work. An example is that GSAS-II can access content from the
+internet, but only if the Python <cite>requests</cite> package is installed.
+All of these optional packages can be installed by pip when GSAS-II is
+installed by including <code class="docutils literal notranslate"><span class="pre">[useful]</span></code> on the command. Likewise, to
+install GSAS-II with the Python packages required for running the GUI,
+use <code class="docutils literal notranslate"><span class="pre">[gui]</span></code> and for both use <code class="docutils literal notranslate"><span class="pre">[gui,useful]</span></code>.</p>
+</section>
+<section id="examples-of-pip-installation-sequences">
+<h1><span class="section-number">1.5.2. </span>Examples of pip installation sequences<a class="headerlink" href="#examples-of-pip-installation-sequences" title="Link to this heading">¶</a></h1>
+<p>Below are some sample commands that have been used to install GSAS-II
+using pip on a few key OS versions.</p>
+<section id="linux-rhel-9-6">
+<h2><span class="section-number">1.5.2.1. </span>Linux RHEL 9.6<a class="headerlink" href="#linux-rhel-9-6" title="Link to this heading">¶</a></h2>
+<p>These commands require admin access (sudo authorization):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">python3</span><span class="mf">.11</span><span class="o">-</span><span class="n">devel</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">pip</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">gcc</span><span class="o">-</span><span class="n">c</span><span class="o">++</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">gfortran</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">libjpeg</span><span class="o">-</span><span class="n">turbo</span><span class="o">-</span><span class="n">devel</span> <span class="n">libtiff</span><span class="o">-</span><span class="n">devel</span> <span class="n">gstreamer1</span><span class="o">-</span><span class="n">plugins</span><span class="o">-</span><span class="n">base</span><span class="o">-</span><span class="n">devel</span> <span class="n">libnotify</span><span class="o">-</span><span class="n">devel</span> <span class="n">freeglut</span><span class="o">-</span><span class="n">devel</span>  <span class="n">gtk3</span><span class="o">-</span><span class="n">devel</span><span class="o">.</span><span class="n">x86_64</span> <span class="n">SDL2</span><span class="o">-</span><span class="n">devel</span><span class="o">.</span><span class="n">x86_64</span>
+</pre></div>
+</div>
+<p>These commands can be run by any user account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python3</span><span class="mf">.11</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">source</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">--</span><span class="n">upgrade</span> <span class="n">pip</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">wxpython</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+<section id="rhel-9-6-for-scripting-only">
+<h2><span class="section-number">1.5.2.2. </span>RHEL 9.6 for scripting only<a class="headerlink" href="#rhel-9-6-for-scripting-only" title="Link to this heading">¶</a></h2>
+<p>These commands require admin access (sudo authorization):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">python3</span><span class="mf">.11</span><span class="o">-</span><span class="n">devel</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">pip</span>
+<span class="n">sudo</span> <span class="n">dnf</span> <span class="n">install</span> <span class="n">gfortran</span>
+</pre></div>
+</div>
+<p>These commands can be run by any user account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python3</span><span class="mf">.11</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">source</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">--</span><span class="n">upgrade</span> <span class="n">pip</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>Optionally test the GSAS-II installation with these commands. See
+below for interpreting the results:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pip</span> <span class="n">install</span> <span class="n">pytest</span>
+<span class="n">pytest</span>
+</pre></div>
+</div>
+</section>
+<section id="linux-mint-21-2">
+<h2><span class="section-number">1.5.2.3. </span>Linux Mint 21.2<a class="headerlink" href="#linux-mint-21-2" title="Link to this heading">¶</a></h2>
+<p>These commands require admin access (sudo authorization):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">apt</span><span class="o">-</span><span class="n">get</span> <span class="n">update</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">python3</span> <span class="n">pip</span> <span class="n">python3</span><span class="o">-</span><span class="n">venv</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">gfortran</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">git</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">dpkg</span><span class="o">-</span><span class="n">dev</span> <span class="n">build</span><span class="o">-</span><span class="n">essential</span> <span class="n">python3</span><span class="o">-</span><span class="n">dev</span> <span class="n">freeglut3</span><span class="o">-</span><span class="n">dev</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">libgl1</span><span class="o">-</span><span class="n">mesa</span><span class="o">-</span><span class="n">dev</span> <span class="n">libglu1</span><span class="o">-</span><span class="n">mesa</span><span class="o">-</span><span class="n">dev</span> <span class="n">libgstreamer</span><span class="o">-</span><span class="n">plugins</span><span class="o">-</span><span class="n">base1</span><span class="mf">.0</span><span class="o">-</span><span class="n">dev</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">libgtk</span><span class="o">-</span><span class="mi">3</span><span class="o">-</span><span class="n">dev</span> <span class="n">libjpeg</span><span class="o">-</span><span class="n">dev</span> <span class="n">libnotify</span><span class="o">-</span><span class="n">dev</span> <span class="n">libpng</span><span class="o">-</span><span class="n">dev</span> <span class="n">libsdl2</span><span class="o">-</span><span class="n">dev</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">libsm</span><span class="o">-</span><span class="n">dev</span>  <span class="n">libtiff</span><span class="o">-</span><span class="n">dev</span> <span class="n">libwebkit2gtk</span><span class="o">-</span><span class="mf">4.0</span><span class="o">-</span><span class="n">dev</span>  <span class="n">libxtst</span><span class="o">-</span><span class="n">dev</span>
+</pre></div>
+</div>
+<p>These commands can be run by any user account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python3</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">source</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">wxpython</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+<section id="mint-21-2-for-scripting-only">
+<h2><span class="section-number">1.5.2.4. </span>Mint 21.2 for scripting only<a class="headerlink" href="#mint-21-2-for-scripting-only" title="Link to this heading">¶</a></h2>
+<p>These commands require admin access (sudo authorization):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">apt</span><span class="o">-</span><span class="n">get</span> <span class="n">update</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">python3</span> <span class="n">pip</span> <span class="n">python3</span><span class="o">-</span><span class="n">venv</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">gfortran</span>
+<span class="n">sudo</span> <span class="n">apt</span> <span class="n">install</span> <span class="n">git</span>
+</pre></div>
+</div>
+<p>These commands can be run by any user account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python3</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">source</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>Optionally test the GSAS-II installation with these commands:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pip</span> <span class="n">install</span> <span class="n">pytest</span>
+<span class="n">pytest</span>
+</pre></div>
+</div>
+<p>The output will look something like <a class="reference internal" href="compile.html#example-pytest-output"><span class="std std-ref">this example output</span></a>
+where each of the 27 dot (<cite>.</cite>) characters above represents a test that ran
+successfully. Any test that fails will show as a <cite>F</cite>. At present one
+warning is generated that can be ignored.</p>
+</section>
+<section id="macos-14-3-1-sonoma">
+<h2><span class="section-number">1.5.2.5. </span>MacOS 14.3.1 (Sonoma)<a class="headerlink" href="#macos-14-3-1-sonoma" title="Link to this heading">¶</a></h2>
+<p>These commands require admin access:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">xcode</span><span class="o">-</span><span class="n">select</span> <span class="o">--</span><span class="n">install</span>
+<span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">bash</span> <span class="o">-</span><span class="n">c</span> <span class="s2">"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</span>
+<span class="n">echo</span> <span class="o">&gt;&gt;</span> <span class="o">~/.</span><span class="n">zprofile</span>
+<span class="n">echo</span> <span class="s1">'eval "$(/usr/local/bin/brew shellenv)"'</span> <span class="o">&gt;&gt;</span> <span class="o">~/.</span><span class="n">zprofile</span>
+<span class="nb">eval</span> <span class="s2">"$(/usr/local/bin/brew shellenv)"</span>
+<span class="n">brew</span> <span class="n">install</span> <span class="n">gfortran</span>
+<span class="n">brew</span> <span class="n">install</span> <span class="n">git</span>
+<span class="n">brew</span> <span class="n">install</span> <span class="n">python</span><span class="o">@</span><span class="mf">3.13</span>
+</pre></div>
+</div>
+<p>These commands can be run by any user account:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python3</span><span class="mf">.13</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">source</span> <span class="o">~/</span><span class="n">G2</span><span class="o">-</span><span class="n">env</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">--</span><span class="n">upgrade</span> <span class="n">pip</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">cd</span> <span class="o">~/</span><span class="n">G2</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">wxpython</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="s2">".[gui,useful]"</span>
+</pre></div>
+</div>
+<p>Start GSAS-II from the command-line by typing <cite>GSAS-II</cite> in the
+terminal. To install it on dock, run this command:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">~/</span><span class="n">G2</span><span class="o">/</span><span class="n">GSASII</span><span class="o">/</span><span class="n">install</span><span class="o">/</span><span class="n">makeMacApp</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>The command will create an App to run GSAS-II and display it in the
+finder. The App can be run from that location or create an alias to
+move to another folder; do not move the App itself to another
+location.</p>
+</section>
+<section id="windows-11">
+<h2><span class="section-number">1.5.2.6. </span>Windows 11<a class="headerlink" href="#windows-11" title="Link to this heading">¶</a></h2>
+<p>I do not see a pressing need to use pip to install GSAS-II for windows
+as there are plenty of other mechanisms that work just as well, if not
+better. In any case,
+I was not able to get gfortran working properly with Windows in my
+most recent attempt. To
+install via pip would require
+the following packages to be installed:</p>
+<ul class="simple">
+<li><p>A Python installation kit, such as
+<a class="reference external" href="https://www.python.org/ftp/python/3.13.9/python-3.13.9-amd64.exe">https://www.python.org/ftp/python/3.13.9/python-3.13.9-amd64.exe</a>
+from <a class="reference external" href="https://www.python.org/downloads/">https://www.python.org/downloads/</a> and run the downloaded .exe.
+Click on “Add python.exe to
+PATH” at the bottom of the window before pressing “Install Now”.</p></li>
+<li><p>git, using
+<a class="reference external" href="https://github.com/git-for-windows/git/releases/download/v2.51.2.windows.1/Git-2.51.2-64-bit.exe">https://github.com/git-for-windows/git/releases/download/v2.51.2.windows.1/Git-2.51.2-64-bit.exe</a>
+or more recent from <a class="reference external" href="https://git-scm.com/download/win">https://git-scm.com/download/win</a>. Run the
+downloaded .exe file. The default installation options should all be
+fine.</p></li>
+<li><p>the gfortran and gcc compilers. There is plenty of information and
+packages for this (see
+<a class="reference external" href="https://fortran-lang.org/learn/os_setup/install_gfortran/">https://fortran-lang.org/learn/os_setup/install_gfortran/</a>), but
+Windows blocks downloading some of them.
+I was not able to get one to install and correctly configure for linking.</p></li>
+</ul>
+<p>Once that is done in a cmd.exe window use the following commands:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">venv</span> <span class="n">G2</span><span class="o">-</span><span class="n">env</span>
+<span class="n">G2</span><span class="o">-</span><span class="n">env</span>\<span class="n">Scripts</span>\<span class="n">activate</span>
+<span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">pip</span> <span class="n">install</span> <span class="o">--</span><span class="n">upgrade</span> <span class="n">pip</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">wxpython</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="o">--</span><span class="n">depth</span> <span class="mi">1</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">github</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">AdvancedPhotonSource</span><span class="o">/</span><span class="n">GSAS</span><span class="o">-</span><span class="n">II</span><span class="o">.</span><span class="n">git</span> <span class="n">G2</span>
+<span class="n">cd</span> <span class="n">G2</span>
+<span class="n">PATH</span><span class="o">=%</span><span class="n">PATH</span><span class="o">%</span><span class="p">;</span><span class="o">%</span><span class="n">HOMEPATH</span><span class="o">%</span>\<span class="n">gcc</span>\<span class="nb">bin</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="o">.</span><span class="p">[</span><span class="n">gui</span><span class="p">,</span><span class="n">useful</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">1.5.1. Overview: Installing GSAS-II with pip</a></li>
+<li><a class="reference internal" href="#examples-of-pip-installation-sequences">1.5.2. Examples of pip installation sequences</a><ul>
+<li><a class="reference internal" href="#linux-rhel-9-6">1.5.2.1. Linux RHEL 9.6</a></li>
+<li><a class="reference internal" href="#rhel-9-6-for-scripting-only">1.5.2.2. RHEL 9.6 for scripting only</a></li>
+<li><a class="reference internal" href="#linux-mint-21-2">1.5.2.3. Linux Mint 21.2</a></li>
+<li><a class="reference internal" href="#mint-21-2-for-scripting-only">1.5.2.4. Mint 21.2 for scripting only</a></li>
+<li><a class="reference internal" href="#macos-14-3-1-sonoma">1.5.2.5. MacOS 14.3.1 (Sonoma)</a></li>
+<li><a class="reference internal" href="#windows-11">1.5.2.6. Windows 11</a></li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+  <li><a href="install.html"><span class="section-number">1. </span>Installing GSAS-II: Overview</a><ul>
+      <li>Previous: <a href="install_pixi.html" title="previous chapter"><span class="section-number">1.4.1. </span>Overview: Installing GSAS-II with pixi</a></li>
+      <li>Next: <a href="install-python.html" title="next chapter"><span class="section-number">1.6.1. </span>GSAS-II Installation after Installing Python</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>

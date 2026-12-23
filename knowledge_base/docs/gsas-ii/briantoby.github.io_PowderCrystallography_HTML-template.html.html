@@ -1,0 +1,369 @@
+<!DOCTYPE html> 
+<html lang='en-US' xml:lang='en-US'> 
+<head><title></title> 
+<meta charset='utf-8' /> 
+<meta content='TeX4ht (https://tug.org/tex4ht/)' name='generator' /> 
+<meta content='width=device-width,initial-scale=1' name='viewport' /> 
+<link href='HTML-template.css' rel='stylesheet' type='text/css' /> 
+<meta content='HTML-template.tex' name='src' /> 
+<script>window.MathJax = { tex: { tags: "ams", }, }; </script> 
+<script async='async' id='MathJax-script' src='https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js' type='text/javascript'></script>  
+</head><body>
+                                                                 
+                                                                 
+<!-- l. 82 --><p class='indent'>
+                                                                 
+                                                                 
+</p><!-- l. 82 --><p class='indent'>
+                                                                 
+                                                                 
+</p>
+<div class='flushleft'>
+<!-- l. 83 --><p class='noindent'>
+</p><!-- l. 86 --><p class='noindent'><span class='cmbx-12x-x-250'>Crystallographic
+Powder Diffraction
+Analysis with GSAS-II</span><br />
+</p><!-- l. 89 --><p class='noindent'>_________________________________________________________________<br />
+<img alt='[Picture]' src='HTML-template0x.svg' />
+</p>
+                                                                 <div class='flushright'>
+<!-- l. 100 --><p class='noindent'>
+ <span class='cmr-12x-x-120'>Edition 0.9.4 – Preview version</span></p></div>
+<div style='height:1em;'></div>
+<!-- l. 107 --><p class='noindent'><span class='cmbx-12'>Brian H. Toby</span><br />
+<span class='cmbxti-10x-x-120'>Advanced Photon Source</span><br />
+<span class='cmbxti-10x-x-120'>Argonne National Laboratory</span>
+<div style='height:1em;'></div>
+</p>
+</div>
+                                                                 
+                                                                 
+<div class='flushleft'>
+<!-- l. 120 --><p class='noindent'>
+ Use of the Advanced Photon Source, an Office of Science User Facility
+operated for the U.S. Department of Energy (DOE) Office of Science by
+Argonne National Laboratory, was supported by the U.S. DOE under
+Contract No. DE-AC02-06CH11357.<br />
+<div style='height:1em;'></div>This book was typeset using LaTeX software on the overleaf.com website
+using the Science Textbook format from Richard R. Masters
+(<a class='url' href='https://github.com/ironmeld/science-textbook-template'><span class='cmss-10'>https://github.com/ironmeld/science-textbook-template</span></a>).<br />
+<div style='height:1em;'></div>This work is copyright <span class='tcrm-1000'>© </span>2026 Brian H. Toby and is made available under
+the Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International (CC BY-NC-SA 4.0,
+<a class='url' href='https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en'><span class='cmss-10'>https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en</span></a>) license.</p></div>
+<!-- l. 1 --><p class='noindent'>
+                                                                 
+                                                                 
+</p>
+<div class='center'>
+<!-- l. 5 --><p class='noindent'>
+</p><!-- l. 6 --><p class='noindent'><span class='cmbx-12x-x-144'>Dedication</span></p></div>
+<div class='center'>
+<!-- l. 9 --><p class='noindent'>
+</p><!-- l. 11 --><p class='noindent'>In memory of Sidney Toby,<br />
+and honoring Diane, Cassie and Josh Toby.</p></div>
+<!-- l. 16 --><p class='indent'>
+                                                                 
+                                                                 
+</p>
+<div class='center'>
+<!-- l. 18 --><p class='noindent'>
+</p><!-- l. 19 --><p class='noindent'><span class='cmbx-12x-x-144'>Thanks</span></p></div>
+<!-- l. 23 --><p class='indent'>   I have benefited from many mentors over my years. I wish I could again thank
+Joseph Potenza and Harvey Schugar, my undergraduate advisors at Rutgers, who
+started my journey in crystallography. Many other members of the Chemistry
+Department were also great mentors – too many to mention. Alas, too few who are
+still with us. While my subsequent years at Caltech were a time of great
+personal growth, perhaps the less said of my academic experience there the
+better, but I did have the opportunity to spend some time with and T.A. for
+Dick Marsh, from whom I learned much; he was always a pleasure to talk
+with.
+</p><!-- l. 25 --><p class='indent'>   After Caltech, while employed by Union Carbide, Corp. (rest in pieces), I was
+able to spend time at Brookhaven National Lab and there was introduced to
+high-resolution powder diffraction, neutron diffraction and Rietveld by David Cox
+and first met Takeshi Egami, then at the University of Pennsylvania. Both of them
+changed my life for the better, in ways too great to explain here. At BNL, I also got
+to meet Larry Finger. He showed me that one can be a great scientist, as well as a
+computer hardware and software expert. During my years at Penn working for
+Takeshi, I learned much about TOF diffraction and its analysis from Jim
+Jorgenson and Frank Rotella while making measurements Argonne’s IPNS
+neutron source. It was around then that I also started asking questions of Bob
+Von Dreele and Allen Larson, then both at LANSCE in Los Alamos. At
+some point Bob entrusted me with the VAX source code for GSAS and I
+eventually even had the temerity to provide modified code back. My few
+years at Air Products, Inc. were good ones and APCI bought me a <span class='tcrm-1000'>$</span>60K
+Silicon Graphics workstation that forced me out of my VAX comfort zone. At
+NIST, I benefited greatly by being able to work with and learn from Judy
+Stalick – very much missed. So many users and staff at the NCNR were a
+great privilege to work with, but I want to single out Tony Santoro, Ted
+Prince and Jack Rush; all no longer with us, alas. Przemek Klosowski was my
+computing guru when I was at the NCNR and he got me started with Linux,
+scripting languages and GUI programming, and changed my professional
+life.
+</p><!-- l. 27 --><p class='indent'>   Bob Von Dreele has been a mentor, teacher and work partner, for so many years
+that I do not know where to begin in thanking him. Working together, we have
+been recognized for a couple of awards, so it has been quite a partnership.
+He even had to put up with me as a supervisor twice. Bob and I had the
+good fortune to land at the kind shores of Argonne, at a time when we
+were both in need, and that allowed us to collaborate much more closely. I
+                                                                 
+                                                                 
+thank Peter Lee, Mark Beno and Gabrielle Long for that. Over the years, I
+have supervised a few postdocs and interacted with many more, as well as
+even more students – they should not think that learning went in only one
+direction.
+</p><!-- l. 30 --><p class='indent'>   It seems that many members of the crystallographic community marry into the
+mental health system, and I am no exception. My partner in every aspect of my life,
+psychologist Diane Pies Toby, Ph.D., has helped me grow my career in so many
+ways, not to mention reading and critiquing much of what I write. Our children,
+Cassie and Josh, have also helped me grow and are always a joy (even when bringing
+<span class='cmti-10'>tsouris</span>) in my life.
+</p><!-- l. 32 --><p class='indent'>   I was very fortunate that my mother, Frina, introduced me to research
+computing, and my father, Sidney, showed me how much satisfaction that research
+and teaching bring. I was actually able to coauthor a paper with both of them during
+my first undergrad year at Rutgers, but I do owe an apology to my sister, Carole, for
+what were – no doubt – some very boring dinner table conversations during that
+period.
+</p><!-- l. 134 --><p class='indent'>   <a id='Contents'></a>
+                                                                 
+                                                                 
+</p><!-- l. 141 --><p class='indent'>
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+</p>
+   <div class='tableofcontents'>
+   <span class='chapterToc'>1 <a href='HTML-templatech1.html#an-introduction-to-rietveld-fitting' id='QQ2-2-1'>An Introduction to Rietveld Fitting</a></span>
+<br />   <span class='sectionToc'>1.1 <a href='HTML-templatese1.html#history' id='QQ2-3-2'>History</a></span>
+<br />   <span class='sectionToc'>1.2 <a href='HTML-templatese2.html#the-role-of-gsasii-in-this-book' id='QQ2-4-3'>The role of GSAS-II in this book</a></span>
+<br />   <span class='sectionToc'>1.3 <a href='HTML-templatese3.html#what-is-rietveld-analysis' id='QQ2-5-4'>What is Rietveld Analysis?</a></span>
+<br />   <span class='sectionToc'>1.4 <a href='HTML-templatese4.html#getting-started' id='QQ2-6-5'>Getting Started</a></span>
+<br />   <span class='partToc'>I  <a href='HTML-templatepa1.html#prerequisites' id='QQ2-7-6'>Prerequisites</a></span>
+<br />   <span class='chapterToc'>2 <a href='HTML-templatech2.html#xray-and-neutron-scattering' id='QQ2-8-7'>X-ray and Neutron Scattering</a></span>
+<br />   <span class='sectionToc'>2.1 <a href='HTML-templatese5.html#terminology-2theta-and-q' id='QQ2-9-8'>Terminology: 2theta and Q</a></span>
+<br />   <span class='sectionToc'>2.2 <a href='HTML-templatese6.html#the-physics-of-scattering' id='QQ2-10-9'>The physics of scattering</a></span>
+<br />   <span class='sectionToc'>2.3 <a href='HTML-templatese7.html#scattering-probabilities' id='QQ2-11-10'>Scattering Probabilities</a></span>
+<br />   <span class='sectionToc'>2.4 <a href='HTML-templatese8.html#resonant-scattering' id='QQ2-12-14'>Resonant scattering</a></span>
+<br />   <span class='sectionToc'>2.5 <a href='HTML-templatese9.html#diffraction-from-materials' id='QQ2-13-16'>Diffraction from materials</a></span>
+<br />   <span class='sectionToc'>2.6 <a href='HTML-templatese10.html#absorption-and-extinction' id='QQ2-14-17'>Absorption and Extinction</a></span>
+<br />   <span class='sectionToc'>2.7 <a href='HTML-templatese11.html#diffraction-measurement-corrections' id='QQ2-15-18'>Diffraction measurement corrections</a></span>
+<br />   <span class='sectionToc'>2.8 <a href='HTML-templatese12.html#for-more-information' id='QQ2-16-19'>For More Information</a></span>
+<br />   <span class='chapterToc'>3 <a href='HTML-templatech3.html#crystallographic-symmetry' id='QQ2-17-20'>Crystallographic Symmetry</a></span>
+<br />   <span class='sectionToc'>3.1 <a href='HTML-templatese13.html#the-lattice' id='QQ2-18-21'>The lattice</a></span>
+<br />   <span class='sectionToc'>3.2 <a href='HTML-templatese14.html#the-unit-cell-and-fractional-coordinates' id='QQ2-19-23'>The unit cell and fractional coordinates</a></span>
+<br />   <span class='sectionToc'>3.3 <a href='HTML-templatese15.html#fourier-space' id='QQ2-20-25'>Fourier Space</a></span>
+<br />   <span class='sectionToc'>3.4 <a href='HTML-templatese16.html#the-reciprocal-lattice' id='QQ2-21-26'>The reciprocal lattice</a></span>
+<br />   <span class='sectionToc'>3.5 <a href='HTML-templatese17.html#the-structure-factor-equation' id='QQ2-22-29'>The structure factor equation</a></span>
+<br />   <span class='sectionToc'>3.6 <a href='HTML-templatese18.html#the-electron-density-equation' id='QQ2-23-30'>The electron density equation</a></span>
+<br />   <span class='sectionToc'>3.7 <a href='HTML-templatese19.html#site-occupancies' id='QQ2-24-31'>Site Occupancies</a></span>
+<br />   <span class='sectionToc'>3.8 <a href='HTML-templatese20.html#ideal-vs-real-crystals' id='QQ2-25-32'>Ideal vs. real crystals</a></span>
+<br />   <span class='sectionToc'>3.9 <a href='HTML-templatese21.html#centering-and-the-14-bravais-lattices' id='QQ2-26-33'>Centering and the 14 Bravais lattices</a></span>
+<br />   <span class='sectionToc'>3.10 <a href='HTML-templatese22.html#crystallographic-symmetry-elements' id='QQ2-27-37'>Crystallographic Symmetry Elements</a></span>
+<br />   <span class='sectionToc'>3.11 <a href='HTML-templatese23.html#space-groups' id='QQ2-28-44'>Space groups</a></span>
+<br />   <span class='sectionToc'>3.12 <a href='HTML-templatese24.html#systematic-extinctions' id='QQ2-29-46'>Systematic Extinctions</a></span>
+<br />   <span class='sectionToc'>3.13 <a href='HTML-templatese25.html#site-symmetry-and-the-asymmetric-unit' id='QQ2-30-47'>Site symmetry and the asymmetric unit</a></span>
+<br />   <span class='sectionToc'>3.14 <a href='HTML-templatese26.html#space-groups-in-gsasii' id='QQ2-31-48'>Space groups in GSAS-II</a></span>
+<br />   <span class='sectionToc'>3.15 <a href='HTML-templatese27.html#why-does-gsasii-allow-nonstandard-space-groups' id='QQ2-32-50'>Why does GSAS-II allow non-standard space groups?</a></span>
+<br />   <span class='sectionToc'>3.16 <a href='HTML-templatese28.html#polar-space-groups' id='QQ2-33-51'>Polar space groups</a></span>
+<br />   <span class='sectionToc'>3.17 <a href='HTML-templatese29.html#for-more-information1' id='QQ2-34-53'>For More Information</a></span>
+<br />   <span class='chapterToc'>4 <a href='HTML-templatech4.html#powder-diffraction' id='QQ2-35-54'>Powder Diffraction</a></span>
+<br />   <span class='sectionToc'>4.1 <a href='HTML-templatese30.html#history1' id='QQ2-36-55'>History</a></span>
+<br />   <span class='sectionToc'>4.2 <a href='HTML-templatese31.html#diffraction-by-polycrystalline-materials' id='QQ2-37-56'>Diffraction by Polycrystalline Materials</a></span>
+<br />   <span class='sectionToc'>4.3 <a href='HTML-templatese32.html#for-more-information2' id='QQ2-38-60'>For More Information</a></span>
+<br />   <span class='partToc'>II  <a href='HTML-templatepa2.html#basic-information' id='QQ2-39-61'>Basic Information</a></span>
+<br />   <span class='chapterToc'>5 <a href='HTML-templatech5.html#xray-diffractometers' id='QQ2-40-62'>X-ray Diffractometers</a></span>
+<br />   <span class='sectionToc'>5.1 <a href='HTML-templatese33.html#debyescherrer' id='QQ2-41-63'>Debye-Scherrer</a></span>
+<br />   <span class='sectionToc'>5.2 <a href='HTML-templatese34.html#braggbrentano-diffractometer' id='QQ2-42-64'>Bragg-Brentano Diffractometer</a></span>
+<br />   <span class='sectionToc'>5.3 <a href='HTML-templatese35.html#synchrotronbased-instrumentation' id='QQ2-43-66'>Synchrotron-based instrumentation</a></span>
+<br />   <span class='sectionToc'>5.4 <a href='HTML-templatese36.html#xray-detection-and-counting-statistics' id='QQ2-44-70'>X-ray detection and counting statistics</a></span>
+                                                                 
+                                                                 
+<br />   <span class='sectionToc'>5.5 <a href='HTML-templatese37.html#xray-absorption-in-debyescherrer-geometry' id='QQ2-45-71'>X-ray absorption in Debye-Scherrer Geometry</a></span>
+<br />   <span class='sectionToc'>5.6 <a href='HTML-templatese38.html#for-more-information3' id='QQ2-46-72'>For More Information</a></span>
+<br />   <span class='chapterToc'>6 <a href='HTML-templatech6.html#neutron-diffraction' id='QQ2-47-73'>Neutron Diffraction</a></span>
+<br />   <span class='sectionToc'>6.1 <a href='HTML-templatese39.html#reactorbased-instrumentation' id='QQ2-48-74'>Reactor-based instrumentation</a></span>
+<br />   <span class='sectionToc'>6.2 <a href='HTML-templatese40.html#acceleratorbased-tof-instrumentation' id='QQ2-49-75'>Accelerator-based (TOF) instrumentation</a></span>
+<br />   <span class='sectionToc'>6.3 <a href='HTML-templatese41.html#neutron-absorption' id='QQ2-50-76'>Neutron absorption</a></span>
+<br />   <span class='sectionToc'>6.4 <a href='HTML-templatese42.html#neutron-detection-and-counting-statistics' id='QQ2-51-77'>Neutron detection and counting statistics</a></span>
+<br />   <span class='sectionToc'>6.5 <a href='HTML-templatese43.html#for-more-information4' id='QQ2-52-78'>For More Information</a></span>
+<br />   <span class='chapterToc'>7 <a href='HTML-templatech7.html#leastsquares-minimization' id='QQ2-53-79'>Least-squares Minimization</a></span>
+<br />   <span class='sectionToc'>7.1 <a href='HTML-templatese44.html#leastsquares' id='QQ2-54-80'>Least-Squares</a></span>
+<br />   <span class='sectionToc'>7.2 <a href='HTML-templatese45.html#a-quick-introduction-to-linear-algebra' id='QQ2-55-81'>A Quick Introduction to Linear Algebra</a></span>
+<br />   <span class='sectionToc'>7.3 <a href='HTML-templatese46.html#linear-leastsquares' id='QQ2-56-82'>Linear Least-Squares</a></span>
+<br />   <span class='sectionToc'>7.4 <a href='HTML-templatese47.html#gaussnewton-minimization' id='QQ2-57-83'>Gauss-Newton Minimization</a></span>
+<br />   <span class='sectionToc'>7.5 <a href='HTML-templatese48.html#the-hessian-etc' id='QQ2-58-84'>The Hessian etc.</a></span>
+<br />   <span class='sectionToc'>7.6 <a href='HTML-templatese49.html#covariance-matrix' id='QQ2-59-85'>Covariance Matrix</a></span>
+<br />   <span class='sectionToc'>7.7 <a href='HTML-templatese50.html#steepest-descent-minimization' id='QQ2-60-90'>Steepest Descent Minimization</a></span>
+<br />   <span class='sectionToc'>7.8 <a href='HTML-templatese51.html#marquardt-damping' id='QQ2-61-91'>Marquardt damping</a></span>
+<br />   <span class='sectionToc'>7.9 <a href='HTML-templatese52.html#model-failure' id='QQ2-62-92'>Model Failure</a></span>
+<br />   <span class='sectionToc'>7.10 <a href='HTML-templatese53.html#for-more-information5' id='QQ2-63-93'>For More Information</a></span>
+<br />   <span class='chapterToc'>8 <a href='HTML-templatech8.html#an-introduction-to-the-gsasii-gui' id='QQ2-64-94'>An Introduction to the GSAS-II GUI</a></span>
+<br />   <span class='sectionToc'>8.1 <a href='HTML-templatese54.html#installing-gsasii-web-resources' id='QQ2-65-95'>Installing GSAS-II &amp; Web Resources</a></span>
+<br />   <span class='sectionToc'>8.2 <a href='HTML-templatese55.html#the-gsasii-gui' id='QQ2-66-96'>The GSAS-II GUI</a></span>
+<br />   <span class='sectionToc'>8.3 <a href='HTML-templatese56.html#terminology' id='QQ2-67-104'>Terminology</a></span>
+<br />   <span class='sectionToc'>8.4 <a href='HTML-templatese57.html#gsasii-projects' id='QQ2-68-105'>GSAS-II Projects</a></span>
+<br />   <span class='sectionToc'>8.5 <a href='HTML-templatese58.html#for-more-information6' id='QQ2-69-106'>For More Information</a></span>
+<br />   <span class='chapterToc'>9 <a href='HTML-templatech9.html#rfactors' id='QQ2-70-107'>R-factors</a></span>
+<br />   <span class='sectionToc'>9.1 <a href='HTML-templatese59.html#profile-rfactors' id='QQ2-71-108'>Profile R-factors</a></span>
+<br />   <span class='sectionToc'>9.2 <a href='HTML-templatese60.html#reduced-chisquared' id='QQ2-72-109'>Reduced Chi-squared</a></span>
+<br />   <span class='sectionToc'>9.3 <a href='HTML-templatese61.html#bragg-rfactors' id='QQ2-73-110'>Bragg R-factors</a></span>
+<br />   <span class='sectionToc'>9.4 <a href='HTML-templatese62.html#for-more-information7' id='QQ2-74-111'>For More Information</a></span>
+<br />   <span class='partToc'>III  <a href='HTML-templatepa3.html#pattern-fitting' id='QQ2-75-112'>Pattern Fitting</a></span>
+<br />   <span class='chapterToc'>10 <a href='HTML-templatech10.html#overview-fitting-diffraction-patterns' id='QQ2-76-113'>Overview: Fitting diffraction patterns</a></span>
+<br />   <span class='chapterToc'>11 <a href='HTML-templatech11.html#fitting-background' id='QQ2-77-114'>Fitting Background</a></span>
+<br />   <span class='sectionToc'>11.1 <a href='HTML-templatese63.html#background-computation-modes' id='QQ2-78-115'>Background Computation Modes</a></span>
+<br />   <span class='sectionToc'>11.2 <a href='HTML-templatese64.html#approaches-to-fitting-background' id='QQ2-79-122'>Approaches to Fitting Background</a></span>
+<br />   <span class='sectionToc'>11.3 <a href='HTML-templatese65.html#defining-fixed-background-points' id='QQ2-80-124'>Defining Fixed Background Points</a></span>
+<br />   <span class='sectionToc'>11.4 <a href='HTML-templatese66.html#the-autobackground-feature' id='QQ2-81-125'>The Auto-Background Feature</a></span>
+<br />   <span class='sectionToc'>11.5 <a href='HTML-templatese67.html#negative-uiso-values' id='QQ2-82-126'>Negative Uiso values</a></span>
+<br />   <span class='chapterToc'>12 <a href='HTML-templatech12.html#fitting-peak-positions' id='QQ2-83-127'>Fitting Peak Positions</a></span>
+<br />   <span class='sectionToc'>12.1 <a href='HTML-templatese68.html#ensuring-partial-peak-alignment' id='QQ2-84-128'>Ensuring partial peak alignment</a></span>
+<br />   <span class='sectionToc'>12.2 <a href='HTML-templatese69.html#sample-displacement-parameters' id='QQ2-85-132'>Sample displacement parameters</a></span>
+<br />   <span class='sectionToc'>12.3 <a href='HTML-templatese70.html#visual-inspection-tips' id='QQ2-86-133'>Visual inspection tips</a></span>
+<br />   <span class='sectionToc'>12.4 <a href='HTML-templatese71.html#lattice-parameter-precision-and-accuracy' id='QQ2-87-136'>Lattice Parameter Precision and Accuracy</a></span>
+<br />   <span class='chapterToc'>13 <a href='HTML-templatech13.html#fitting-peak-intensities' id='QQ2-88-137'>Fitting Peak Intensities</a></span>
+<br />   <span class='sectionToc'>13.1 <a href='HTML-templatese72.html#parameters-that-affect-computed-intensities' id='QQ2-89-138'>Parameters that Affect Computed Intensities</a></span>
+                                                                 
+                                                                 
+<br />   <span class='sectionToc'>13.2 <a href='HTML-templatese73.html#the-intensity-fitting-process' id='QQ2-90-146'>The intensity fitting process</a></span>
+<br />   <span class='sectionToc'>13.3 <a href='HTML-templatese74.html#how-to-know-when-the-fit-is-good-enough' id='QQ2-91-154'>How to know when the fit is good enough?</a></span>
+<br />   <span class='chapterToc'>14 <a href='HTML-templatech14.html#fitting-profile-functions' id='QQ2-92-155'>Fitting Profile functions</a></span>
+<br />   <span class='sectionToc'>14.1 <a href='HTML-templatese75.html#peak-broadening-contributions-convolute' id='QQ2-93-156'>Peak broadening contributions convolute</a></span>
+<br />   <span class='sectionToc'>14.2 <a href='HTML-templatese76.html#sources-of-instrumental-broadening' id='QQ2-94-157'>Sources of instrumental broadening</a></span>
+<br />   <span class='sectionToc'>14.3 <a href='HTML-templatese77.html#sample-broadening' id='QQ2-95-161'>Sample broadening</a></span>
+<br />   <span class='sectionToc'>14.4 <a href='HTML-templatese78.html#approaches-for-peak-fitting-functions' id='QQ2-96-166'>Approaches for peak fitting functions</a></span>
+<br />   <span class='sectionToc'>14.5 <a href='HTML-templatese79.html#physicallyinspired-peak-shapes' id='QQ2-97-167'>Physically-Inspired Peak Shapes</a></span>
+<br />   <span class='sectionToc'>14.6 <a href='HTML-templatese80.html#gsasii-profile-implementation' id='QQ2-98-172'>GSAS-II Profile Implementation</a></span>
+<br />   <span class='sectionToc'>14.7 <a href='HTML-templatese81.html#gsasii-sample-broadening-terms' id='QQ2-99-176'>GSAS-II Sample Broadening Terms</a></span>
+<br />   <span class='sectionToc'>14.8 <a href='HTML-templatese82.html#gui-access-to-sample-broadening-terms' id='QQ2-100-185'>GUI Access to Sample Broadening Terms</a></span>
+<br />   <span class='sectionToc'>14.9 <a href='HTML-templatese83.html#gsasii-sample-broadening-visualization' id='QQ2-101-190'>GSAS-II Sample Broadening Visualization</a></span>
+<br />   <span class='sectionToc'>14.10 <a href='HTML-templatese84.html#determining-instrumental-profile-terms' id='QQ2-102-191'>Determining Instrumental Profile Terms</a></span>
+<br />   <span class='sectionToc'>14.11 <a href='HTML-templatese85.html#fpa-generation-of-instrumental-terms' id='QQ2-103-192'>FPA Generation of Instrumental Terms</a></span>
+<br />   <span class='sectionToc'>14.12 <a href='HTML-templatese86.html#how-to-refine-peak-profiles-for-a-sample' id='QQ2-104-193'>How to Refine Peak Profiles for a Sample</a></span>
+<br />   <span class='sectionToc'>14.13 <a href='HTML-templatese87.html#constraints-on-broadening-terms' id='QQ2-105-196'>Constraints on broadening terms</a></span>
+<br />   <span class='sectionToc'>14.14 <a href='HTML-templatese88.html#the-warrenaverbach-method' id='QQ2-106-197'>The Warren-Averbach Method</a></span>
+<br />   <span class='sectionToc'>14.15 <a href='HTML-templatese89.html#parting-words-on-profile-fitting' id='QQ2-107-198'>Parting words on Profile Fitting</a></span>
+<br />   <span class='partToc'>IV  <a href='HTML-templatepa4.html#using-gsasii' id='QQ2-108-199'>Using GSAS-II</a></span>
+<br />   <span class='chapterToc'>15 <a href='HTML-templatech15.html#details-of-the-gsasii-data-tree' id='QQ2-109-200'>Details of the GSAS-II Data Tree</a></span>
+<br />   <span class='sectionToc'>15.1 <a href='HTML-templatese90.html#the-gsasii-data-tree-contents' id='QQ2-110-201'>The GSAS-II Data Tree Contents</a></span>
+<br />   <span class='sectionToc'>15.2 <a href='HTML-templatese91.html#powder-diffraction-2d-image-img-child-entries' id='QQ2-111-207'>Powder diffraction 2D image (IMG) child entries</a></span>
+<br />   <span class='sectionToc'>15.3 <a href='HTML-templatese92.html#powder-diffraction-pwdr-child-entries' id='QQ2-112-209'>Powder diffraction (PWDR) child entries</a></span>
+<br />   <span class='sectionToc'>15.4 <a href='HTML-templatese93.html#for-more-information8' id='QQ2-113-220'>For More Information</a></span>
+<br />   <span class='chapterToc'>16 <a href='HTML-templatech16.html#importing-and-exporting-data' id='QQ2-114-221'>Importing and Exporting Data</a></span>
+<br />   <span class='sectionToc'>16.1 <a href='HTML-templatese94.html#supported-import-data-types' id='QQ2-115-222'>Supported import data types</a></span>
+<br />   <span class='sectionToc'>16.2 <a href='HTML-templatese95.html#supported-export-data-types' id='QQ2-116-235'>Supported export data types</a></span>
+<br />   <span class='chapterToc'>17 <a href='HTML-templatech17.html#overview-gsasii-capabilities' id='QQ2-117-240'>Overview: GSAS-II Capabilities</a></span>
+<br />   <span class='chapterToc'>18 <a href='HTML-templatech18.html#peak-fitting' id='QQ2-118-241'>Peak fitting</a></span>
+<br />   <span class='sectionToc'>18.1 <a href='HTML-templatese96.html#peak-parameters-definitions' id='QQ2-119-242'>Peak Parameters Definitions</a></span>
+<br />   <span class='sectionToc'>18.2 <a href='HTML-templatese97.html#creating-a-peak-list' id='QQ2-120-243'>Creating a Peak List</a></span>
+<br />   <span class='sectionToc'>18.3 <a href='HTML-templatese98.html#peak-width-modes' id='QQ2-121-244'>Peak Width modes</a></span>
+<br />   <span class='sectionToc'>18.4 <a href='HTML-templatese99.html#the-peak-fitting-process' id='QQ2-122-245'>The Peak Fitting Process</a></span>
+<br />   <span class='sectionToc'>18.5 <a href='HTML-templatese100.html#extra-peak-mode' id='QQ2-123-246'>Extra Peak mode</a></span>
+<br />   <span class='sectionToc'>18.6 <a href='HTML-templatese101.html#sequential-peak-fitting' id='QQ2-124-247'>Sequential Peak Fitting</a></span>
+<br />   <span class='chapterToc'>19 <a href='HTML-templatech19.html#structural-graphics-in-gsasii' id='QQ2-125-248'>Structural Graphics in GSAS-II</a></span>
+<br />   <span class='sectionToc'>19.1 <a href='HTML-templatese102.html#phase-atoms-tab' id='QQ2-126-249'>Phase “Atoms” tab</a></span>
+<br />   <span class='sectionToc'>19.2 <a href='HTML-templatese103.html#phase-draw-atoms-tab' id='QQ2-127-250'>Phase “Draw Atoms” tab</a></span>
+<br />   <span class='sectionToc'>19.3 <a href='HTML-templatese104.html#phase-draw-options-tab' id='QQ2-128-258'>Phase “Draw Options” tab</a></span>
+<br />   <span class='chapterToc'>20 <a href='HTML-templatech20.html#gsasii-utility-computation-tools' id='QQ2-129-263'>GSAS-II Utility Computation Tools</a></span>
+<br />   <span class='sectionToc'>20.1 <a href='HTML-templatese105.html#absorb-compute-xray-absorption-coefficient' id='QQ2-130-264'>Absorb: Compute X-ray Absorption Coefficient</a></span>
+<br />   <span class='sectionToc'>20.2 <a href='HTML-templatese106.html#fprime-compute-atomic-scattering' id='QQ2-131-268'>Fprime: Compute atomic scattering</a></span>
+<br />   <span class='sectionToc'>20.3 <a href='HTML-templatese107.html#plotxnff-plot-scattering-power-curves' id='QQ2-132-273'>PlotXNFF: Plot scattering power curves</a></span>
+<br />   <span class='chapterToc'>21 <a href='HTML-templatech21.html#intensity-extraction-fourier-maps' id='QQ2-133-278'>Intensity Extraction &amp; Fourier Maps</a></span>
+<br />   <span class='sectionToc'>21.1 <a href='HTML-templatese108.html#rietvelds-intensity-extraction-method' id='QQ2-134-279'>Rietveld’s Intensity Extraction Method</a></span>
+                                                                 
+                                                                 
+<br />   <span class='sectionToc'>21.2 <a href='HTML-templatese109.html#fourier-maps' id='QQ2-135-281'>Fourier Maps</a></span>
+<br />   <span class='sectionToc'>21.3 <a href='HTML-templatese110.html#pawley-fitting' id='QQ2-136-289'>Pawley Fitting</a></span>
+<br />   <span class='sectionToc'>21.4 <a href='HTML-templatese111.html#le-bail-fitting' id='QQ2-137-293'>Le Bail Fitting</a></span>
+<br />   <span class='sectionToc'>21.5 <a href='HTML-templatese112.html#for-more-information9' id='QQ2-138-295'>For More Information</a></span>
+<br />   <span class='chapterToc'>22 <a href='HTML-templatech22.html#sequential-fitting' id='QQ2-139-296'>Sequential fitting</a></span>
+<br />   <span class='sectionToc'>22.1 <a href='HTML-templatese113.html#what-is-a-sequential-fit' id='QQ2-140-297'>What is a sequential fit?</a></span>
+<br />   <span class='sectionToc'>22.2 <a href='HTML-templatese114.html#preparing-for-a-sequential-fit' id='QQ2-141-305'>Preparing for a sequential fit</a></span>
+<br />   <span class='sectionToc'>22.3 <a href='HTML-templatese115.html#starting-a-sequential-fit' id='QQ2-142-306'>Starting a sequential fit</a></span>
+<br />   <span class='sectionToc'>22.4 <a href='HTML-templatese116.html#sequential-fit-results-table' id='QQ2-143-307'>Sequential fit results table</a></span>
+<br />   <span class='sectionToc'>22.5 <a href='HTML-templatese117.html#parametric-fitting' id='QQ2-144-309'>Parametric fitting</a></span>
+<br />   <span class='sectionToc'>22.6 <a href='HTML-templatese118.html#other-types-of-sequential-fits' id='QQ2-145-310'>Other types of sequential fits</a></span>
+<br />   <span class='sectionToc'>22.7 <a href='HTML-templatese119.html#really-large-sequential-fits' id='QQ2-146-311'>Really large sequential fits</a></span>
+<br />   <span class='sectionToc'>22.8 <a href='HTML-templatese120.html#sequential-fits-the-future' id='QQ2-147-312'>Sequential fits: the future</a></span>
+<br />   <span class='chapterToc'>23 <a href='HTML-templatech23.html#gsasii-and-cif' id='QQ2-148-313'>GSAS-II and CIF</a></span>
+<br />   <span class='sectionToc'>23.1 <a href='HTML-templatese121.html#introduction-to-cif' id='QQ2-149-314'>Introduction to CIF</a></span>
+<br />   <span class='sectionToc'>23.2 <a href='HTML-templatese122.html#gsasii-cif-imports' id='QQ2-150-315'>GSAS-II CIF Imports</a></span>
+<br />   <span class='sectionToc'>23.3 <a href='HTML-templatese123.html#gsasii-cif-exports' id='QQ2-151-316'>GSAS-II CIF Exports</a></span>
+<br />   <span class='sectionToc'>23.4 <a href='HTML-templatese124.html#for-more-information10' id='QQ2-152-325'>For More Information</a></span>
+<br />   <span class='partToc'>V  <a href='HTML-templatepa5.html#simplifying-structural-models' id='QQ2-153-326'>Simplifying Structural Models</a></span>
+<br />   <span class='chapterToc'>24 <a href='HTML-templatech24.html#overview-simplifying-models' id='QQ2-154-327'>Overview: Simplifying Models</a></span>
+<br />   <span class='chapterToc'>25 <a href='HTML-templatech25.html#constraints' id='QQ2-155-328'>Constraints</a></span>
+<br />   <span class='sectionToc'>25.1 <a href='HTML-templatese125.html#gsasii-parameter-naming' id='QQ2-156-329'>GSAS-II Parameter Naming</a></span>
+<br />   <span class='sectionToc'>25.2 <a href='HTML-templatese126.html#gsasii-constraint-types' id='QQ2-157-330'>GSAS-II Constraint Types</a></span>
+<br />   <span class='sectionToc'>25.3 <a href='HTML-templatese127.html#constraint-and-new-variable-processing' id='QQ2-158-343'>Constraint and New Variable Processing</a></span>
+<br />   <span class='sectionToc'>25.4 <a href='HTML-templatese128.html#typical-constraint-use' id='QQ2-159-344'>Typical Constraint Use</a></span>
+<br />   <span class='chapterToc'>26 <a href='HTML-templatech26.html#restraints' id='QQ2-160-345'>Restraints</a></span>
+<br />   <span class='sectionToc'>26.1 <a href='HTML-templatese129.html#bond-distance-restraints' id='QQ2-161-346'>Bond Distance Restraints</a></span>
+<br />   <span class='sectionToc'>26.2 <a href='HTML-templatese130.html#angle-restraints' id='QQ2-162-348'>Angle Restraints</a></span>
+<br />   <span class='sectionToc'>26.3 <a href='HTML-templatese131.html#plane-restraints' id='QQ2-163-350'>Plane Restraints</a></span>
+<br />   <span class='sectionToc'>26.4 <a href='HTML-templatese132.html#chiral-restraints' id='QQ2-164-351'>Chiral Restraints</a></span>
+<br />   <span class='sectionToc'>26.5 <a href='HTML-templatese133.html#chemical-composition-restraints' id='QQ2-165-352'>Chemical Composition Restraints</a></span>
+<br />   <span class='sectionToc'>26.6 <a href='HTML-templatese134.html#magnetic-moment-restraints' id='QQ2-166-353'>Magnetic Moment Restraints</a></span>
+<br />   <span class='sectionToc'>26.7 <a href='HTML-templatese135.html#general-restraints' id='QQ2-167-354'>General Restraints</a></span>
+<br />   <span class='sectionToc'>26.8 <a href='HTML-templatese136.html#choosing-the-restraint-weighting' id='QQ2-168-355'>Choosing the Restraint Weighting</a></span>
+<br />   <span class='sectionToc'>26.9 <a href='HTML-templatese137.html#testing-restraints' id='QQ2-169-356'>Testing Restraints</a></span>
+<br />   <span class='sectionToc'>26.10 <a href='HTML-templatese138.html#restraints-not-provided-by-gsasii' id='QQ2-170-357'>Restraints not provided by GSAS-II</a></span>
+<br />   <span class='chapterToc'>27 <a href='HTML-templatech27.html#rigid-body-constraints' id='QQ2-171-358'>Rigid Body Constraints</a></span>
+<br />   <span class='sectionToc'>27.1 <a href='HTML-templatese139.html#vector-rigid-bodies' id='QQ2-172-359'>Vector Rigid Bodies</a></span>
+<br />   <span class='sectionToc'>27.2 <a href='HTML-templatese140.html#residue-rigid-bodies' id='QQ2-173-364'>Residue Rigid Bodies</a></span>
+<br />   <span class='sectionToc'>27.3 <a href='HTML-templatese141.html#rigid-body-axes-and-origin' id='QQ2-174-374'>Rigid Body Axes and Origin</a></span>
+<br />   <span class='sectionToc'>27.4 <a href='HTML-templatese142.html#defining-residue-rigid-body-examples' id='QQ2-175-380'>Defining Residue Rigid Body Examples</a></span>
+<br />   <span class='sectionToc'>27.5 <a href='HTML-templatese143.html#inserting-rigid-bodies' id='QQ2-176-398'>Inserting Rigid Bodies</a></span>
+<br />   <span class='sectionToc'>27.6 <a href='HTML-templatese144.html#orienting-rigid-bodies-quaternions' id='QQ2-177-402'>Orienting Rigid Bodies: Quaternions</a></span>
+<br />   <span class='sectionToc'>27.7 <a href='HTML-templatese145.html#rigid-bodies-and-crystallographic-symmetry' id='QQ2-178-403'>Rigid Bodies and Crystallographic Symmetry</a></span>
+<br />   <span class='sectionToc'>27.8 <a href='HTML-templatese146.html#example-inserting-rigid-bodies' id='QQ2-179-414'>Example: Inserting rigid bodies</a></span>
+                                                                 
+                                                                 
+<br />   <span class='sectionToc'>27.9 <a href='HTML-templatese147.html#tls-displacement-parameters-for-rigid-bodies' id='QQ2-180-431'>TLS Displacement Parameters for Rigid Bodies</a></span>
+<br />   <span class='partToc'>VI  <a href='HTML-templatepa6.html#advanced-concepts' id='QQ2-181-433'>Advanced Concepts</a></span>
+<br />   <span class='chapterToc'>28 <a href='HTML-templatech28.html#advanced-concepts1' id='QQ2-182-434'>Advanced Concepts</a></span>
+<br />   <span class='chapterToc'>29 <a href='HTML-templatech29.html#transformations-of-symmetry' id='QQ2-183-435'>Transformations of Symmetry</a></span>
+<br />   <span class='sectionToc'>29.1 <a href='HTML-templatese148.html#subgroup-and-supergroup-relationships' id='QQ2-184-436'>Subgroup and Supergroup Relationships</a></span>
+<br />   <span class='sectionToc'>29.2 <a href='HTML-templatese149.html#representational-analysis' id='QQ2-185-437'>Representational Analysis</a></span>
+<br />   <span class='sectionToc'>29.3 <a href='HTML-templatese150.html#symmetry-tools-in-gsasii' id='QQ2-186-438'>Symmetry tools in GSAS-II</a></span>
+<br />   <span class='sectionToc'>29.4 <a href='HTML-templatese151.html#the-bilbao-crystallographic-server' id='QQ2-187-455'>The Bilbao Crystallographic Server</a></span>
+<br />   <span class='sectionToc'>29.5 <a href='HTML-templatese152.html#the-byu-isotropy-software-suite-web-server' id='QQ2-188-457'>The BYU ISOTROPY Software Suite Web Server</a></span>
+<br />   <span class='sectionToc'>29.6 <a href='HTML-templatese153.html#for-more-information11' id='QQ2-189-458'>For More Information</a></span>
+<br />   <span class='chapterToc'>30 <a href='HTML-templatech30.html#indexing-powder-diffraction-patterns' id='QQ2-190-459'>Indexing Powder Diffraction Patterns</a></span>
+<br />   <span class='sectionToc'>30.1 <a href='HTML-templatese154.html#autoindexing' id='QQ2-191-460'>Autoindexing</a></span>
+<br />   <span class='sectionToc'>30.2 <a href='HTML-templatese155.html#manual-indexing' id='QQ2-192-461'>Manual indexing</a></span>
+<br />   <span class='sectionToc'>30.3 <a href='HTML-templatese156.html#testing-for-supercells' id='QQ2-193-462'>Testing for supercells</a></span>
+<br />   <span class='sectionToc'>30.4 <a href='HTML-templatese157.html#electron-diffraction' id='QQ2-194-463'>Electron diffraction</a></span>
+<br />   <span class='sectionToc'>30.5 <a href='HTML-templatese158.html#for-more-information12' id='QQ2-195-464'>For More Information</a></span>
+   </div>
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+
+                                                                 
+                                                                 
+
+                                                                 
+                                                                 
+
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+
+                                                                 
+                                                                 
+                                                                 
+                                                                 
+ 
+</body> 
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>6. Help: GSAS-II will not start &#8212; GSAS-II v5.6.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d7e2fa82" />
+    <link rel="stylesheet" type="text/css" href="_static/readable.css?v=e058d051" />
+    <link rel="stylesheet" type="text/css" href="_static/fix.css" />
+    <script src="_static/documentation_options.js?v=74096c76"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="7. Notes for GSAS-II Developers" href="developers.html" />
+    <link rel="prev" title="5. Customizing GSAS-II" href="options.html" />
+   
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9">
+
+  </head><body>
+  
+  
+
+    <div class="related" role="navigation" aria-label="Related">
+      <h3>Navigation</h3>
+      <ul>
+        <li class="right" style="margin-right: 10px">
+          <a href="genindex.html" title="General Index"
+             accesskey="I">index</a></li>
+        <li class="right" >
+          <a href="developers.html" title="7. Notes for GSAS-II Developers"
+             accesskey="N">next</a> |</li>
+        <li class="right" >
+          <a href="options.html" title="5. Customizing GSAS-II"
+             accesskey="P">previous</a> |</li>
+        <li class="nav-item nav-item-0"><a href="index.html">GSAS-II v5.6.0 documentation</a> &#187;</li>
+        <li class="nav-item nav-item-this"><a href=""><span class="section-number">6. </span>Help: GSAS-II will not start</a></li> 
+      </ul>
+    </div>  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          <div class="body" role="main">
+            
+  <a class="reference internal image-reference" href="_images/gsas2.png"><img alt="GSAS-II logo" class="align-right" height="64" src="_images/gsas2.png" width="64" />
+</a>
+<section id="help-gsas-ii-will-not-start">
+<h1><span class="section-number">6. </span>Help: GSAS-II will not start<a class="headerlink" href="#help-gsas-ii-will-not-start" title="Link to this heading">¶</a></h1>
+<p>While I hope this never happens again, there have been occasions where a
+version of GSAS-II is placed on the web that has an error that prevents the program from starting.
+Once that version is installed, it is then not possible to access the
+Help/Update menu command to obtain the different version of
+GSAS-II. The same thing can also happen if you make changes to the
+files yourself and introduce an error. Also, if you make changes to
+the GSAS-II Python (.py) files, you may no longer be able to obtain updates.</p>
+<p>A script is provided that can be used to reset any locally made
+changes and then install the lastest version of GSAS-II. If you have
+made changes that you wish to retain, you should make a copy of them
+either using a utility to place a copy elsewhere, or you can use the
+git stash, branch or commit commands. The commands below will
+overwrite your changes with the latest GSAS-II version.</p>
+<section id="on-windows">
+<h2><span class="section-number">6.1. </span>On Windows<a class="headerlink" href="#on-windows" title="Link to this heading">¶</a></h2>
+<p>A Windows .BAT file is created in the directory where
+GSAS-II is installed, named <code class="docutils literal notranslate"><span class="pre">2Reset2FreshGSASII.bat</span></code>
+Thus, if GSAS-II is installed in directory
+<code class="docutils literal notranslate"><span class="pre">C:\Users\toby\gsas2main</span></code> the file will be named
+<code class="docutils literal notranslate"><span class="pre">C:\Users\toby\gsas2main\2Reset2FreshGSASII.bat</span></code>.
+This file will remove any changes you have made locally to the GSAS-II
+files and will install the latest version of those files from the
+GitHub server. The
+file can run by locating them in the Windows File Explorer and
+double-clicking on it or by typing the file name into the cmd.exe
+window.</p>
+<p>Note that the GSAS-II installers prior to 2026 did not create this
+file or created a similarly named file that would not work. If the
+file <code class="docutils literal notranslate"><span class="pre">2Reset2FreshGSASII.bat</span></code> is not present, download and reinstall
+GSAS-II. You can use a new location and keep the old version or delete
+the old version and install the new one in the location used
+previously.</p>
+<p>For now, the gsas2main installer will also create two other similar
+files, <code class="docutils literal notranslate"><span class="pre">G2_bootstrap.bat</span></code> and <code class="docutils literal notranslate"><span class="pre">G2_start.bat</span></code>. These have the
+installation location hard-coded. The <code class="docutils literal notranslate"><span class="pre">G2_bootstrap.bat</span></code> file should
+download and rerun the <code class="docutils literal notranslate"><span class="pre">gitstrap.py</span></code> updating GSAS-II, very
+similarly to the <code class="docutils literal notranslate"><span class="pre">2Reset2FreshGSASII.bat``script.</span> <span class="pre">The</span>
+<span class="pre">``G2_start.bat</span></code> simply starts the GSAS-II GUI.</p>
+</section>
+<section id="on-macos-and-linux">
+<h2><span class="section-number">6.2. </span>On MacOS and Linux<a class="headerlink" href="#on-macos-and-linux" title="Link to this heading">¶</a></h2>
+<p>At the time this is being written, an error prevents the script from
+running, but this can be corrected by editing the <code class="docutils literal notranslate"><span class="pre">reset-gsasII.sh</span></code>
+file manually (see below). Note that this file is placed in the <code class="docutils literal notranslate"><span class="pre">bin</span></code> directory
+immediately below the GSAS-II installation directory. Thus, if
+GSAS-II is installed at location <code class="docutils literal notranslate"><span class="pre">/Users/toby/G2/gsas2main</span></code> then the
+file will be named <code class="docutils literal notranslate"><span class="pre">/Users/toby/G2/gsas2main/bin/reset-gsasII.sh</span></code>. (It
+will appear in the path if conda is initialized.) Depending on the OS,
+it may be possible to locate and run this file in a system-supplied
+file browser, or type the file name into a terminal window.</p>
+<p>The error in the script is that the second line is incorrect. If the
+lines appear as:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="c1"># Commands to run GSAS-II load/update process</span>
+<span class="n">source</span> <span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span> <span class="n">base</span>
+<span class="o">/</span><span class="n">Users</span><span class="o">/</span><span class="n">toby</span><span class="o">/</span><span class="n">G2</span><span class="o">/</span><span class="n">gsas2main</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">python</span> <span class="o">/</span><span class="n">Users</span><span class="o">/</span><span class="n">toby</span><span class="o">/</span><span class="n">G2</span><span class="o">/</span><span class="n">gsas2main</span><span class="o">/</span><span class="n">gitstrap</span><span class="o">.</span><span class="n">py</span> <span class="o">--</span><span class="n">reset</span>
+</pre></div>
+</div>
+<p>The second line should be changed as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="c1"># Commands to run GSAS-II load/update process</span>
+<span class="n">source</span> <span class="o">/</span><span class="n">Users</span><span class="o">/</span><span class="n">toby</span><span class="o">/</span><span class="n">G2</span><span class="o">/</span><span class="n">gsas2main</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">activate</span> <span class="n">base</span>
+<span class="o">/</span><span class="n">Users</span><span class="o">/</span><span class="n">toby</span><span class="o">/</span><span class="n">G2</span><span class="o">/</span><span class="n">gsas2main</span><span class="o">/</span><span class="nb">bin</span><span class="o">/</span><span class="n">python</span> <span class="o">/</span><span class="n">Users</span><span class="o">/</span><span class="n">toby</span><span class="o">/</span><span class="n">G2</span><span class="o">/</span><span class="n">gsas2main</span><span class="o">/</span><span class="n">gitstrap</span><span class="o">.</span><span class="n">py</span> <span class="o">--</span><span class="n">reset</span>
+</pre></div>
+</div>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+  <div>
+    <h3><a href="index.html">Table of Contents</a></h3>
+    <ul>
+<li><a class="reference internal" href="#">6. Help: GSAS-II will not start</a><ul>
+<li><a class="reference internal" href="#on-windows">6.1. On Windows</a></li>
+<li><a class="reference internal" href="#on-macos-and-linux">6.2. On MacOS and Linux</a></li>
+</ul>
+</li>
+</ul>
+
+  </div><h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation index</a><ul>
+      <li>Previous: <a href="options.html" title="previous chapter"><span class="section-number">5. </span>Customizing GSAS-II</a></li>
+      <li>Next: <a href="developers.html" title="next chapter"><span class="section-number">7. </span>Notes for GSAS-II Developers</a></li>
+  </ul></li>
+</ul>
+<search id="searchbox" style="display: none" role="search">
+  <h3 id="searchlabel">Quick search</h3>
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script>
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <div class="footer">
+    &copy; Copyright 2025 by Argonne National Laboratory.
+    Created using <a href="http://sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </div>
+  
+  </body>
+</html>
